@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: liminal
+      POSTGRES_USER: liminal
+      POSTGRES_PASSWORD: liminal
+    ports:
+      - "5433:5432"
+    volumes:
+      - liminal-pgdata:/var/lib/postgresql/data
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8084:8080"
+    depends_on:
+      - db
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: liminal
+      DB_USERNAME: liminal
+      DB_PASSWORD: liminal
+      JWT_SECRET: ${JWT_SECRET}
+      SONOS_CLIENT_ID: ${SONOS_CLIENT_ID}
+      SONOS_CLIENT_SECRET: ${SONOS_CLIENT_SECRET}
+      SONOS_REDIRECT_URI: ${SONOS_REDIRECT_URI}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+
+  cloudflare-tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+
+volumes:
+  liminal-pgdata:

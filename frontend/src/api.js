@@ -1,0 +1,114 @@
+const API_BASE = '';
+
+let token = localStorage.getItem('liminal_token');
+let onAuthError = null;
+
+export function setAuthErrorHandler(handler) {
+  onAuthError = handler;
+}
+
+export function getToken() {
+  return token;
+}
+
+export function setToken(t) {
+  token = t;
+  if (t) {
+    localStorage.setItem('liminal_token', t);
+  } else {
+    localStorage.removeItem('liminal_token');
+  }
+}
+
+async function request(method, path, body) {
+  const headers = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+
+  if (res.status === 401) {
+    setToken(null);
+    if (onAuthError) onAuthError();
+    throw new Error('Unauthorized');
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    let message = `HTTP ${res.status}`;
+    if (text) {
+      try {
+        const json = JSON.parse(text);
+        message = json.error || json.message || text;
+      } catch {
+        // HTML error pages (e.g. Cloudflare) — extract title or truncate
+        const titleMatch = text.match(/<title>(.*?)<\/title>/i);
+        message = titleMatch ? titleMatch[1] : `HTTP ${res.status}`;
+      }
+    }
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
+  }
+
+  if (res.status === 204 || res.headers.get('content-length') === '0') return null;
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) return res.json();
+  return res.text();
+}
+
+// Auth
+export const auth = {
+  login: (username, password) => request('POST', '/api/auth/login', { username, password }),
+  register: (username, displayName, password) =>
+    request('POST', '/api/auth/register', { username, displayName, password }),
+};
+
+// Users
+export const users = {
+  me: () => request('GET', '/api/users/me'),
+};
+
+// Alarms
+export const alarms = {
+  list: () => request('GET', '/api/alarms'),
+  create: (alarm) => request('POST', '/api/alarms', alarm),
+  update: (id, alarm) => request('PUT', `/api/alarms/${id}`, alarm),
+  delete: (id) => request('DELETE', `/api/alarms/${id}`),
+  toggleEnabled: (id, enabled) => request('PATCH', `/api/alarms/${id}/enabled`, { enabled }),
+  active: () => request('GET', '/api/alarms/active'),
+  snooze: (id) => request('POST', `/api/alarms/${id}/snooze`),
+  cancelSnooze: (id) => request('DELETE', `/api/alarms/${id}/snooze`),
+  stop: (id) => request('POST', `/api/alarms/${id}/stop`),
+};
+
+// Config
+export const config = {
+  get: () => request('GET', '/api/config'),
+  update: (cfg) => request('PUT', '/api/config', cfg),
+  toggleSonos: (enabled) => request('PATCH', '/api/config/services/sonos', { enabled }),
+  toggleSpotify: (enabled) => request('PATCH', '/api/config/services/spotify', { enabled }),
+  devices: () => request('GET', '/api/config/devices'),
+  households: () => request('GET', '/api/config/households'),
+  setHousehold: (householdId) => request('PATCH', '/api/config/household', { householdId }),
+  testPlayback: (deviceIds, type, streamId, volume) =>
+    request('POST', '/api/config/test-playback', { deviceIds, type, streamId, volume }),
+  testVolume: (deviceIds, deviceType, volume) =>
+    request('POST', '/api/config/test-volume', { deviceIds, deviceType, volume }),
+  testPause: (deviceIds, deviceType) =>
+    request('POST', '/api/config/test-pause', { deviceIds, deviceType }),
+};
+
+// Notifications
+export const notifications = {
+  subscribe: (subscription) => request('POST', '/api/notifications/subscribe', subscription),
+};
+
+// Health
+export const health = {
+  check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
+};

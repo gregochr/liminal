@@ -1,0 +1,267 @@
+package org.gregochr.liminal.service;
+
+import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.model.PlaybackDevice;
+import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class PlaybackConfigServiceTest {
+
+    @Mock private PlaybackConfigRepository configRepository;
+    @Mock private SonosPlaybackService sonosPlaybackService;
+    @Mock private SpotifyPlaybackService spotifyPlaybackService;
+
+    private PlaybackConfigService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new PlaybackConfigService(configRepository, sonosPlaybackService, spotifyPlaybackService);
+    }
+
+    // -- getConfig --
+
+    @Test
+    void getConfig_returnsExisting() {
+        PlaybackConfig config = buildConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        assertThat(service.getConfig(1L)).isSameAs(config);
+    }
+
+    @Test
+    void getConfig_throwsWhenNotFound() {
+        when(configRepository.findByUserId(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getConfig(99L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("No PlaybackConfig found");
+    }
+
+    // -- updateConfig --
+
+    @Test
+    void updateConfig_mergesFields() {
+        PlaybackConfig existing = buildConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig updated = PlaybackConfig.builder()
+                .wakeServiceType("SPOTIFY")
+                .wakePlaylistId("playlist-new")
+                .sleepServiceType("CLASSIC_FM")
+                .sleepStreamId("classicfm-calm")
+                .sonosDeviceIds(List.of("p1"))
+                .spotifyDeviceId("echo-2")
+                .build();
+
+        PlaybackConfig result = service.updateConfig(1L, updated);
+
+        assertThat(result.getWakeServiceType()).isEqualTo("SPOTIFY");
+        assertThat(result.getWakePlaylistId()).isEqualTo("playlist-new");
+        assertThat(result.getSleepServiceType()).isEqualTo("CLASSIC_FM");
+        assertThat(result.getSleepStreamId()).isEqualTo("classicfm-calm");
+        assertThat(result.getSpotifyDeviceId()).isEqualTo("echo-2");
+    }
+
+    // -- toggleSonos --
+
+    @Test
+    void toggleSonos_setsEnabled() {
+        PlaybackConfig config = buildConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig result = service.toggleSonos(1L, false);
+
+        assertThat(result.isSonosEnabled()).isFalse();
+    }
+
+    // -- toggleSpotify --
+
+    @Test
+    void toggleSpotify_enablesWhenConnected() {
+        PlaybackConfig config = buildConfig();
+        config.setSpotifyConnected(true);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig result = service.toggleSpotify(1L, true);
+
+        assertThat(result.isSpotifyEnabled()).isTrue();
+    }
+
+    @Test
+    void toggleSpotify_throwsWhenNotConnected() {
+        PlaybackConfig config = buildConfig();
+        config.setSpotifyConnected(false);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        assertThatThrownBy(() -> service.toggleSpotify(1L, true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("OAuth not completed");
+    }
+
+    @Test
+    void toggleSpotify_disablesWithoutCheckingConnected() {
+        PlaybackConfig config = buildConfig();
+        config.setSpotifyConnected(false);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig result = service.toggleSpotify(1L, false);
+
+        assertThat(result.isSpotifyEnabled()).isFalse();
+    }
+
+    // -- getAvailableDevices --
+
+    @Test
+    void getAvailableDevices_combinesSonosAndSpotify() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(true);
+        config.setSpotifyEnabled(true);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of(
+                PlaybackDevice.builder().id("s1").name("Sonos").type("SONOS").build()));
+        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+                PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
+
+        List<PlaybackDevice> devices = service.getAvailableDevices(1L);
+
+        assertThat(devices).hasSize(2);
+    }
+
+    @Test
+    void getAvailableDevices_skipsSonosWhenDisabled() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(false);
+        config.setSpotifyEnabled(true);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+                PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
+
+        List<PlaybackDevice> devices = service.getAvailableDevices(1L);
+
+        assertThat(devices).hasSize(1);
+        assertThat(devices.get(0).getType()).isEqualTo("SPOTIFY");
+        verifyNoInteractions(sonosPlaybackService);
+    }
+
+    @Test
+    void getAvailableDevices_skipsSpotifyWhenDisabled() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(true);
+        config.setSpotifyEnabled(false);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of(
+                PlaybackDevice.builder().id("s1").name("Sonos").type("SONOS").build()));
+
+        List<PlaybackDevice> devices = service.getAvailableDevices(1L);
+
+        assertThat(devices).hasSize(1);
+        assertThat(devices.get(0).getType()).isEqualTo("SONOS");
+        verifyNoInteractions(spotifyPlaybackService);
+    }
+
+    @Test
+    void getAvailableDevices_handlesApiFailureGracefully() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(true);
+        config.setSpotifyEnabled(true);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        when(sonosPlaybackService.getAvailableDevices()).thenThrow(new RuntimeException("API down"));
+        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+                PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
+
+        List<PlaybackDevice> devices = service.getAvailableDevices(1L);
+
+        assertThat(devices).hasSize(1);
+        assertThat(devices.get(0).getType()).isEqualTo("SPOTIFY");
+    }
+
+    // -- getHouseholds --
+
+    @Test
+    void getHouseholds_delegatesToSonosService() {
+        List<Map<String, String>> expected = List.of(Map.of("id", "hh1", "name", "Home"));
+        when(sonosPlaybackService.getHouseholds()).thenReturn(expected);
+
+        assertThat(service.getHouseholds()).isEqualTo(expected);
+    }
+
+    // -- setHousehold --
+
+    @Test
+    void setHousehold_persistsAndUpdatesService() {
+        PlaybackConfig config = buildConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig result = service.setHousehold(1L, "hh-123");
+
+        assertThat(result.getSonosHouseholdId()).isEqualTo("hh-123");
+        verify(sonosPlaybackService).setHouseholdId("hh-123");
+        verify(configRepository).save(config);
+    }
+
+    // -- getAvailableDevices with stored household --
+
+    @Test
+    void getAvailableDevices_setsHouseholdIdWhenStored() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(true);
+        config.setSonosHouseholdId("hh-stored");
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of());
+
+        service.getAvailableDevices(1L);
+
+        verify(sonosPlaybackService).setHouseholdId("hh-stored");
+    }
+
+    @Test
+    void getAvailableDevices_doesNotSetHouseholdIdWhenNull() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosEnabled(true);
+        config.setSonosHouseholdId(null);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of());
+
+        service.getAvailableDevices(1L);
+
+        verify(sonosPlaybackService, never()).setHouseholdId(any());
+    }
+
+    // -- Helpers --
+
+    private PlaybackConfig buildConfig() {
+        return PlaybackConfig.builder()
+                .id(1L)
+                .user(User.builder().id(1L).build())
+                .sonosEnabled(true)
+                .spotifyEnabled(false)
+                .spotifyConnected(false)
+                .wakeServiceType("CLASSIC_FM")
+                .wakeStreamId("classicfm")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+    }
+}

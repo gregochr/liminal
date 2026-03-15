@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: liminal
+
+  datasource:
+    url: jdbc:h2:mem:liminal
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+  h2:
+    console:
+      enabled: true
+
+sonos:
+  client-id: ${SONOS_CLIENT_ID:}
+  client-secret: ${SONOS_CLIENT_SECRET:}
+  redirect-uri: ${SONOS_REDIRECT_URI:}
+
+spotify:
+  client-id: ${SPOTIFY_CLIENT_ID:}
+  client-secret: ${SPOTIFY_CLIENT_SECRET:}
+  redirect-uri: ${SPOTIFY_REDIRECT_URI:}
+
+vapid:
+  public-key: ${VAPID_PUBLIC_KEY:}
+  private-key: ${VAPID_PRIVATE_KEY:}
+
+jwt:
+  secret: ${JWT_SECRET:default-dev-secret-that-is-at-least-32-bytes-long}

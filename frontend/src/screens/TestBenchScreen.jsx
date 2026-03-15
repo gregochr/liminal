@@ -1,0 +1,340 @@
+import { useState, useEffect, useRef } from 'react';
+import { config as configApi, health as healthApi } from '../api.js';
+import { SONOS_LOGO_SVG, SPOTIFY_LOGO_SVG } from '../constants.js';
+
+export default function TestBenchScreen({ currentUser }) {
+  const [devices, setDevices] = useState([]);
+  const [testDeviceIds, setTestDeviceIds] = useState([]);
+  const [testVolume, setTestVolume] = useState(10);
+  const [testTargetVolume, setTestTargetVolume] = useState(30);
+  const [testRamping, setTestRamping] = useState(false);
+  const [testLog, setTestLog] = useState([]);
+  const [healthStatus, setHealthStatus] = useState('checking');
+  const [households, setHouseholds] = useState([]);
+  const [selectedHousehold, setSelectedHousehold] = useState(null);
+  const rampRef = useRef(null);
+  const volumeDebounceRef = useRef(null);
+
+  const log = (msg) => setTestLog(prev => [`${new Date().toLocaleTimeString()} \u2014 ${msg}`, ...prev].slice(0, 20));
+
+  const checkHealth = async () => {
+    setHealthStatus('checking');
+    setHealthStatus(await healthApi.check());
+  };
+
+  useEffect(() => {
+    checkHealth();
+    loadHouseholds();
+    loadDevices();
+    return () => { if (rampRef.current) clearInterval(rampRef.current); };
+  }, []);
+
+  const loadHouseholds = async () => {
+    try {
+      const hh = await configApi.households();
+      setHouseholds(hh || []);
+      if (hh?.length > 0) log(`Found ${hh.length} household(s)`);
+    } catch {
+      // Sonos not connected yet — that's fine
+    }
+  };
+
+  const selectHousehold = async (id, name) => {
+    try {
+      await configApi.setHousehold(id);
+      setSelectedHousehold(id);
+      log(`Household set: ${name} (${id})`);
+      loadDevices(); // reload devices for new household
+    } catch (e) {
+      log(`\u26A0\uFE0F Failed to set household: ${e.message}`);
+    }
+  };
+
+  const loadDevices = async () => {
+    try {
+      const d = await configApi.devices();
+      setDevices(d || []);
+      log('Loaded devices');
+    } catch {
+      log('\u26A0\uFE0F Failed to load devices');
+    }
+  };
+
+  const selectedDeviceNames = () => {
+    const names = devices.filter(d => testDeviceIds.includes(d.id)).map(d => d.name);
+    return names.length > 0 ? names.join(', ') : 'none';
+  };
+
+  const selectedDeviceType = () => {
+    const selected = devices.filter(d => testDeviceIds.includes(d.id));
+    if (selected.length === 0) return 'SONOS';
+    return selected[0].type;
+  };
+
+  const toggleDevice = (id) => {
+    setTestDeviceIds(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+      const d = devices.find(x => x.id === id);
+      if (next.includes(id)) {
+        log(`Selected: ${d?.name} \u00B7 ${d?.room} (${next.length} device${next.length > 1 ? 's' : ''})`);
+      } else {
+        log(`Deselected: ${d?.name} (${next.length} device${next.length !== 1 ? 's' : ''} selected)`);
+      }
+      return next;
+    });
+  };
+
+  const handleRamp = () => {
+    if (testRamping) {
+      clearInterval(rampRef.current);
+      setTestRamping(false);
+      log('Ramp stopped');
+      return;
+    }
+    if (testDeviceIds.length === 0) { log('\u26A0\uFE0F Select a device first'); return; }
+    const start = testVolume;
+    const target = testTargetVolume;
+    const direction = target > start ? 1 : -1;
+    const steps = Math.abs(target - start);
+    if (steps === 0) { log('\u26A0\uFE0F Start and target volume are the same'); return; }
+
+    setTestRamping(true);
+    log(`Ramping ${selectedDeviceNames()} from ${start}% \u2192 ${target}% (${steps} steps)`);
+    let v = start;
+    let consecutiveErrors = 0;
+    rampRef.current = setInterval(async () => {
+      v += direction;
+      try {
+        await configApi.testVolume(testDeviceIds, selectedDeviceType(), v);
+        log(`Volume \u2192 ${v}%`);
+        setTestVolume(v);
+        consecutiveErrors = 0;
+      } catch (e) {
+        consecutiveErrors++;
+        log(`\u26A0\uFE0F Volume set failed: ${e.message}`);
+        if (consecutiveErrors >= 3) {
+          clearInterval(rampRef.current);
+          setTestRamping(false);
+          log('\u26A0\uFE0F Ramp aborted after 3 consecutive errors');
+          return;
+        }
+      }
+      if (v === target) { clearInterval(rampRef.current); setTestRamping(false); log('Ramp complete'); }
+    }, 3000);
+  };
+
+  const handleClassicFm = async () => {
+    if (testDeviceIds.length === 0) { log('\u26A0\uFE0F Select a device first'); return; }
+    log(`\u25B6 Playing Classic FM on ${selectedDeviceNames()}...`);
+    try {
+      await configApi.testPlayback(testDeviceIds, 'CLASSIC_FM', 'classicfm', testVolume);
+      log(`\u2705 Playback started on ${selectedDeviceNames()} at ${testVolume}%`);
+    } catch (e) {
+      log(`\u26A0\uFE0F Playback failed: ${e.message}`);
+    }
+  };
+
+  const handlePlaylist = async () => {
+    if (testDeviceIds.length === 0) { log('\u26A0\uFE0F Select a device first'); return; }
+    log(`\u25B6 Playing Spotify playlist on ${selectedDeviceNames()}...`);
+    try {
+      await configApi.testPlayback(testDeviceIds, 'SPOTIFY', null, testVolume);
+      log(`\u2705 Playback started on ${selectedDeviceNames()} at ${testVolume}%`);
+    } catch (e) {
+      log(`\u26A0\uFE0F Playback failed: ${e.message}`);
+    }
+  };
+
+  const handlePause = async () => {
+    if (testDeviceIds.length === 0) { log('\u26A0\uFE0F Select a device first'); return; }
+    try {
+      await configApi.testPause(testDeviceIds, selectedDeviceType());
+      log(`\u23F8 Paused ${selectedDeviceNames()}`);
+    } catch (e) {
+      log(`\u26A0\uFE0F Pause failed: ${e.message}`);
+    }
+  };
+
+  return (
+    <>
+      <div className="header">
+        <div className="header-top">
+          <div>
+            <div className="app-name">Test Bench</div>
+            <div className="app-tagline">Dev tools &mdash; for admin only</div>
+          </div>
+          <div style={{display:'flex', alignItems:'center', gap:10}}>
+            <button className={`health-pill ${healthStatus}`} onClick={checkHealth} title="Check backend connectivity">
+              <div className="health-pill-dot" />
+              Health Check{currentUser?.username ? ` (${currentUser.username})` : ''}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* OAuth */}
+      <div className="config-section">
+        <div className="section-title" style={{marginBottom:12}}>OAuth</div>
+        <div className="config-card">
+          <div className="config-row">
+            <div style={{width:24, height:24, borderRadius:6, overflow:'hidden', flexShrink:0}} dangerouslySetInnerHTML={{__html: SONOS_LOGO_SVG.replace('<svg', '<svg width="24" height="24"')}} />
+            <div className="config-label"><div className="config-name">Sonos</div><div className="config-value">Initiate OAuth flow</div></div>
+            <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
+              <button className="btn btn-primary" style={{fontSize:12, padding:'4px 12px'}} onClick={() => { log('\u2192 Sonos OAuth...'); window.location.href = '/api/auth/sonos/login'; }}>Connect</button>
+              <div className="btn-hint">Start OAuth</div>
+            </div>
+            <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
+              <button className="btn btn-ghost" style={{fontSize:12, padding:'4px 12px'}} onClick={() => { loadHouseholds(); loadDevices(); }}>Refresh</button>
+              <div className="btn-hint">Reload data</div>
+            </div>
+          </div>
+          <div className="config-row">
+            <div style={{width:24, height:24, flexShrink:0}} dangerouslySetInnerHTML={{__html: SPOTIFY_LOGO_SVG.replace('<svg', '<svg width="24" height="24"')}} />
+            <div className="config-label"><div className="config-name">Spotify</div><div className="config-value">Initiate OAuth flow</div></div>
+            <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
+              <button className="btn btn-primary" style={{fontSize:12, padding:'4px 12px'}} onClick={() => { log('\u2192 GET /api/auth/spotify/login'); window.location.href = '/api/auth/spotify/login'; }}>Connect</button>
+              <div className="btn-hint">Start OAuth</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Household */}
+      {households.length > 0 && (
+        <div className="config-section">
+          <div className="section-title" style={{marginBottom:12}}>Sonos Household</div>
+          <div className="config-card">
+            {households.map(hh => (
+              <div key={hh.id} className="config-row actionable"
+                onClick={() => selectHousehold(hh.id, hh.name)}
+                style={{background: selectedHousehold === hh.id ? 'rgba(196,168,130,0.12)' : 'transparent'}}>
+                <div className="config-label">
+                  <div className="config-name">{hh.name}</div>
+                  <div className="config-value" style={{fontFamily:'monospace', fontSize:10}}>{hh.id}</div>
+                </div>
+                {selectedHousehold === hh.id && <svg width="14" height="14" fill="none" stroke="var(--accent)" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Device list */}
+      <div className="config-section">
+        <div className="section-title" style={{marginBottom:12}}>Raw Device List{testDeviceIds.length > 0 ? ` (${testDeviceIds.length} selected)` : ''}</div>
+        <div className="config-card">
+          {devices.length === 0 && (
+            <div className="config-row">
+              <div className="config-label">
+                <div className="config-value">No devices found. Connect a service first.</div>
+              </div>
+            </div>
+          )}
+          {devices.map(d => {
+            const selected = testDeviceIds.includes(d.id);
+            return (
+              <div key={d.id} className="config-row actionable" onClick={() => toggleDevice(d.id)}
+                style={{background: selected ? 'rgba(196,168,130,0.12)' : 'transparent'}}>
+                <div style={{width:18, height:18, borderRadius:4, border: selected ? '2px solid var(--accent-dark)' : '2px solid var(--border)', background: selected ? 'var(--accent)' : 'transparent', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0}}>
+                  {selected && <svg width="12" height="12" fill="none" stroke="white" strokeWidth="3" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>}
+                </div>
+                <div className="config-label">
+                  <div className="config-name" style={{fontFamily:'monospace', fontSize:11}}>{d.id}</div>
+                  <div className="config-value">{d.name} &middot; {d.room} &middot; <span style={{color: d.type === 'SONOS' ? 'var(--accent-dark)' : '#1ED760'}}>{d.type}</span></div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Playback controls */}
+      <div className="config-section">
+        <div className="section-title" style={{marginBottom:12}}>Playback</div>
+        <div className="config-card">
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
+            <div style={{display:'flex', justifyContent:'space-between'}}>
+              <span className="config-name">Start Volume</span>
+              <span className="config-value" style={{fontWeight:600, color:'var(--accent-dark)'}}>{testVolume}%</span>
+            </div>
+            <input type="range" min={0} max={100} value={testVolume}
+              onChange={e => {
+                const v = Number(e.target.value);
+                setTestVolume(v);
+                if (volumeDebounceRef.current) clearTimeout(volumeDebounceRef.current);
+                if (testDeviceIds.length > 0) {
+                  volumeDebounceRef.current = setTimeout(async () => {
+                    try {
+                      await configApi.testVolume(testDeviceIds, selectedDeviceType(), v);
+                      log(`Volume set to ${v}%`);
+                    } catch (err) {
+                      log(`\u26A0\uFE0F Volume failed: ${err.message}`);
+                    }
+                  }, 300);
+                }
+              }}
+              style={{width:'100%', accentColor:'var(--accent)'}} />
+          </div>
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
+            <div style={{display:'flex', justifyContent:'space-between'}}>
+              <span className="config-name">Target Volume</span>
+              <span className="config-value" style={{fontWeight:600, color:'var(--accent-dark)'}}>{testTargetVolume}%</span>
+            </div>
+            <input type="range" min={0} max={100} value={testTargetVolume}
+              onChange={e => setTestTargetVolume(Number(e.target.value))}
+              style={{width:'100%', accentColor:'var(--accent)'}} />
+          </div>
+          <div className="config-row" style={{flexWrap:'wrap', gap:8, paddingTop:4}}>
+            <div style={{flex:1, minWidth:'40%'}}>
+              <button className="btn btn-primary" style={{fontSize:12, padding:'6px 14px', width:'100%'}}
+                onClick={handleClassicFm}>
+                Classic FM
+              </button>
+              <div className="btn-hint">Play radio stream on device</div>
+            </div>
+            <div style={{flex:1, minWidth:'40%'}}>
+              <button className="btn btn-primary" style={{fontSize:12, padding:'6px 14px', width:'100%', background:'rgba(30,215,96,0.15)', color:'#1a7a3a', border:'1px solid rgba(30,215,96,0.3)'}}
+                onClick={handlePlaylist}>
+                Playlist
+              </button>
+              <div className="btn-hint">Play Spotify playlist</div>
+            </div>
+            <div style={{flex:1, minWidth:'40%'}}>
+              <button className={`btn ${testRamping ? 'btn-ghost' : 'btn-primary'}`} style={{fontSize:12, padding:'6px 14px', width:'100%', background: testRamping ? 'rgba(229,62,62,0.12)' : undefined, color: testRamping ? '#C53030' : undefined}}
+                onClick={handleRamp}>
+                {testRamping ? 'Stop Ramp' : 'Test Ramp'}
+              </button>
+              <div className="btn-hint">{testRamping ? 'Cancel volume ramp' : `Ramp ${testVolume}% \u2192 ${testTargetVolume}%`}</div>
+            </div>
+            <div style={{flex:1, minWidth:'40%'}}>
+              <button className="btn btn-ghost" style={{fontSize:12, padding:'6px 14px', width:'100%', background:'rgba(229,62,62,0.08)', color:'#C53030', border:'1px solid rgba(229,62,62,0.2)'}}
+                onClick={handlePause}>
+                Pause
+              </button>
+              <div className="btn-hint">Pause playback on device</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Log */}
+      <div className="config-section">
+        <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:12}}>
+          <div className="section-title">Log</div>
+          <div style={{display:'flex', alignItems:'center', gap:6}}>
+            <div className="btn-hint-inline">Reset log</div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'2px 8px'}} onClick={() => setTestLog([])}>Clear</button>
+          </div>
+        </div>
+        <div style={{background:'var(--surface)', border:'1px solid var(--border)', borderRadius:12, padding:'12px 14px', minHeight:80, maxHeight:200, overflowY:'auto'}}>
+          {testLog.length === 0
+            ? <div style={{color:'var(--text-secondary)', fontSize:12, fontStyle:'italic'}}>No activity yet</div>
+            : testLog.map((entry, i) => (
+              <div key={i} style={{fontSize:11, fontFamily:'monospace', color: entry.includes('\u26A0\uFE0F') ? '#C53030' : 'var(--text)', marginBottom:3}}>{entry}</div>
+            ))
+          }
+        </div>
+      </div>
+    </>
+  );
+}

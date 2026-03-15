@@ -1,0 +1,69 @@
+package org.gregochr.liminal.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.util.List;
+
+@Entity
+@Table(name = "playback_configs")
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class PlaybackConfig {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @JsonIgnore
+    @OneToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false, unique = true)
+    private User user;
+
+    // Platform enablement
+    @Builder.Default
+    private boolean sonosEnabled = true;
+
+    @Builder.Default
+    private boolean spotifyEnabled = false;
+
+    @Builder.Default
+    private boolean spotifyConnected = false;
+
+    // Wake Up
+    private String wakeServiceType;
+
+    private String wakeStreamId;
+
+    private String wakePlaylistId;
+
+    // Sleep
+    private String sleepServiceType;
+
+    private String sleepStreamId;
+
+    private String sleepPlaylistId;
+
+    // Devices — Sonos supports multi-room
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "playback_config_sonos_devices", joinColumns = @JoinColumn(name = "playback_config_id"))
+    @Column(name = "sonos_device_id")
+    private List<String> sonosDeviceIds;
+
+    // Sonos household
+    private String sonosHouseholdId;
+
+    // Spotify Connect — single device
+    private String spotifyDeviceId;
+
+    // Auth
+    @JsonIgnore
+    private String sonosRefreshToken;
+
+    @JsonIgnore
+    private String spotifyRefreshToken;
+}

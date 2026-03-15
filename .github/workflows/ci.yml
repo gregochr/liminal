@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # ── Checkout ──────────────────────────────────────────────────────────
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ── Java ──────────────────────────────────────────────────────────────
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      # ── Build + Unit Tests + Integration Tests + JaCoCo gate ──────────────
+      #
+      #   mvn verify runs:
+      #     compile → surefire (*Test.java) → failsafe (*IT.java) → jacoco:check
+      #
+      #   Testcontainers pulls postgres:16-alpine automatically.
+      #   Docker is available on ubuntu-latest runners.
+      #
+      - name: Build, test and check coverage
+        run: mvn --batch-mode verify
+
+      # ── JaCoCo HTML report ────────────────────────────────────────────────
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          retention-days: 14
+
+      # ── Mutation Testing ──────────────────────────────────────────────────
+      #
+      #   Runs after the main build. Not a gate — report is published as an
+      #   artifact for review. Scoped to service layer (see pom.xml).
+      #
+      - name: Run PIT mutation tests
+        run: mvn --batch-mode test-compile pitest:mutationCoverage
+        continue-on-error: true   # mutation failures don't break the build
+
+      - name: Upload PIT mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: target/pit-reports/
+          retention-days: 14
+
+      # ── Build summary ─────────────────────────────────────────────────────
+      - name: Test summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7

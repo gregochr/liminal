@@ -1,0 +1,247 @@
+package org.gregochr.liminal.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.gregochr.liminal.config.SpotifyProperties;
+import org.gregochr.liminal.model.PlaybackDevice;
+import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.*;
+import org.springframework.web.client.RestTemplate;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class SpotifyPlaybackServiceTest {
+
+    private static final String API_BASE = "https://api.spotify.com/v1";
+    private static final String TOKEN_URL = "https://accounts.spotify.com/api/token";
+    private static final ObjectMapper mapper = new ObjectMapper();
+
+    @Mock
+    private RestTemplate restTemplate;
+
+    @Mock
+    private PlaybackConfigRepository configRepository;
+
+    private SpotifyProperties properties;
+    private SpotifyPlaybackService service;
+
+    @BeforeEach
+    void setUp() {
+        properties = new SpotifyProperties();
+        properties.setClientId("test-client-id");
+        properties.setClientSecret("test-client-secret");
+        service = new SpotifyPlaybackService(restTemplate, properties, configRepository);
+        service.setRefreshToken("test-refresh-token");
+    }
+
+    // -- Token management --
+
+    @Test
+    void ensureValidToken_refreshesWhenExpired() {
+        stubTokenRefresh();
+
+        service.ensureValidToken();
+
+        verify(restTemplate).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
+    }
+
+    @Test
+    void ensureValidToken_skipsRefreshWhenValid() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        service.ensureValidToken();
+
+        verify(restTemplate, times(1)).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
+    }
+
+    @Test
+    void ensureValidToken_throwsWhenNoRefreshToken() {
+        SpotifyPlaybackService noTokenService = new SpotifyPlaybackService(restTemplate, properties, configRepository);
+
+        assertThatThrownBy(noTokenService::ensureValidToken)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("refresh token not configured");
+    }
+
+    @Test
+    void refreshAccessToken_throwsOnEmptyResponse() {
+        when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(null));
+
+        assertThatThrownBy(() -> service.refreshAccessToken())
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Empty response");
+    }
+
+    // -- Playback --
+
+    @Test
+    void startPlayback_sendsPlaylistUri() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        service.startPlayback(new PlaybackSource.Playlist("abc123"), List.of("device-1"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<HttpEntity<Map<String, Object>>> captor = ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).exchange(
+                contains("/me/player/play"),
+                eq(HttpMethod.PUT), captor.capture(), eq(Void.class), eq("device-1"));
+
+        assertThat(captor.getValue().getBody())
+                .containsEntry("context_uri", "spotify:playlist:abc123");
+    }
+
+    @Test
+    void startPlayback_rejectsStreamSource() {
+        assertThatThrownBy(() ->
+                service.startPlayback(new PlaybackSource.Stream("url"), List.of("device-1")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Playlist sources");
+    }
+
+    @Test
+    void startPlayback_rejectsEmptyDeviceList() {
+        assertThatThrownBy(() ->
+                service.startPlayback(new PlaybackSource.Playlist("id"), List.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("exactly one device");
+    }
+
+    // -- Volume --
+
+    @Test
+    void setVolume_sendsCorrectValue() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        service.setVolume(List.of("device-1"), 75);
+
+        verify(restTemplate).exchange(
+                contains("/me/player/volume"),
+                eq(HttpMethod.PUT), any(), eq(Void.class), eq(75), eq("device-1"));
+    }
+
+    @Test
+    void setVolume_noopWhenEmptyDeviceList() {
+        service.setVolume(List.of(), 50);
+
+        verifyNoMoreInteractions(restTemplate);
+    }
+
+    // -- Pause --
+
+    @Test
+    void pause_sendsRequest() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        service.pause(List.of("device-1"));
+
+        verify(restTemplate).exchange(
+                contains("/me/player/pause"),
+                eq(HttpMethod.PUT), any(), eq(Void.class), eq("device-1"));
+    }
+
+    @Test
+    void pause_noopWhenEmptyDeviceList() {
+        service.pause(List.of());
+
+        verifyNoMoreInteractions(restTemplate);
+    }
+
+    // -- Device listing --
+
+    @Test
+    void getAvailableDevices_parsesResponse() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        ObjectNode body = mapper.createObjectNode();
+        var devices = body.putArray("devices");
+        ObjectNode device = devices.addObject();
+        device.put("id", "device-1");
+        device.put("name", "Echo Dot");
+        device.put("type", "Speaker");
+        device.put("is_active", true);
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player/devices"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(body));
+
+        List<PlaybackDevice> result = service.getAvailableDevices();
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getId()).isEqualTo("device-1");
+        assertThat(result.get(0).getName()).isEqualTo("Echo Dot");
+        assertThat(result.get(0).getRoom()).isEqualTo("Speaker");
+        assertThat(result.get(0).getType()).isEqualTo("SPOTIFY");
+        assertThat(result.get(0).isActive()).isTrue();
+    }
+
+    @Test
+    void getAvailableDevices_returnsEmptyOnNullBody() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player/devices"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(null));
+
+        List<PlaybackDevice> result = service.getAvailableDevices();
+
+        assertThat(result).isEmpty();
+    }
+
+    // -- Retry --
+
+    @Test
+    void executeWithRetry_succeedsAfterTransientFailure() {
+        int[] count = {0};
+        service.executeWithRetry(() -> {
+            count[0]++;
+            if (count[0] < 2) {
+                throw new RuntimeException("Transient error");
+            }
+        });
+
+        assertThat(count[0]).isEqualTo(2);
+    }
+
+    @Test
+    void executeWithRetry_throwsAfterMaxRetries() {
+        assertThatThrownBy(() ->
+                service.executeWithRetry(() -> {
+                    throw new RuntimeException("Persistent error");
+                }))
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("Persistent error");
+    }
+
+    // -- Helpers --
+
+    private void stubTokenRefresh() {
+        ObjectNode tokenBody = mapper.createObjectNode();
+        tokenBody.put("access_token", "test-access-token");
+        tokenBody.put("expires_in", 3600);
+
+        when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(tokenBody));
+    }
+}
