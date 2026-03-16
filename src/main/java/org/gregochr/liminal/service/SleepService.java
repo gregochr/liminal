@@ -74,8 +74,9 @@ public class SleepService {
         if (steps <= 0) steps = 1;
 
         List<String> deviceIds = resolveDeviceIds(config);
+        String deviceLabel = resolveDeviceLabel(config);
         log.info("Sleep initiated — user={}, service={}, devices=[{}], startVolume={}%, rampMinutes={}, steps={}, observers={}",
-                username, config.getSleepServiceType(), String.join(", ", deviceIds),
+                username, config.getSleepServiceType(), deviceLabel,
                 startVolume, rampMinutes, steps, sseEmitterService.getEmitterCount(userId));
 
         SleepRampState initialState = new SleepRampState(startVolume, 0, steps, rampMinutes);
@@ -100,13 +101,14 @@ public class SleepService {
         PlaybackConfig config = configRepository.findByUserId(userId).orElse(null);
         if (config != null) {
             List<String> deviceIds = resolveDeviceIds(config);
+            String stopDeviceLabel = resolveDeviceLabel(config);
             try {
                 resolvePlaybackService(config.getSleepServiceType()).pause(deviceIds);
                 log.info("Sleep playback paused — user={}, service={}, devices=[{}]",
-                        userId, config.getSleepServiceType(), String.join(", ", deviceIds));
+                        userId, config.getSleepServiceType(), stopDeviceLabel);
             } catch (Exception e) {
                 log.warn("Sleep pause failed — user={}, service={}, devices=[{}]: {}",
-                        userId, config.getSleepServiceType(), String.join(", ", deviceIds), e.getMessage());
+                        userId, config.getSleepServiceType(), stopDeviceLabel, e.getMessage());
             }
         }
     }
@@ -137,20 +139,20 @@ public class SleepService {
     }
 
     void runSleepRamp(Long userId, String username, PlaybackConfig config) {
-        PlaybackService playbackService = resolvePlaybackService(config.getSleepServiceType());
-        PlaybackSource source = resolveSource(config);
-        List<String> deviceIds = resolveDeviceIds(config);
-        String deviceNames = String.join(", ", deviceIds);
-
-        int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
-        int startVolume = DEFAULT_START_VOLUME;
-
         try {
+            PlaybackService playbackService = resolvePlaybackService(config.getSleepServiceType());
+            PlaybackSource source = resolveSource(config);
+            List<String> deviceIds = resolveDeviceIds(config);
+            String deviceLabel = resolveDeviceLabel(config);
+
+            int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
+            int startVolume = DEFAULT_START_VOLUME;
+
             // Start playback at initial volume
             playbackService.startPlayback(source, deviceIds);
             playbackService.setVolume(deviceIds, startVolume);
             log.info("Sleep started — user={}, service={}, source={}, devices=[{}], volume={}%, fade={}min",
-                    username, config.getSleepServiceType(), describeSource(source), deviceNames, startVolume, rampMinutes);
+                    username, config.getSleepServiceType(), describeSource(source), deviceLabel, startVolume, rampMinutes);
 
             // Ramp volume down to 0
             int steps = Math.min(startVolume, rampMinutes);
@@ -192,6 +194,8 @@ public class SleepService {
             log.info("Sleep interrupted — user={}", username);
         } catch (Exception e) {
             log.error("Sleep failed — user={}: {}", username, e.getMessage(), e);
+            sseEmitterService.sendToUser(userId, "sleep:failed",
+                    Map.of("error", String.valueOf(e.getMessage())));
         } finally {
             activeSleepSessions.remove(userId);
         }
@@ -237,5 +241,14 @@ public class SleepService {
         return config.getSonosDeviceIds() != null
                 ? config.getSonosDeviceIds()
                 : List.of();
+    }
+
+    String resolveDeviceLabel(PlaybackConfig config) {
+        List<String> names = config.getSonosDeviceNames();
+        if (names != null && !names.isEmpty()) {
+            return String.join(", ", names);
+        }
+        List<String> ids = resolveDeviceIds(config);
+        return String.join(", ", ids);
     }
 }

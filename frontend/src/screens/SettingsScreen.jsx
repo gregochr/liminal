@@ -86,9 +86,13 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
 
   const saveDevices = async (sonosIds, spotifyId) => {
     try {
+      const sonosDeviceNames = devices
+        .filter(d => sonosIds.includes(d.id) && d.type === 'SONOS')
+        .map(d => d.name);
       await configApi.update({
         ...cfg,
         sonosDeviceIds: sonosIds,
+        sonosDeviceNames,
         spotifyDeviceId: spotifyId,
       });
       setShowDevicePicker(false);

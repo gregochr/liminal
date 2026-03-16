@@ -70,8 +70,8 @@ public class SseEmitterService {
             }
         }
 
-        log.info("SSE sent — user={}, event={}, delivered={}, failed={}, observers={}",
-                displayName(userId), eventType, sent, failed, set.size());
+        log.info("SSE sent — user={}, event={}, data={}, delivered={}, failed={}, observers={}",
+                displayName(userId), eventType, json, sent, failed, set.size());
     }
 
     // Package-private for testing and used by onCompletion/onTimeout/onError callbacks
@@ -80,11 +80,11 @@ public class SseEmitterService {
         if (set != null) {
             set.remove(emitter);
             int remaining = set.size();
+            log.info("SSE disconnected — user={}, observers={}", displayName(userId), remaining);
             if (remaining == 0) {
                 emitters.remove(userId);
                 usernames.remove(userId);
             }
-            log.info("SSE disconnected — user={}, observers={}", displayName(userId), remaining);
         }
     }
 

@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.gregochr.liminal.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +23,7 @@ import static org.mockito.Mockito.*;
 class PlaybackConfigServiceTest {
 
     @Mock private PlaybackConfigRepository configRepository;
+    @Mock private UserRepository userRepository;
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
 
@@ -29,7 +31,7 @@ class PlaybackConfigServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PlaybackConfigService(configRepository, sonosPlaybackService, spotifyPlaybackService);
+        service = new PlaybackConfigService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService);
     }
 
     // -- getConfig --

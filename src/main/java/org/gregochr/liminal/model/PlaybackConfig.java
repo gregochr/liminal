@@ -54,6 +54,11 @@ public class PlaybackConfig {
     @Column(name = "sonos_device_id")
     private List<String> sonosDeviceIds;
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "playback_config_sonos_device_names", joinColumns = @JoinColumn(name = "playback_config_id"))
+    @Column(name = "sonos_device_name")
+    private List<String> sonosDeviceNames;
+
     // Sonos household
     private String sonosHouseholdId;
 

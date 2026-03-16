@@ -3,26 +3,33 @@ package org.gregochr.liminal.service;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
+import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.gregochr.liminal.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.StringJoiner;
 
 @Service
 @Slf4j
 public class PlaybackConfigService {
 
     private final PlaybackConfigRepository configRepository;
+    private final UserRepository userRepository;
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
 
     public PlaybackConfigService(PlaybackConfigRepository configRepository,
+                                 UserRepository userRepository,
                                  SonosPlaybackService sonosPlaybackService,
                                  SpotifyPlaybackService spotifyPlaybackService) {
         this.configRepository = configRepository;
+        this.userRepository = userRepository;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
     }
@@ -34,6 +41,27 @@ public class PlaybackConfigService {
 
     public PlaybackConfig updateConfig(Long userId, PlaybackConfig updated) {
         PlaybackConfig existing = getConfig(userId);
+        String username = resolveUsername(userId);
+
+        StringJoiner changes = new StringJoiner(", ");
+        if (changed(existing.getWakeServiceType(), updated.getWakeServiceType()))
+            changes.add("wakeService " + existing.getWakeServiceType() + "→" + updated.getWakeServiceType());
+        if (changed(existing.getWakeStreamId(), updated.getWakeStreamId()))
+            changes.add("wakeStream " + existing.getWakeStreamId() + "→" + updated.getWakeStreamId());
+        if (changed(existing.getWakePlaylistId(), updated.getWakePlaylistId()))
+            changes.add("wakePlaylist " + existing.getWakePlaylistId() + "→" + updated.getWakePlaylistId());
+        if (changed(existing.getSleepServiceType(), updated.getSleepServiceType()))
+            changes.add("sleepService " + existing.getSleepServiceType() + "→" + updated.getSleepServiceType());
+        if (changed(existing.getSleepStreamId(), updated.getSleepStreamId()))
+            changes.add("sleepStream " + existing.getSleepStreamId() + "→" + updated.getSleepStreamId());
+        if (changed(existing.getSleepPlaylistId(), updated.getSleepPlaylistId()))
+            changes.add("sleepPlaylist " + existing.getSleepPlaylistId() + "→" + updated.getSleepPlaylistId());
+        if (changed(existing.getSonosDeviceIds(), updated.getSonosDeviceIds()))
+            changes.add("sonosDevices " + existing.getSonosDeviceNames() + "→" + updated.getSonosDeviceNames());
+        if (changed(existing.getSpotifyDeviceId(), updated.getSpotifyDeviceId()))
+            changes.add("spotifyDevice " + existing.getSpotifyDeviceId() + "→" + updated.getSpotifyDeviceId());
+        if (updated.getSleepRampMinutes() != null && changed(existing.getSleepRampMinutes(), updated.getSleepRampMinutes()))
+            changes.add("sleepRampMinutes " + existing.getSleepRampMinutes() + "→" + updated.getSleepRampMinutes());
 
         existing.setWakeServiceType(updated.getWakeServiceType());
         existing.setWakeStreamId(updated.getWakeStreamId());
@@ -42,20 +70,22 @@ public class PlaybackConfigService {
         existing.setSleepStreamId(updated.getSleepStreamId());
         existing.setSleepPlaylistId(updated.getSleepPlaylistId());
         existing.setSonosDeviceIds(updated.getSonosDeviceIds());
+        existing.setSonosDeviceNames(updated.getSonosDeviceNames());
         existing.setSpotifyDeviceId(updated.getSpotifyDeviceId());
         if (updated.getSleepRampMinutes() != null) {
             existing.setSleepRampMinutes(updated.getSleepRampMinutes());
         }
 
         PlaybackConfig saved = configRepository.save(existing);
-        log.info("Updated PlaybackConfig for user {}", userId);
+        String diff = changes.length() > 0 ? changes.toString() : "no changes";
+        log.info("Config updated — user={}, changed: {}", username, diff);
         return saved;
     }
 
     public PlaybackConfig toggleSonos(Long userId, boolean enabled) {
         PlaybackConfig config = getConfig(userId);
         config.setSonosEnabled(enabled);
-        log.info("Sonos {} for user {}", enabled ? "enabled" : "disabled", userId);
+        log.info("Config updated — user={}, changed: sonosEnabled→{}", resolveUsername(userId), enabled);
         return configRepository.save(config);
     }
 
@@ -67,7 +97,7 @@ public class PlaybackConfigService {
         }
 
         config.setSpotifyEnabled(enabled);
-        log.info("Spotify {} for user {}", enabled ? "enabled" : "disabled", userId);
+        log.info("Config updated — user={}, changed: spotifyEnabled→{}", resolveUsername(userId), enabled);
         return configRepository.save(config);
     }
 
@@ -79,7 +109,7 @@ public class PlaybackConfigService {
         PlaybackConfig config = getConfig(userId);
         config.setSonosHouseholdId(householdId);
         sonosPlaybackService.setHouseholdId(householdId);
-        log.info("Set Sonos household to {} for user {}", householdId, userId);
+        log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), householdId);
         return configRepository.save(config);
     }
 
@@ -110,5 +140,15 @@ public class PlaybackConfigService {
         }
 
         return devices;
+    }
+
+    private String resolveUsername(Long userId) {
+        return userRepository.findById(userId)
+                .map(User::getUsername)
+                .orElse("user-" + userId);
+    }
+
+    private boolean changed(Object oldVal, Object newVal) {
+        return !Objects.equals(oldVal, newVal);
     }
 }
