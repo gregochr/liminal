@@ -249,8 +249,8 @@ export default function TestBenchScreen({ currentUser }) {
       </div>
 
       {/* Playback controls */}
-      <div className="config-section">
-        <div className="section-title" style={{marginBottom:12}}>Playback</div>
+      <div className="config-section" style={{opacity: testDeviceIds.length === 0 ? 0.4 : 1, pointerEvents: testDeviceIds.length === 0 ? 'none' : 'auto'}}>
+        <div className="section-title" style={{marginBottom:12}}>Playback{testDeviceIds.length === 0 ? ' — select a device above' : ''}</div>
         <div className="config-card">
           <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
             <div style={{display:'flex', justifyContent:'space-between'}}>

@@ -43,6 +43,9 @@ public class PlaybackConfigService {
         existing.setSleepPlaylistId(updated.getSleepPlaylistId());
         existing.setSonosDeviceIds(updated.getSonosDeviceIds());
         existing.setSpotifyDeviceId(updated.getSpotifyDeviceId());
+        if (updated.getSleepRampMinutes() != null) {
+            existing.setSleepRampMinutes(updated.getSleepRampMinutes());
+        }
 
         PlaybackConfig saved = configRepository.save(existing);
         log.info("Updated PlaybackConfig for user {}", userId);

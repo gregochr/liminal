@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { alarms as alarmsApi } from '../api.js';
+import { alarms as alarmsApi, sleep as sleepApi } from '../api.js';
 import { CLASSIC_FM_STREAMS } from '../constants.js';
 
 export default function TransitionsScreen({ playbackConfig }) {
@@ -17,7 +17,8 @@ export default function TransitionsScreen({ playbackConfig }) {
 
   useEffect(() => {
     checkActive();
-    pollRef.current = setInterval(checkActive, 10000);
+    checkSleepActive();
+    pollRef.current = setInterval(() => { checkActive(); checkSleepActive(); }, 10000);
     return () => clearInterval(pollRef.current);
   }, []);
 
@@ -27,6 +28,40 @@ export default function TransitionsScreen({ playbackConfig }) {
       setActiveAlarm(result);
     } catch {
       setActiveAlarm(null);
+    }
+  };
+
+  const checkSleepActive = async () => {
+    try {
+      const result = await sleepApi.active();
+      setSleepStarted(result?.active === true);
+    } catch {
+      // 204 or error — not active
+      setSleepStarted(false);
+    }
+  };
+
+  const handleSleepStart = async () => {
+    setLoading(true);
+    try {
+      await sleepApi.start();
+      setSleepStarted(true);
+    } catch (e) {
+      console.error('Sleep start failed:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSleepStop = async () => {
+    setLoading(true);
+    try {
+      await sleepApi.stop();
+      setSleepStarted(false);
+    } catch (e) {
+      console.error('Sleep stop failed:', e);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -82,7 +117,7 @@ export default function TransitionsScreen({ playbackConfig }) {
           <span className="section-title">Sleep</span>
         </div>
         <div className={`sleep-card${sleepStarted ? ' sleep-active' : ''}`}>
-          <div className="sleep-card-text" onClick={() => setSleepStarted(!sleepStarted)}>
+          <div className="sleep-card-text">
             <div className="sleep-label">{sleepStarted ? 'Sleeping\u2026' : 'Sleep?'}</div>
             <div className="sleep-sub">
               <span className="sleep-sub-key">Playlist: </span>{sleepLabel}
@@ -94,21 +129,9 @@ export default function TransitionsScreen({ playbackConfig }) {
             <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
               <button
                 type="button"
-                className={`sleep-edit-btn${sleepStarted ? ' sleep-edit-disabled' : ''}`}
-                disabled={sleepStarted}
-              >
-                <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                </svg>
-              </button>
-              <div className="btn-hint-light">Edit</div>
-            </div>
-            <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
-              <button
-                type="button"
                 className={`sleep-moon-btn${sleepStarted ? ' sleep-icon-active' : ''}`}
-                onClick={() => setSleepStarted(!sleepStarted)}
+                disabled={loading}
+                onClick={sleepStarted ? handleSleepStop : handleSleepStart}
               >
                 <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
                   <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>

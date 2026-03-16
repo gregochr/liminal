@@ -103,6 +103,13 @@ export const config = {
     request('POST', '/api/config/test-pause', { deviceIds, deviceType }),
 };
 
+// Sleep
+export const sleep = {
+  start: () => request('POST', '/api/sleep/start'),
+  stop: () => request('POST', '/api/sleep/stop'),
+  active: () => request('GET', '/api/sleep/active'),
+};
+
 // Notifications
 export const notifications = {
   subscribe: (subscription) => request('POST', '/api/notifications/subscribe', subscription),

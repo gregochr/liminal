@@ -77,6 +77,42 @@ class PlaybackConfigServiceTest {
         assertThat(result.getSpotifyDeviceId()).isEqualTo("echo-2");
     }
 
+    @Test
+    void updateConfig_persistsSleepRampMinutes() {
+        PlaybackConfig existing = buildConfig();
+        existing.setSleepRampMinutes(25);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig updated = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sleepServiceType("CLASSIC_FM")
+                .sleepRampMinutes(10)
+                .build();
+
+        PlaybackConfig result = service.updateConfig(1L, updated);
+
+        assertThat(result.getSleepRampMinutes()).isEqualTo(10);
+    }
+
+    @Test
+    void updateConfig_preservesSleepRampMinutesWhenNull() {
+        PlaybackConfig existing = buildConfig();
+        existing.setSleepRampMinutes(15);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig updated = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sleepServiceType("CLASSIC_FM")
+                .sleepRampMinutes(null)
+                .build();
+
+        PlaybackConfig result = service.updateConfig(1L, updated);
+
+        assertThat(result.getSleepRampMinutes()).isEqualTo(15);
+    }
+
     // -- toggleSonos --
 
     @Test

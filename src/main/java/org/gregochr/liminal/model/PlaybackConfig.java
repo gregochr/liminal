@@ -60,6 +60,10 @@ public class PlaybackConfig {
     // Spotify Connect — single device
     private String spotifyDeviceId;
 
+    // Sleep defaults
+    @Builder.Default
+    private Integer sleepRampMinutes = 25;
+
     // Auth
     @JsonIgnore
     private String sonosRefreshToken;

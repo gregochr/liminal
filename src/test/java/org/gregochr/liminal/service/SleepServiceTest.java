@@ -1,0 +1,267 @@
+package org.gregochr.liminal.service;
+
+import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class SleepServiceTest {
+
+    @Mock private PlaybackConfigRepository configRepository;
+    @Mock private SonosPlaybackService sonosPlaybackService;
+    @Mock private SpotifyPlaybackService spotifyPlaybackService;
+
+    private SleepService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new SleepService(configRepository, sonosPlaybackService, spotifyPlaybackService) {
+            @Override
+            void sleep(long millis) {
+                // no-op in tests
+            }
+        };
+    }
+
+    // -- runSleepRamp --
+
+    @Test
+    void runSleepRamp_startsPlaybackAndRampsDownToZero() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        service.runSleepRamp(1L, config);
+
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")));
+        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 40); // initial
+
+        // Final step should set volume to 0
+        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 0);
+
+        // Should pause at the end
+        verify(sonosPlaybackService).pause(List.of("player-1", "player-2"));
+    }
+
+    @Test
+    void runSleepRamp_usesSpotifyWhenConfigured() {
+        PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "sleep-playlist-1");
+        config.setSleepRampMinutes(5);
+
+        service.runSleepRamp(1L, config);
+
+        verify(spotifyPlaybackService).startPlayback(
+                eq(new PlaybackSource.Playlist("sleep-playlist-1")),
+                eq(List.of("echo-1")));
+        verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 40);
+        verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 0);
+        verify(spotifyPlaybackService).pause(List.of("echo-1"));
+    }
+
+    @Test
+    void runSleepRamp_usesDefaultRampWhenNull() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
+        config.setSleepRampMinutes(null);
+
+        service.runSleepRamp(1L, config);
+
+        // Should still complete without error using default 25 min ramp
+        verify(sonosPlaybackService).startPlayback(any(), any());
+        verify(sonosPlaybackService).pause(List.of("player-1", "player-2"));
+    }
+
+    @Test
+    void runSleepRamp_volumeNeverGoesNegative() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(100); // More minutes than volume steps
+
+        service.runSleepRamp(1L, config);
+
+        // Capture all setVolume calls
+        ArgumentCaptor<Integer> volumeCaptor = ArgumentCaptor.forClass(Integer.class);
+        verify(sonosPlaybackService, atLeastOnce()).setVolume(any(), volumeCaptor.capture());
+
+        // No volume should be negative
+        for (int vol : volumeCaptor.getAllValues()) {
+            assertThat(vol).isGreaterThanOrEqualTo(0);
+        }
+
+        // Final call should be pause
+        verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
+    void runSleepRamp_handlesPlaybackException() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
+        config.setSleepRampMinutes(5);
+
+        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any());
+
+        // Should not throw — error is logged
+        assertThatCode(() -> service.runSleepRamp(1L, config)).doesNotThrowAnyException();
+    }
+
+    // -- startSleep --
+
+    @Test
+    void startSleep_throwsWhenAlreadyActive() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        service.startSleep(1L);
+
+        assertThatThrownBy(() -> service.startSleep(1L))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already active");
+    }
+
+    @Test
+    void startSleep_throwsWhenNoConfig() {
+        when(configRepository.findByUserId(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.startSleep(99L))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("No PlaybackConfig found");
+    }
+
+    @Test
+    void startSleep_loadsSonosCredentials() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSonosRefreshToken("refresh-token");
+        config.setSonosHouseholdId("hh-123");
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        service.startSleep(1L);
+
+        verify(sonosPlaybackService).setRefreshToken("refresh-token");
+        verify(sonosPlaybackService).setHouseholdId("hh-123");
+    }
+
+    // -- stopSleep --
+
+    @Test
+    void stopSleep_pausesPlayback() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        service.stopSleep(1L);
+
+        verify(sonosPlaybackService).pause(List.of("player-1", "player-2"));
+    }
+
+    @Test
+    void stopSleep_handlesNoConfig() {
+        when(configRepository.findByUserId(99L)).thenReturn(Optional.empty());
+
+        // Should not throw
+        assertThatCode(() -> service.stopSleep(99L)).doesNotThrowAnyException();
+    }
+
+    // -- isActive --
+
+    @Test
+    void isActive_returnsFalseWhenNoSession() {
+        assertThat(service.isActive(99L)).isFalse();
+    }
+
+    // -- resolvePlaybackService --
+
+    @Test
+    void resolvePlaybackService_returnsSonosForClassicFm() {
+        assertThat(service.resolvePlaybackService("CLASSIC_FM")).isSameAs(sonosPlaybackService);
+    }
+
+    @Test
+    void resolvePlaybackService_returnsSpotifyForSpotify() {
+        assertThat(service.resolvePlaybackService("SPOTIFY")).isSameAs(spotifyPlaybackService);
+    }
+
+    @Test
+    void resolvePlaybackService_defaultsToSonos() {
+        assertThat(service.resolvePlaybackService(null)).isSameAs(sonosPlaybackService);
+    }
+
+    // -- resolveSource --
+
+    @Test
+    void resolveSource_returnsStreamForClassicFm() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+
+        PlaybackSource source = service.resolveSource(config);
+
+        assertThat(source).isEqualTo(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3"));
+    }
+
+    @Test
+    void resolveSource_returnsPlaylistForSpotify() {
+        PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "playlist-456");
+
+        PlaybackSource source = service.resolveSource(config);
+
+        assertThat(source).isEqualTo(new PlaybackSource.Playlist("playlist-456"));
+    }
+
+    // -- resolveDeviceIds --
+
+    @Test
+    void resolveDeviceIds_returnsSonosDevices() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
+
+        assertThat(service.resolveDeviceIds(config)).containsExactly("player-1", "player-2");
+    }
+
+    @Test
+    void resolveDeviceIds_returnsSpotifyDevice() {
+        PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "playlist-1");
+
+        assertThat(service.resolveDeviceIds(config)).containsExactly("echo-1");
+    }
+
+    @Test
+    void resolveDeviceIds_returnsEmptyWhenSonosNull() {
+        PlaybackConfig config = PlaybackConfig.builder()
+                .sleepServiceType("CLASSIC_FM")
+                .build();
+
+        assertThat(service.resolveDeviceIds(config)).isEmpty();
+    }
+
+    @Test
+    void resolveDeviceIds_returnsEmptyWhenSpotifyNull() {
+        PlaybackConfig config = PlaybackConfig.builder()
+                .sleepServiceType("SPOTIFY")
+                .build();
+
+        assertThat(service.resolveDeviceIds(config)).isEmpty();
+    }
+
+    // -- Helpers --
+
+    private PlaybackConfig buildSleepConfig(String serviceType, String streamId, String playlistId) {
+        return PlaybackConfig.builder()
+                .id(1L)
+                .user(User.builder().id(1L).build())
+                .sonosEnabled(true)
+                .sleepServiceType(serviceType)
+                .sleepStreamId(streamId)
+                .sleepPlaylistId(playlistId)
+                .sonosDeviceIds(List.of("player-1", "player-2"))
+                .spotifyDeviceId("echo-1")
+                .sleepRampMinutes(25)
+                .build();
+    }
+}
