@@ -84,7 +84,7 @@ class PlaybackConfigControllerTest {
     @Test
     void getHouseholds_delegatesToService() {
         List<Map<String, String>> households = List.of(Map.of("id", "hh1", "name", "Home"));
-        when(configService.getHouseholds()).thenReturn(households);
+        when(configService.getHouseholds(1L)).thenReturn(households);
 
         List<Map<String, String>> result = controller.getHouseholds();
 

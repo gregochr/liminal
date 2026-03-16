@@ -238,11 +238,16 @@ class PlaybackConfigServiceTest {
     // -- getHouseholds --
 
     @Test
-    void getHouseholds_delegatesToSonosService() {
+    void getHouseholds_loadsCredentialsAndDelegates() {
+        PlaybackConfig config = buildConfig();
+        config.setSonosRefreshToken("sonos-refresh-token");
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
         List<Map<String, String>> expected = List.of(Map.of("id", "hh1", "name", "Home"));
         when(sonosPlaybackService.getHouseholds()).thenReturn(expected);
 
-        assertThat(service.getHouseholds()).isEqualTo(expected);
+        assertThat(service.getHouseholds(1L)).isEqualTo(expected);
+        verify(sonosPlaybackService).setRefreshToken("sonos-refresh-token");
     }
 
     // -- setHousehold --

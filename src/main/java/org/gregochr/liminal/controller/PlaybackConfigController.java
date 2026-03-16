@@ -66,7 +66,7 @@ public class PlaybackConfigController {
 
     @GetMapping("/households")
     public List<Map<String, String>> getHouseholds() {
-        return configService.getHouseholds();
+        return configService.getHouseholds(resolveCurrentUserId());
     }
 
     @PatchMapping("/household")

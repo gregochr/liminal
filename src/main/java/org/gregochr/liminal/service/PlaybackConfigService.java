@@ -104,7 +104,11 @@ public class PlaybackConfigService {
         return configRepository.save(config);
     }
 
-    public List<Map<String, String>> getHouseholds() {
+    public List<Map<String, String>> getHouseholds(Long userId) {
+        PlaybackConfig config = getConfig(userId);
+        if (config.getSonosRefreshToken() != null) {
+            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
+        }
         return sonosPlaybackService.getHouseholds();
     }
 
