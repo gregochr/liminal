@@ -341,11 +341,11 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             <div className="form-group">
               <label className="form-label">Ramp Duration &mdash; {sleepRamp} minutes</label>
               <div className="slider-wrap">
-                <input type="range" min="0" max="60" step="5" value={sleepRamp} onChange={e => setSleepRamp(Math.max(5, +e.target.value))} />
-                <div className="slider-labels">
-                  <span className="slider-val">5 min</span>
-                  <span className="slider-val">30 min</span>
-                  <span className="slider-val">60 min</span>
+                <input type="range" min="5" max="90" step="5" value={sleepRamp} onChange={e => setSleepRamp(+e.target.value)} />
+                <div className="slider-labels" style={{position:'relative', height:16}}>
+                  {[5, 15, 30, 45, 60, 75, 90].map(v => (
+                    <span key={v} className="slider-val" style={{position:'absolute', left:`${((v - 5) / 85) * 100}%`, transform:'translateX(-50%)'}}>{v}</span>
+                  ))}
                 </div>
               </div>
             </div>
