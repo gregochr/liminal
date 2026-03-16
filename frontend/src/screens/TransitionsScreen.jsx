@@ -36,7 +36,6 @@ export default function TransitionsScreen({ playbackConfig }) {
       const result = await sleepApi.active();
       setSleepStarted(result?.active === true);
     } catch {
-      // 204 or error — not active
       setSleepStarted(false);
     }
   };
@@ -48,6 +47,7 @@ export default function TransitionsScreen({ playbackConfig }) {
       setSleepStarted(true);
     } catch (e) {
       console.error('Sleep start failed:', e);
+      setSleepStarted(false);
     } finally {
       setLoading(false);
     }

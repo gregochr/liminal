@@ -7,10 +7,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 @Service
 @Slf4j
@@ -29,7 +29,7 @@ public class SleepService {
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
 
-    private final Map<Long, Future<?>> activeSleepSessions = new ConcurrentHashMap<>();
+    private final Set<Long> activeSleepSessions = ConcurrentHashMap.newKeySet();
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     public SleepService(PlaybackConfigRepository configRepository,
@@ -41,12 +41,15 @@ public class SleepService {
     }
 
     public void startSleep(Long userId) {
-        if (activeSleepSessions.containsKey(userId)) {
+        if (!activeSleepSessions.add(userId)) {
             throw new IllegalStateException("Sleep session already active");
         }
 
         PlaybackConfig config = configRepository.findByUserId(userId)
-                .orElseThrow(() -> new IllegalArgumentException("No PlaybackConfig found for user " + userId));
+                .orElseThrow(() -> {
+                    activeSleepSessions.remove(userId);
+                    return new IllegalArgumentException("No PlaybackConfig found for user " + userId);
+                });
 
         // Load Sonos credentials
         if (config.getSonosRefreshToken() != null) {
@@ -56,14 +59,13 @@ public class SleepService {
             sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
         }
 
-        Future<?> future = executor.submit(() -> runSleepRamp(userId, config));
-        activeSleepSessions.put(userId, future);
+        log.info("Sleep session starting for user {}", userId);
+        executor.submit(() -> runSleepRamp(userId, config));
     }
 
     public void stopSleep(Long userId) {
-        Future<?> future = activeSleepSessions.remove(userId);
-        if (future != null) {
-            future.cancel(true);
+        boolean wasActive = activeSleepSessions.remove(userId);
+        if (wasActive) {
             log.info("Sleep session stopped for user {}", userId);
         }
 
@@ -79,8 +81,7 @@ public class SleepService {
     }
 
     public boolean isActive(Long userId) {
-        Future<?> future = activeSleepSessions.get(userId);
-        return future != null && !future.isDone();
+        return activeSleepSessions.contains(userId);
     }
 
     void runSleepRamp(Long userId, PlaybackConfig config) {
@@ -106,8 +107,8 @@ public class SleepService {
             for (int i = 1; i <= steps; i++) {
                 sleep(intervalMs);
 
-                if (Thread.currentThread().isInterrupted()) {
-                    log.info("Sleep ramp interrupted for user {}", userId);
+                if (!activeSleepSessions.contains(userId)) {
+                    log.info("Sleep ramp stopped for user {}", userId);
                     return;
                 }
 
@@ -133,6 +134,11 @@ public class SleepService {
         } finally {
             activeSleepSessions.remove(userId);
         }
+    }
+
+    // Package-private for testing
+    void markActive(Long userId) {
+        activeSleepSessions.add(userId);
     }
 
     void sleep(long millis) throws InterruptedException {

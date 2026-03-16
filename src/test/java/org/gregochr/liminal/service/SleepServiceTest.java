@@ -43,6 +43,7 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
+        service.markActive(1L);
         service.runSleepRamp(1L, config);
 
         verify(sonosPlaybackService).startPlayback(
@@ -62,6 +63,7 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "sleep-playlist-1");
         config.setSleepRampMinutes(5);
 
+        service.markActive(1L);
         service.runSleepRamp(1L, config);
 
         verify(spotifyPlaybackService).startPlayback(
@@ -77,6 +79,7 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
         config.setSleepRampMinutes(null);
 
+        service.markActive(1L);
         service.runSleepRamp(1L, config);
 
         // Should still complete without error using default 25 min ramp
@@ -89,6 +92,7 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(100); // More minutes than volume steps
 
+        service.markActive(1L);
         service.runSleepRamp(1L, config);
 
         // Capture all setVolume calls
@@ -102,6 +106,21 @@ class SleepServiceTest {
 
         // Final call should be pause
         verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
+    void runSleepRamp_abortsWhenSessionRemoved() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(30);
+
+        // Don't mark active — ramp should abort after first sleep
+        service.runSleepRamp(1L, config);
+
+        // Playback starts but ramp never sets volume (loop exits immediately)
+        verify(sonosPlaybackService).startPlayback(any(), any());
+        verify(sonosPlaybackService).setVolume(any(), eq(40)); // initial only
+        verify(sonosPlaybackService, never()).setVolume(any(), eq(0));
+        verify(sonosPlaybackService, never()).pause(any());
     }
 
     @Test
