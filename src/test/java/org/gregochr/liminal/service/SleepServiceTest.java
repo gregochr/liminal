@@ -3,6 +3,7 @@ package org.gregochr.liminal.service;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.gregochr.liminal.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.*;
 class SleepServiceTest {
 
     @Mock private PlaybackConfigRepository configRepository;
+    @Mock private UserRepository userRepository;
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
 
@@ -28,7 +30,7 @@ class SleepServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SleepService(configRepository, sonosPlaybackService, spotifyPlaybackService) {
+        service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
@@ -140,6 +142,7 @@ class SleepServiceTest {
     void startSleep_throwsWhenAlreadyActive() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).username("testuser").build()));
 
         service.startSleep(1L);
 
@@ -163,6 +166,7 @@ class SleepServiceTest {
         config.setSonosRefreshToken("refresh-token");
         config.setSonosHouseholdId("hh-123");
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).username("testuser").build()));
 
         service.startSleep(1L);
 

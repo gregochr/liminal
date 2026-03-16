@@ -2,7 +2,9 @@ package org.gregochr.liminal.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
+import org.gregochr.liminal.repository.UserRepository;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -26,6 +28,7 @@ public class SleepService {
     );
 
     private final PlaybackConfigRepository configRepository;
+    private final UserRepository userRepository;
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
 
@@ -33,9 +36,11 @@ public class SleepService {
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     public SleepService(PlaybackConfigRepository configRepository,
+                        UserRepository userRepository,
                         SonosPlaybackService sonosPlaybackService,
                         SpotifyPlaybackService spotifyPlaybackService) {
         this.configRepository = configRepository;
+        this.userRepository = userRepository;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
     }
@@ -45,24 +50,27 @@ public class SleepService {
             throw new IllegalStateException("Sleep session already active");
         }
 
-        PlaybackConfig config = configRepository.findByUserId(userId)
-                .orElseThrow(() -> {
-                    activeSleepSessions.remove(userId);
-                    return new IllegalArgumentException("No PlaybackConfig found for user " + userId);
-                });
+        try {
+            PlaybackConfig config = configRepository.findByUserId(userId)
+                    .orElseThrow(() -> new IllegalArgumentException("No PlaybackConfig found for user " + userId));
 
-        // Resolve username on request thread (User is lazy-loaded)
-        String username = config.getUser() != null ? config.getUser().getUsername() : "user-" + userId;
+            String username = userRepository.findById(userId)
+                    .map(User::getUsername)
+                    .orElse("user-" + userId);
 
-        // Load Sonos credentials
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
+            // Load Sonos credentials
+            if (config.getSonosRefreshToken() != null) {
+                sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
+            }
+            if (config.getSonosHouseholdId() != null) {
+                sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
+            }
+
+            executor.submit(() -> runSleepRamp(userId, username, config));
+        } catch (Exception e) {
+            activeSleepSessions.remove(userId);
+            throw e;
         }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
-        executor.submit(() -> runSleepRamp(userId, username, config));
     }
 
     public void stopSleep(Long userId) {
