@@ -56,8 +56,11 @@ public class PlaybackConfigService {
             changes.add("sleepStream " + existing.getSleepStreamId() + "→" + updated.getSleepStreamId());
         if (changed(existing.getSleepPlaylistId(), updated.getSleepPlaylistId()))
             changes.add("sleepPlaylist " + existing.getSleepPlaylistId() + "→" + updated.getSleepPlaylistId());
-        if (changed(existing.getSonosDeviceIds(), updated.getSonosDeviceIds()))
-            changes.add("sonosDevices " + existing.getSonosDeviceNames() + "→" + updated.getSonosDeviceNames());
+        if (changed(existing.getSonosDeviceIds(), updated.getSonosDeviceIds())) {
+            String oldLabel = describeDevices(existing.getSonosDeviceNames(), existing.getSonosDeviceIds());
+            String newLabel = describeDevices(updated.getSonosDeviceNames(), updated.getSonosDeviceIds());
+            changes.add("sonosDevices " + oldLabel + "→" + newLabel);
+        }
         if (changed(existing.getSpotifyDeviceId(), updated.getSpotifyDeviceId()))
             changes.add("spotifyDevice " + existing.getSpotifyDeviceId() + "→" + updated.getSpotifyDeviceId());
         if (updated.getSleepRampMinutes() != null && changed(existing.getSleepRampMinutes(), updated.getSleepRampMinutes()))
@@ -150,5 +153,15 @@ public class PlaybackConfigService {
 
     private boolean changed(Object oldVal, Object newVal) {
         return !Objects.equals(oldVal, newVal);
+    }
+
+    private String describeDevices(List<String> names, List<String> ids) {
+        if (names != null && !names.isEmpty()) {
+            return names.toString();
+        }
+        if (ids != null && !ids.isEmpty()) {
+            return ids.toString();
+        }
+        return "[]";
     }
 }
