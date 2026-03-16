@@ -184,6 +184,55 @@ class SonosPlaybackServiceTest {
         assertThat(captor.getValue().getBody()).containsEntry("volume", 45);
     }
 
+    // -- getVolume --
+
+    @Test
+    void getVolume_returnsCurrentVolume() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+        stubGroupsResponse();
+
+        ObjectNode volumeBody = mapper.createObjectNode();
+        volumeBody.put("volume", 35);
+        volumeBody.put("muted", false);
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/groups/{groupId}/groupVolume"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("group-1")))
+                .thenReturn(ResponseEntity.ok(volumeBody));
+
+        int volume = service.getVolume(List.of("player-1"));
+
+        assertThat(volume).isEqualTo(35);
+    }
+
+    @Test
+    void getVolume_returnsZeroWhenNoGroups() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+        stubGroupsResponse();
+
+        int volume = service.getVolume(List.of("unknown-player"));
+
+        assertThat(volume).isEqualTo(0);
+    }
+
+    @Test
+    void getVolume_returnsZeroWhenNoVolumeField() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+        stubGroupsResponse();
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/groups/{groupId}/groupVolume"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("group-1")))
+                .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
+
+        int volume = service.getVolume(List.of("player-1"));
+
+        assertThat(volume).isEqualTo(0);
+    }
+
     // -- Pause --
 
     @Test

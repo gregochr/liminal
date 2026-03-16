@@ -10,6 +10,8 @@ public interface PlaybackService {
 
     void setVolume(List<String> deviceIds, int volume);
 
+    int getVolume(List<String> deviceIds);
+
     void pause(List<String> deviceIds);
 
     List<PlaybackDevice> getAvailableDevices();

@@ -101,6 +101,28 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
+    public int getVolume(List<String> deviceIds) {
+        List<String> groupIds = resolveGroupIds(deviceIds);
+        if (groupIds.isEmpty()) {
+            return 0;
+        }
+        String groupId = groupIds.get(0);
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+        ResponseEntity<JsonNode> response = restTemplate.exchange(
+                API_BASE + "/groups/{groupId}/groupVolume",
+                HttpMethod.GET, request, JsonNode.class, groupId);
+
+        JsonNode body = response.getBody();
+        if (body != null && body.has("volume")) {
+            int volume = body.get("volume").asInt();
+            log.info("Current group volume: {}% for group {}", volume, groupId);
+            return volume;
+        }
+        log.warn("Could not read volume for group {} — defaulting to 0", groupId);
+        return 0;
+    }
+
+    @Override
     public void pause(List<String> deviceIds) {
         String hhId = resolveHouseholdId();
 

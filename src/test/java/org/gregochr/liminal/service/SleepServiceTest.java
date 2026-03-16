@@ -42,9 +42,11 @@ class SleepServiceTest {
     // -- runSleepRamp --
 
     @Test
-    void runSleepRamp_startsPlaybackAndRampsDownToZero() {
+    void runSleepRamp_startsPlaybackAndRampsDownFromCurrentVolume() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getVolume(List.of("player-1", "player-2"))).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
@@ -52,7 +54,9 @@ class SleepServiceTest {
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
                 eq(List.of("player-1", "player-2")));
-        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 40); // initial
+
+        // Should NOT force volume to 40 — reads current volume instead
+        verify(sonosPlaybackService, never()).setVolume(any(), eq(40));
 
         // Final step should set volume to 0
         verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 0);
@@ -62,9 +66,26 @@ class SleepServiceTest {
     }
 
     @Test
+    void runSleepRamp_usesDefaultVolumeWhenGetVolumeReturnsZero() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(0);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Should fall back to DEFAULT_START_VOLUME (40) for ramp calculation
+        verify(sonosPlaybackService).startPlayback(any(), any());
+        verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
     void runSleepRamp_usesSpotifyWhenConfigured() {
         PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "sleep-playlist-1");
         config.setSleepRampMinutes(5);
+
+        when(spotifyPlaybackService.getVolume(List.of("echo-1"))).thenReturn(50);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
@@ -72,7 +93,6 @@ class SleepServiceTest {
         verify(spotifyPlaybackService).startPlayback(
                 eq(new PlaybackSource.Playlist("sleep-playlist-1")),
                 eq(List.of("echo-1")));
-        verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 40);
         verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 0);
         verify(spotifyPlaybackService).pause(List.of("echo-1"));
     }
@@ -81,6 +101,8 @@ class SleepServiceTest {
     void runSleepRamp_usesDefaultRampWhenNull() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
         config.setSleepRampMinutes(null);
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
@@ -94,6 +116,8 @@ class SleepServiceTest {
     void runSleepRamp_volumeNeverGoesNegative() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(100); // More minutes than volume steps
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
@@ -116,12 +140,28 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(30);
 
-        // Don't mark active — ramp should abort after first sleep
-        service.runSleepRamp(1L, "testuser", config);
+        when(sonosPlaybackService.getVolume(any())).thenReturn(30);
 
-        // Playback starts but ramp never sets volume (loop exits immediately)
+        // Mark active, then simulate user stopping mid-ramp
+        service.markActive(1L);
+
+        // Override sleep() to remove active session on first call — simulates user stop
+        SleepService stoppingService = new SleepService(configRepository, userRepository,
+                sonosPlaybackService, spotifyPlaybackService, sseEmitterService) {
+            private boolean first = true;
+            @Override
+            void sleep(long millis) {
+                if (first) {
+                    first = false;
+                    this.stopSleep(1L);
+                }
+            }
+        };
+        stoppingService.markActive(1L);
+        stoppingService.runSleepRamp(1L, "testuser", config);
+
+        // Playback starts but ramp exits after session removed
         verify(sonosPlaybackService).startPlayback(any(), any());
-        verify(sonosPlaybackService).setVolume(any(), eq(40)); // initial only
         verify(sonosPlaybackService, never()).setVolume(any(), eq(0));
         verify(sonosPlaybackService, never()).pause(any());
     }
@@ -142,10 +182,12 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
+        when(sonosPlaybackService.getVolume(any())).thenReturn(30);
+
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
-        // Should emit sleep:progress for each step
+        // Should emit sleep:progress for each step (including initial state)
         verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("sleep:progress"), any());
         // Should emit sleep:stopped when complete
         verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
@@ -155,11 +197,7 @@ class SleepServiceTest {
 
     @Test
     void startSleep_throwsWhenAlreadyActive() {
-        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).username("testuser").build()));
-
-        service.startSleep(1L);
+        service.markActive(1L);
 
         assertThatThrownBy(() -> service.startSleep(1L))
                 .isInstanceOf(IllegalStateException.class)

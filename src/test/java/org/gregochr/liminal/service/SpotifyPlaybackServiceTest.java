@@ -143,6 +143,42 @@ class SpotifyPlaybackServiceTest {
         verifyNoMoreInteractions(restTemplate);
     }
 
+    // -- getVolume --
+
+    @Test
+    void getVolume_returnsCurrentVolume() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        ObjectNode playerBody = mapper.createObjectNode();
+        ObjectNode device = playerBody.putObject("device");
+        device.put("volume_percent", 42);
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(playerBody));
+
+        int volume = service.getVolume(List.of("device-1"));
+
+        assertThat(volume).isEqualTo(42);
+    }
+
+    @Test
+    void getVolume_returnsZeroWhenNoDevice() {
+        stubTokenRefresh();
+        service.ensureValidToken();
+
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
+
+        int volume = service.getVolume(List.of("device-1"));
+
+        assertThat(volume).isEqualTo(0);
+    }
+
     // -- Pause --
 
     @Test

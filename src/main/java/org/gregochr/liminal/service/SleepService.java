@@ -20,6 +20,7 @@ public class SleepService {
 
     private static final int DEFAULT_RAMP_MINUTES = 25;
     private static final int DEFAULT_START_VOLUME = 40;
+    private static final int VOLUME_STEP = 2;
 
     private static final Map<String, String> CLASSIC_FM_STREAM_URLS = Map.of(
             "classicfm", "http://media-ice.musicradio.com/ClassicFMMP3",
@@ -69,21 +70,19 @@ public class SleepService {
         }
 
         int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
-        int startVolume = DEFAULT_START_VOLUME;
-        int steps = Math.min(startVolume, rampMinutes);
-        if (steps <= 0) steps = 1;
 
         List<String> deviceIds = resolveDeviceIds(config);
         String deviceLabel = resolveDeviceLabel(config);
-        log.info("Sleep initiated — user={}, service={}, devices=[{}], startVolume={}%, rampMinutes={}, steps={}, observers={}",
+        log.info("Sleep initiated — user={}, service={}, devices=[{}], rampMinutes={}, observers={}",
                 username, config.getSleepServiceType(), deviceLabel,
-                startVolume, rampMinutes, steps, sseEmitterService.getEmitterCount(userId));
+                rampMinutes, sseEmitterService.getEmitterCount(userId));
 
-        SleepRampState initialState = new SleepRampState(startVolume, 0, steps, rampMinutes);
+        // Mark active with placeholder state — real volume set once playback starts
+        SleepRampState initialState = new SleepRampState(0, 0, 1, rampMinutes);
         activeSleepSessions.put(userId, initialState);
 
         sseEmitterService.sendToUser(userId, "sleep:started",
-                Map.of("volume", startVolume, "totalSteps", steps, "rampMinutes", rampMinutes));
+                Map.of("rampMinutes", rampMinutes));
 
         executor.submit(() -> runSleepRamp(userId, username, config));
     }
@@ -146,19 +145,31 @@ public class SleepService {
             String deviceLabel = resolveDeviceLabel(config);
 
             int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
-            int startVolume = DEFAULT_START_VOLUME;
 
-            // Start playback at initial volume
+            // Start playback without changing volume
             playbackService.startPlayback(source, deviceIds);
-            playbackService.setVolume(deviceIds, startVolume);
+
+            // Read current speaker volume — ramp down from there
+            int startVolume = playbackService.getVolume(deviceIds);
+            if (startVolume <= 0) {
+                startVolume = DEFAULT_START_VOLUME;
+                log.warn("Could not read speaker volume — using default {}%", startVolume);
+            }
             log.info("Sleep started — user={}, service={}, source={}, devices=[{}], volume={}%, fade={}min",
                     username, config.getSleepServiceType(), describeSource(source), deviceLabel, startVolume, rampMinutes);
 
-            // Ramp volume down to 0
-            int steps = Math.min(startVolume, rampMinutes);
+            // Ramp down in 2% increments
+            int steps = (startVolume + VOLUME_STEP - 1) / VOLUME_STEP; // ceiling division
             if (steps <= 0) steps = 1;
             long intervalMs = (long) rampMinutes * 60_000 / steps;
-            int volumePerStep = startVolume / steps;
+
+            // Update state and notify UI with real volume
+            activeSleepSessions.put(userId, new SleepRampState(startVolume, 0, steps, rampMinutes));
+            sseEmitterService.sendToUser(userId, "sleep:progress",
+                    Map.of("volume", startVolume, "step", 0, "totalSteps", steps));
+
+            log.info("Sleep ramp plan — user={}, from={}%, steps={}, interval={}s, increment={}%",
+                    username, startVolume, steps, intervalMs / 1000, VOLUME_STEP);
 
             for (int i = 1; i <= steps; i++) {
                 sleep(intervalMs);
@@ -168,11 +179,7 @@ public class SleepService {
                     return;
                 }
 
-                int currentVolume = startVolume - (volumePerStep * i);
-                if (i == steps) {
-                    currentVolume = 0;
-                }
-                currentVolume = Math.max(currentVolume, 0);
+                int currentVolume = Math.max(startVolume - (VOLUME_STEP * i), 0);
 
                 playbackService.setVolume(deviceIds, currentVolume);
                 log.info("Sleep ramp — user={}, volume={}%, step {}/{}", username, currentVolume, i, steps);

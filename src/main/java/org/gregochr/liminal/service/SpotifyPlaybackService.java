@@ -80,6 +80,20 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
+    public int getVolume(List<String> deviceIds) {
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+        ResponseEntity<JsonNode> response = restTemplate.exchange(
+                API_BASE + "/me/player",
+                HttpMethod.GET, request, JsonNode.class);
+
+        JsonNode body = response.getBody();
+        if (body != null && body.has("device") && body.get("device").has("volume_percent")) {
+            return body.get("device").get("volume_percent").asInt();
+        }
+        return 0;
+    }
+
+    @Override
     public void pause(List<String> deviceIds) {
         if (deviceIds.isEmpty()) {
             return;
