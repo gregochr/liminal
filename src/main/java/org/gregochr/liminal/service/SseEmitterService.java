@@ -17,14 +17,18 @@ import java.util.concurrent.CopyOnWriteArraySet;
 public class SseEmitterService {
 
     private final Map<Long, Set<SseEmitter>> emitters = new ConcurrentHashMap<>();
+    private final Map<Long, String> usernames = new ConcurrentHashMap<>();
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public SseEmitter createEmitter(Long userId) {
+    public SseEmitter createEmitter(Long userId, String username) {
         SseEmitter emitter = new SseEmitter(0L); // no timeout — we manage via heartbeat
 
         emitters.computeIfAbsent(userId, k -> new CopyOnWriteArraySet<>()).add(emitter);
+        if (username != null) {
+            usernames.put(userId, username);
+        }
         int count = getEmitterCount(userId);
-        log.info("SSE connected — user={}, observers={}", userId, count);
+        log.info("SSE connected — user={}, observers={}", displayName(userId), count);
 
         Runnable remove = () -> removeEmitter(userId, emitter);
 
@@ -35,10 +39,15 @@ public class SseEmitterService {
         return emitter;
     }
 
+    // Overload for tests that don't care about username
+    public SseEmitter createEmitter(Long userId) {
+        return createEmitter(userId, null);
+    }
+
     public void sendToUser(Long userId, String eventType, Object data) {
         Set<SseEmitter> set = emitters.get(userId);
         if (set == null || set.isEmpty()) {
-            log.debug("SSE send skipped — user={}, event={}, no observers", userId, eventType);
+            log.debug("SSE send skipped — user={}, event={}, no observers", displayName(userId), eventType);
             return;
         }
 
@@ -46,7 +55,7 @@ public class SseEmitterService {
         try {
             json = objectMapper.writeValueAsString(data);
         } catch (Exception e) {
-            log.error("SSE serialise failed — user={}, event={}: {}", userId, eventType, e.getMessage());
+            log.error("SSE serialise failed — user={}, event={}: {}", displayName(userId), eventType, e.getMessage());
             return;
         }
 
@@ -62,7 +71,7 @@ public class SseEmitterService {
         }
 
         log.info("SSE sent — user={}, event={}, delivered={}, failed={}, observers={}",
-                userId, eventType, sent, failed, set.size());
+                displayName(userId), eventType, sent, failed, set.size());
     }
 
     // Package-private for testing and used by onCompletion/onTimeout/onError callbacks
@@ -73,8 +82,9 @@ public class SseEmitterService {
             int remaining = set.size();
             if (remaining == 0) {
                 emitters.remove(userId);
+                usernames.remove(userId);
             }
-            log.info("SSE disconnected — user={}, observers={}", userId, remaining);
+            log.info("SSE disconnected — user={}, observers={}", displayName(userId), remaining);
         }
     }
 
@@ -84,6 +94,11 @@ public class SseEmitterService {
         return set != null ? set.size() : 0;
     }
 
+    private String displayName(Long userId) {
+        String name = usernames.get(userId);
+        return name != null ? name : "user-" + userId;
+    }
+
     @Scheduled(fixedRate = 25_000)
     public void heartbeat() {
         emitters.forEach((userId, set) -> {
@@ -91,7 +106,7 @@ public class SseEmitterService {
                 try {
                     emitter.send(SseEmitter.event().comment("heartbeat"));
                 } catch (IOException e) {
-                    log.warn("SSE heartbeat failed — user={}, dead emitter will be cleaned up", userId);
+                    log.warn("SSE heartbeat failed — user={}, dead emitter will be cleaned up", displayName(userId));
                 }
             }
         });

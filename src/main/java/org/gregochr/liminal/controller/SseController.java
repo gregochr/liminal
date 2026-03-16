@@ -33,12 +33,14 @@ public class SseController {
 
     @GetMapping(path = "/api/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(HttpServletResponse response) {
-        Long userId = resolveCurrentUserId();
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        Long userId = (Long) auth.getPrincipal();
+        String username = auth.getDetails() instanceof String s ? s : null;
 
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache");
 
-        SseEmitter emitter = sseEmitterService.createEmitter(userId);
+        SseEmitter emitter = sseEmitterService.createEmitter(userId, username);
 
         // Send initial state snapshot
         Map<String, Object> state = new HashMap<>();
@@ -51,10 +53,5 @@ public class SseController {
         sseEmitterService.sendToUser(userId, "state", state);
 
         return emitter;
-    }
-
-    private Long resolveCurrentUserId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return (Long) auth.getPrincipal();
     }
 }
