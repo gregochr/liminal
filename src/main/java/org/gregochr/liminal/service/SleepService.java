@@ -51,6 +51,9 @@ public class SleepService {
                     return new IllegalArgumentException("No PlaybackConfig found for user " + userId);
                 });
 
+        // Resolve username on request thread (User is lazy-loaded)
+        String username = config.getUser() != null ? config.getUser().getUsername() : "user-" + userId;
+
         // Load Sonos credentials
         if (config.getSonosRefreshToken() != null) {
             sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
@@ -59,8 +62,7 @@ public class SleepService {
             sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
         }
 
-        log.info("Sleep session starting for user {}", userId);
-        executor.submit(() -> runSleepRamp(userId, config));
+        executor.submit(() -> runSleepRamp(userId, username, config));
     }
 
     public void stopSleep(Long userId) {
@@ -84,10 +86,11 @@ public class SleepService {
         return activeSleepSessions.contains(userId);
     }
 
-    void runSleepRamp(Long userId, PlaybackConfig config) {
+    void runSleepRamp(Long userId, String username, PlaybackConfig config) {
         PlaybackService playbackService = resolvePlaybackService(config.getSleepServiceType());
         PlaybackSource source = resolveSource(config);
         List<String> deviceIds = resolveDeviceIds(config);
+        String deviceNames = String.join(", ", deviceIds);
 
         int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
         int startVolume = DEFAULT_START_VOLUME;
@@ -96,7 +99,8 @@ public class SleepService {
             // Start playback at initial volume
             playbackService.startPlayback(source, deviceIds);
             playbackService.setVolume(deviceIds, startVolume);
-            log.info("Sleep playback started for user {} at volume {}, ramping down over {} min", userId, startVolume, rampMinutes);
+            log.info("Sleep started — user={}, service={}, source={}, devices=[{}], volume={}%, fade={}min",
+                    username, config.getSleepServiceType(), describeSource(source), deviceNames, startVolume, rampMinutes);
 
             // Ramp volume down to 0
             int steps = Math.min(startVolume, rampMinutes);
@@ -108,7 +112,7 @@ public class SleepService {
                 sleep(intervalMs);
 
                 if (!activeSleepSessions.contains(userId)) {
-                    log.info("Sleep ramp stopped for user {}", userId);
+                    log.info("Sleep stopped by user — user={}, was at step {}/{}", username, i, steps);
                     return;
                 }
 
@@ -119,21 +123,27 @@ public class SleepService {
                 currentVolume = Math.max(currentVolume, 0);
 
                 playbackService.setVolume(deviceIds, currentVolume);
-                log.debug("Sleep ramp for user {}: volume set to {}", userId, currentVolume);
+                log.info("Sleep ramp — user={}, volume={}%, step {}/{}", username, currentVolume, i, steps);
             }
 
             // Ramp complete — stop playback
             playbackService.pause(deviceIds);
-            log.info("Sleep ramp complete for user {} — playback stopped", userId);
+            log.info("Sleep complete — user={}, playback stopped after {}min fade", username, rampMinutes);
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.info("Sleep ramp interrupted for user {}", userId);
+            log.info("Sleep interrupted — user={}", username);
         } catch (Exception e) {
-            log.error("Sleep ramp failed for user {}: {}", userId, e.getMessage(), e);
+            log.error("Sleep failed — user={}: {}", username, e.getMessage(), e);
         } finally {
             activeSleepSessions.remove(userId);
         }
+    }
+
+    private String describeSource(PlaybackSource source) {
+        if (source instanceof PlaybackSource.Stream s) return s.url();
+        if (source instanceof PlaybackSource.Playlist p) return "playlist:" + p.id();
+        return source.toString();
     }
 
     // Package-private for testing

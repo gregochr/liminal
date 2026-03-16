@@ -44,7 +44,7 @@ class SleepServiceTest {
         config.setSleepRampMinutes(5);
 
         service.markActive(1L);
-        service.runSleepRamp(1L, config);
+        service.runSleepRamp(1L, "testuser", config);
 
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
@@ -64,7 +64,7 @@ class SleepServiceTest {
         config.setSleepRampMinutes(5);
 
         service.markActive(1L);
-        service.runSleepRamp(1L, config);
+        service.runSleepRamp(1L, "testuser", config);
 
         verify(spotifyPlaybackService).startPlayback(
                 eq(new PlaybackSource.Playlist("sleep-playlist-1")),
@@ -80,7 +80,7 @@ class SleepServiceTest {
         config.setSleepRampMinutes(null);
 
         service.markActive(1L);
-        service.runSleepRamp(1L, config);
+        service.runSleepRamp(1L, "testuser", config);
 
         // Should still complete without error using default 25 min ramp
         verify(sonosPlaybackService).startPlayback(any(), any());
@@ -93,7 +93,7 @@ class SleepServiceTest {
         config.setSleepRampMinutes(100); // More minutes than volume steps
 
         service.markActive(1L);
-        service.runSleepRamp(1L, config);
+        service.runSleepRamp(1L, "testuser", config);
 
         // Capture all setVolume calls
         ArgumentCaptor<Integer> volumeCaptor = ArgumentCaptor.forClass(Integer.class);
@@ -114,7 +114,7 @@ class SleepServiceTest {
         config.setSleepRampMinutes(30);
 
         // Don't mark active — ramp should abort after first sleep
-        service.runSleepRamp(1L, config);
+        service.runSleepRamp(1L, "testuser", config);
 
         // Playback starts but ramp never sets volume (loop exits immediately)
         verify(sonosPlaybackService).startPlayback(any(), any());
@@ -131,7 +131,7 @@ class SleepServiceTest {
         doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any());
 
         // Should not throw — error is logged
-        assertThatCode(() -> service.runSleepRamp(1L, config)).doesNotThrowAnyException();
+        assertThatCode(() -> service.runSleepRamp(1L, "testuser", config)).doesNotThrowAnyException();
     }
 
     // -- startSleep --

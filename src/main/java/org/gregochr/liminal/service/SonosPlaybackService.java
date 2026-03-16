@@ -205,7 +205,9 @@ public class SonosPlaybackService implements PlaybackService {
             this.refreshToken = body.get("refresh_token").asText();
         }
 
-        log.info("Sonos access token refreshed, expires in {} seconds", expiresIn);
+        long hours = expiresIn / 3600;
+        long minutes = (expiresIn % 3600) / 60;
+        log.info("Sonos access token refreshed, expires in {}h {}m", hours, minutes);
     }
 
     // -- Internal helpers --
