@@ -27,6 +27,7 @@ class AlarmJobTest {
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
     @Mock private SchedulerService schedulerService;
+    @Mock private SseEmitterService sseEmitterService;
 
     private AlarmJob job;
 
@@ -43,6 +44,7 @@ class AlarmJobTest {
         job.setSonosPlaybackService(sonosPlaybackService);
         job.setSpotifyPlaybackService(spotifyPlaybackService);
         job.setSchedulerService(schedulerService);
+        job.setSseEmitterService(sseEmitterService);
     }
 
     // -- executeInternal --
@@ -68,7 +70,7 @@ class AlarmJobTest {
 
         verify(sonosPlaybackService).setRefreshToken("saved-refresh-token");
         verify(sonosPlaybackService).setHouseholdId("hh-123");
-        verify(schedulerService).markActive(1L);
+        verify(schedulerService).markActive(eq(1L), any(WakeRampState.class));
         verify(sonosPlaybackService).startPlayback(any(), any());
         verify(schedulerService).clearActive(1L);
     }
@@ -80,7 +82,7 @@ class AlarmJobTest {
 
         job.executeInternal(ctx);
 
-        verify(schedulerService, never()).markActive(anyLong());
+        verify(schedulerService, never()).markActive(anyLong(), any());
     }
 
     @Test
@@ -93,7 +95,7 @@ class AlarmJobTest {
 
         job.executeInternal(ctx);
 
-        verify(schedulerService, never()).markActive(anyLong());
+        verify(schedulerService, never()).markActive(anyLong(), any());
     }
 
     @Test
@@ -106,7 +108,7 @@ class AlarmJobTest {
 
         job.executeInternal(ctx);
 
-        verify(schedulerService, never()).markActive(anyLong());
+        verify(schedulerService, never()).markActive(anyLong(), any());
     }
 
     @Test
@@ -147,6 +149,27 @@ class AlarmJobTest {
         job.executeInternal(ctx);
 
         verify(schedulerService).clearActive(1L);
+    }
+
+    @Test
+    void executeInternal_emitsWakeStartedAndStoppedEvents() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        alarm.setAlarmType(AlarmType.RECURRING);
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .wakeStreamId("classicfm")
+                .sonosDeviceIds(List.of("p1"))
+                .build();
+
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verify(sseEmitterService).sendToUser(eq(1L), eq("wake:started"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("wake:stopped"), any());
     }
 
     // -- startPlaybackForAlarm --
@@ -195,7 +218,7 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        job.rampVolume(alarm, config);
+        job.rampVolume(alarm, config, 1L);
 
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
     }
@@ -208,7 +231,7 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        job.rampVolume(alarm, config);
+        job.rampVolume(alarm, config, 1L);
 
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
     }
@@ -223,7 +246,7 @@ class AlarmJobTest {
 
         when(schedulerService.isActive(1L)).thenReturn(true);
 
-        job.rampVolume(alarm, config);
+        job.rampVolume(alarm, config, 1L);
 
         // 3 steps: 11, 12, 13 (final step always hits target)
         verify(sonosPlaybackService, times(3)).setVolume(eq(List.of("player-1")), anyInt());
@@ -241,10 +264,26 @@ class AlarmJobTest {
         // Alarm is not active — ramp should abort after first sleep
         when(schedulerService.isActive(1L)).thenReturn(false);
 
-        job.rampVolume(alarm, config);
+        job.rampVolume(alarm, config, 1L);
 
         // Should not set volume because isActive returns false
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
+    }
+
+    @Test
+    void rampVolume_emitsProgressEvents() {
+        Alarm alarm = buildAlarm(10, 13, 3);
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.rampVolume(alarm, config, 1L);
+
+        verify(sseEmitterService, times(3)).sendToUser(eq(1L), eq("wake:progress"), any());
+        verify(schedulerService, times(3)).updateWakeState(eq(1L), any(WakeRampState.class));
     }
 
     // -- resolvePlaybackService --

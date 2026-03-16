@@ -1,14 +1,16 @@
 import { useState, useEffect, useRef } from 'react';
 import { alarms as alarmsApi, sleep as sleepApi } from '../api.js';
+import { createEventSource } from '../sse.js';
 import { CLASSIC_FM_STREAMS } from '../constants.js';
 
 export default function TransitionsScreen({ playbackConfig }) {
   const [sleepStarted, setSleepStarted] = useState(false);
-  const [activeAlarm, setActiveAlarm] = useState(null);
+  const [sleepProgress, setSleepProgress] = useState(null); // { volume, step, totalSteps }
+  const [activeAlarm, setActiveAlarm] = useState(null); // { alarmId, volume, targetVolume, step, totalSteps }
   const [snoozed, setSnoozed] = useState(false);
   const [snoozeRestartTime, setSnoozeRestartTime] = useState(null);
   const [loading, setLoading] = useState(false);
-  const pollRef = useRef(null);
+  const esRef = useRef(null);
 
   const sleepRamp = playbackConfig?.sleepRampMinutes || 25;
   const sleepLabel = playbackConfig?.sleepServiceType === 'CLASSIC_FM'
@@ -16,38 +18,88 @@ export default function TransitionsScreen({ playbackConfig }) {
     : (playbackConfig?.sleepPlaylistId || 'Spotify');
 
   useEffect(() => {
-    checkActive();
-    checkSleepActive();
-    pollRef.current = setInterval(() => { checkActive(); checkSleepActive(); }, 10000);
-    return () => clearInterval(pollRef.current);
+    const es = createEventSource({
+      onState: (data) => {
+        if (data.sleep) {
+          setSleepStarted(true);
+          setSleepProgress({ volume: data.sleep.currentVolume, step: data.sleep.step, totalSteps: data.sleep.totalSteps });
+        } else {
+          setSleepStarted(false);
+          setSleepProgress(null);
+        }
+        if (data.wake) {
+          setActiveAlarm({
+            alarmId: data.wake.alarmId,
+            volume: data.wake.currentVolume,
+            targetVolume: data.wake.targetVolume,
+            step: data.wake.step,
+            totalSteps: data.wake.totalSteps,
+          });
+        } else {
+          setActiveAlarm(null);
+        }
+        if (data.snooze) {
+          setSnoozed(true);
+          setSnoozeRestartTime(new Date(data.snooze.restartTime));
+        } else {
+          setSnoozed(false);
+          setSnoozeRestartTime(null);
+        }
+      },
+      onSleepStarted: (data) => {
+        setSleepStarted(true);
+        setSleepProgress({ volume: data.volume, step: 0, totalSteps: data.totalSteps });
+      },
+      onSleepProgress: (data) => {
+        setSleepProgress({ volume: data.volume, step: data.step, totalSteps: data.totalSteps });
+      },
+      onSleepStopped: () => {
+        setSleepStarted(false);
+        setSleepProgress(null);
+      },
+      onWakeStarted: (data) => {
+        setActiveAlarm({
+          alarmId: data.alarmId,
+          volume: data.startVolume,
+          targetVolume: data.targetVolume,
+          step: 0,
+          totalSteps: 0,
+        });
+        setSnoozed(false);
+        setSnoozeRestartTime(null);
+      },
+      onWakeProgress: (data) => {
+        setActiveAlarm(prev => prev ? {
+          ...prev,
+          volume: data.volume,
+          step: data.step,
+          totalSteps: data.totalSteps,
+        } : prev);
+      },
+      onWakeSnoozed: (data) => {
+        setSnoozed(true);
+        setSnoozeRestartTime(new Date(data.restartTime));
+      },
+      onWakeStopped: () => {
+        setActiveAlarm(null);
+        setSnoozed(false);
+        setSnoozeRestartTime(null);
+      },
+    });
+    esRef.current = es;
+
+    return () => {
+      if (es) es.close();
+    };
   }, []);
-
-  const checkActive = async () => {
-    try {
-      const result = await alarmsApi.active();
-      setActiveAlarm(result);
-    } catch {
-      setActiveAlarm(null);
-    }
-  };
-
-  const checkSleepActive = async () => {
-    try {
-      const result = await sleepApi.active();
-      setSleepStarted(result?.active === true);
-    } catch {
-      setSleepStarted(false);
-    }
-  };
 
   const handleSleepStart = async () => {
     setLoading(true);
     try {
       await sleepApi.start();
-      setSleepStarted(true);
+      // SSE will update state
     } catch (e) {
       console.error('Sleep start failed:', e);
-      setSleepStarted(false);
     } finally {
       setLoading(false);
     }
@@ -57,7 +109,7 @@ export default function TransitionsScreen({ playbackConfig }) {
     setLoading(true);
     try {
       await sleepApi.stop();
-      setSleepStarted(false);
+      // SSE will update state
     } catch (e) {
       console.error('Sleep stop failed:', e);
     } finally {
@@ -69,10 +121,8 @@ export default function TransitionsScreen({ playbackConfig }) {
     if (!activeAlarm) return;
     setLoading(true);
     try {
-      await alarmsApi.stop(activeAlarm.id);
-      setActiveAlarm(null);
-      setSnoozed(false);
-      setSnoozeRestartTime(null);
+      await alarmsApi.stop(activeAlarm.alarmId);
+      // SSE will update state
     } catch (e) {
       console.error('Stop failed:', e);
     } finally {
@@ -84,10 +134,8 @@ export default function TransitionsScreen({ playbackConfig }) {
     if (!activeAlarm) return;
     setLoading(true);
     try {
-      const result = await alarmsApi.snooze(activeAlarm.id);
-      const restartTime = result ? new Date(result) : new Date(Date.now() + 9 * 60 * 1000);
-      setSnoozeRestartTime(restartTime);
-      setSnoozed(true);
+      await alarmsApi.snooze(activeAlarm.alarmId);
+      // SSE will update state
     } catch (e) {
       if (e.status === 409) {
         setSnoozed(true);
@@ -99,6 +147,16 @@ export default function TransitionsScreen({ playbackConfig }) {
   };
 
   const alarmActive = activeAlarm !== null;
+
+  // Build sleep subtitle with progress
+  const sleepSub = sleepStarted && sleepProgress
+    ? `${sleepLabel} · Vol ${sleepProgress.volume}% · Step ${sleepProgress.step}/${sleepProgress.totalSteps}`
+    : `Playlist: ${sleepLabel} · ${sleepRamp} min ramp down`;
+
+  // Build wake subtitle with progress
+  const wakeSub = alarmActive && activeAlarm.totalSteps > 0
+    ? `Vol ${activeAlarm.volume}% → ${activeAlarm.targetVolume}% · Step ${activeAlarm.step}/${activeAlarm.totalSteps}`
+    : alarmActive ? `Volume ${activeAlarm.volume}%` : '\u2014';
 
   return (
     <>
@@ -120,9 +178,7 @@ export default function TransitionsScreen({ playbackConfig }) {
           <div className="sleep-card-text">
             <div className="sleep-label">{sleepStarted ? 'Sleeping\u2026' : 'Sleep?'}</div>
             <div className="sleep-sub">
-              <span className="sleep-sub-key">Playlist: </span>{sleepLabel}
-              {' \u00B7 '}
-              {`${sleepRamp} min ramp down`}
+              {sleepSub}
             </div>
           </div>
           <div className="sleep-card-actions">
@@ -151,7 +207,7 @@ export default function TransitionsScreen({ playbackConfig }) {
         <div className={`off-card${!alarmActive ? ' snooze-disabled' : ''}`}>
           <div className="off-card-left">
             <div className="snooze-title">{alarmActive ? 'Alarm playing' : 'No active alarm'}</div>
-            <div className="snooze-sub">{alarmActive ? `${activeAlarm.wakeTime}` : '\u2014'}</div>
+            <div className="snooze-sub">{wakeSub}</div>
           </div>
           <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
             <button className="alarm-off-btn" disabled={!alarmActive || loading} onClick={handleStop}>Stop</button>

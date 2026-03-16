@@ -41,10 +41,13 @@ public class AlarmJob extends QuartzJobBean {
     @Autowired @Setter
     private SchedulerService schedulerService;
 
+    @Autowired @Setter
+    private SseEmitterService sseEmitterService;
+
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
         long alarmId = context.getMergedJobDataMap().getLong(ALARM_ID_KEY);
-        log.info("Alarm job fired for alarm {}", alarmId);
+        log.info("Alarm fired — alarmId={}", alarmId);
 
         Alarm alarm = alarmRepository.findById(alarmId).orElse(null);
         if (alarm == null || !alarm.getEnabled()) {
@@ -52,9 +55,10 @@ public class AlarmJob extends QuartzJobBean {
             return;
         }
 
-        PlaybackConfig config = configRepository.findByUserId(alarm.getUser().getId()).orElse(null);
+        Long userId = alarm.getUser().getId();
+        PlaybackConfig config = configRepository.findByUserId(userId).orElse(null);
         if (config == null) {
-            log.error("No PlaybackConfig found for user {} — cannot fire alarm {}", alarm.getUser().getId(), alarmId);
+            log.error("No PlaybackConfig for user {} — cannot fire alarm {}", userId, alarmId);
             return;
         }
 
@@ -67,11 +71,36 @@ public class AlarmJob extends QuartzJobBean {
         }
 
         try {
-            schedulerService.markActive(alarmId);
+            int startVol = alarm.getStartVolume();
+            int targetVol = alarm.getTargetVolume();
+            int rampMinutes = alarm.getRampDurationMinutes();
+            int volumeRange = targetVol - startVol;
+            int steps = (rampMinutes > 0 && startVol < targetVol)
+                    ? Math.min(volumeRange, rampMinutes) : 0;
+            List<String> deviceIds = resolveDeviceIds(config);
+            PlaybackSource source = resolveSource(config);
+
+            log.info("Wake initiated — alarmId={}, userId={}, type={}, service={}, source={}, devices=[{}], " +
+                            "startVol={}%, targetVol={}%, rampMinutes={}, steps={}, observers={}",
+                    alarmId, userId, alarm.getAlarmType(), config.getWakeServiceType(),
+                    describeSource(source), String.join(", ", deviceIds),
+                    startVol, targetVol, rampMinutes, steps, sseEmitterService.getEmitterCount(userId));
+
+            WakeRampState initialState = new WakeRampState(alarmId, userId, startVol, targetVol, 0, steps, rampMinutes);
+            schedulerService.markActive(alarmId, initialState);
+
+            sseEmitterService.sendToUser(userId, "wake:started",
+                    Map.of("alarmId", alarmId, "startVolume", startVol, "targetVolume", targetVol, "rampMinutes", rampMinutes));
+
             startPlaybackForAlarm(alarm, config);
-            rampVolume(alarm, config);
+            rampVolume(alarm, config, userId);
+
+            log.info("Wake complete — alarmId={}, userId={}, reachedVolume={}%, observers={}",
+                    alarmId, userId, targetVol, sseEmitterService.getEmitterCount(userId));
+            sseEmitterService.sendToUser(userId, "wake:stopped",
+                    Map.of("alarmId", alarmId, "reason", "complete"));
         } catch (Exception e) {
-            log.error("Alarm {} failed: {}", alarmId, e.getMessage(), e);
+            log.error("Wake failed — alarmId={}, userId={}: {}", alarmId, userId, e.getMessage(), e);
             // TODO: send push notification via NotificationService
         } finally {
             schedulerService.clearActive(alarmId);
@@ -89,12 +118,16 @@ public class AlarmJob extends QuartzJobBean {
         List<String> deviceIds = resolveDeviceIds(config);
 
         playbackService.startPlayback(source, deviceIds);
-        playbackService.setVolume(deviceIds, alarm.getStartVolume());
+        log.info("Wake playback started — alarmId={}, service={}, source={}, devices=[{}]",
+                alarm.getId(), config.getWakeServiceType(), describeSource(source),
+                String.join(", ", deviceIds));
 
-        log.info("Playback started for alarm {} at volume {}", alarm.getId(), alarm.getStartVolume());
+        playbackService.setVolume(deviceIds, alarm.getStartVolume());
+        log.info("Wake initial volume set — alarmId={}, volume={}%, devices=[{}]",
+                alarm.getId(), alarm.getStartVolume(), String.join(", ", deviceIds));
     }
 
-    void rampVolume(Alarm alarm, PlaybackConfig config) {
+    void rampVolume(Alarm alarm, PlaybackConfig config, Long userId) {
         PlaybackService playbackService = resolvePlaybackService(config.getWakeServiceType());
         List<String> deviceIds = resolveDeviceIds(config);
 
@@ -111,18 +144,21 @@ public class AlarmJob extends QuartzJobBean {
         long intervalMs = (long) rampMinutes * 60_000 / steps;
         int volumePerStep = volumeRange / steps;
 
+        log.info("Wake ramp starting — alarmId={}, {}%→{}%, steps={}, intervalMs={}",
+                alarm.getId(), startVol, targetVol, steps, intervalMs);
+
         int currentVolume = startVol;
         for (int i = 1; i <= steps; i++) {
             try {
                 sleep(intervalMs);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                log.warn("Volume ramp interrupted for alarm {}", alarm.getId());
+                log.warn("Wake ramp interrupted — alarmId={}, wasAtStep={}/{}", alarm.getId(), i, steps);
                 return;
             }
 
             if (!schedulerService.isActive(alarm.getId())) {
-                log.info("Alarm {} stopped — aborting volume ramp", alarm.getId());
+                log.info("Wake ramp aborted (alarm stopped) — alarmId={}, step={}/{}", alarm.getId(), i, steps);
                 return;
             }
 
@@ -132,10 +168,22 @@ public class AlarmJob extends QuartzJobBean {
             }
 
             playbackService.setVolume(deviceIds, currentVolume);
-            log.debug("Alarm {} volume ramped to {}/{}", alarm.getId(), currentVolume, targetVol);
+            log.info("Wake ramp — alarmId={}, volume={}%, step={}/{}", alarm.getId(), currentVolume, i, steps);
+
+            // Update tracked state and emit progress
+            WakeRampState state = new WakeRampState(alarm.getId(), userId, currentVolume, targetVol, i, steps, rampMinutes);
+            schedulerService.updateWakeState(alarm.getId(), state);
+            sseEmitterService.sendToUser(userId, "wake:progress",
+                    Map.of("alarmId", alarm.getId(), "volume", currentVolume, "step", i, "totalSteps", steps));
         }
 
-        log.info("Volume ramp complete for alarm {} — reached {}", alarm.getId(), targetVol);
+        log.info("Wake ramp complete — alarmId={}, finalVolume={}%", alarm.getId(), targetVol);
+    }
+
+    private String describeSource(PlaybackSource source) {
+        if (source instanceof PlaybackSource.Stream s) return s.url();
+        if (source instanceof PlaybackSource.Playlist p) return "playlist:" + p.id();
+        return source.toString();
     }
 
     void sleep(long millis) throws InterruptedException {

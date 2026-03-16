@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service;
 
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
@@ -27,18 +28,22 @@ public class SchedulerService {
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
     private final PlaybackConfigRepository configRepository;
+    private final SseEmitterService sseEmitterService;
 
-    private final Set<Long> activeAlarms = ConcurrentHashMap.newKeySet();
+    private final Map<Long, WakeRampState> activeAlarms = new ConcurrentHashMap<>();
     private final Map<Long, JobKey> pendingSnoozes = new ConcurrentHashMap<>();
+    private final Map<Long, Instant> snoozeRestartTimes = new ConcurrentHashMap<>();
 
     public SchedulerService(Scheduler scheduler,
                             SonosPlaybackService sonosPlaybackService,
                             SpotifyPlaybackService spotifyPlaybackService,
-                            PlaybackConfigRepository configRepository) {
+                            PlaybackConfigRepository configRepository,
+                            SseEmitterService sseEmitterService) {
         this.scheduler = scheduler;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.configRepository = configRepository;
+        this.sseEmitterService = sseEmitterService;
     }
 
     // -- Job registration --
@@ -57,13 +62,17 @@ public class SchedulerService {
                 .build();
 
         Trigger trigger = buildTrigger(alarm);
+        boolean replaced = scheduler.checkExists(jobKey);
 
-        if (scheduler.checkExists(jobKey)) {
+        if (replaced) {
             scheduler.deleteJob(jobKey);
         }
 
         scheduler.scheduleJob(jobDetail, trigger);
-        log.info("Scheduled alarm {} at {}", alarm.getId(), alarm.getWakeTime());
+        log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min{}",
+                alarm.getId(), alarm.getAlarmType(), alarm.getWakeTime(),
+                alarm.getDays(), alarm.getStartVolume(), alarm.getTargetVolume(),
+                alarm.getRampDurationMinutes(), replaced ? " (replaced existing)" : "");
     }
 
     public void unscheduleAlarm(Long alarmId) throws SchedulerException {
@@ -78,6 +87,7 @@ public class SchedulerService {
 
     public Instant snooze(Long alarmId) throws SchedulerException {
         if (pendingSnoozes.containsKey(alarmId)) {
+            log.warn("Snooze rejected — alarmId={}, already pending", alarmId);
             throw new IllegalStateException("Snooze already pending for alarm " + alarmId);
         }
 
@@ -96,13 +106,25 @@ public class SchedulerService {
 
         scheduler.scheduleJob(job, trigger);
         pendingSnoozes.put(alarmId, snoozeKey);
+        snoozeRestartTimes.put(alarmId, restartTime);
 
-        log.info("Snooze scheduled for alarm {} — restart at {}", alarmId, restartTime);
+        // Emit snooze event to the alarm owner
+        WakeRampState state = activeAlarms.get(alarmId);
+        if (state != null) {
+            log.info("Snooze activated — alarmId={}, userId={}, restartAt={}, observers={}",
+                    alarmId, state.userId(), restartTime, sseEmitterService.getEmitterCount(state.userId()));
+            sseEmitterService.sendToUser(state.userId(), "wake:snoozed",
+                    Map.of("alarmId", alarmId, "restartTime", restartTime.toString()));
+        } else {
+            log.info("Snooze scheduled — alarmId={}, restartAt={} (no active ramp state)", alarmId, restartTime);
+        }
+
         return restartTime;
     }
 
     public void cancelSnooze(Long alarmId) throws SchedulerException {
         JobKey snoozeKey = pendingSnoozes.remove(alarmId);
+        snoozeRestartTimes.remove(alarmId);
         if (snoozeKey != null && scheduler.checkExists(snoozeKey)) {
             scheduler.deleteJob(snoozeKey);
             log.info("Snooze cancelled for alarm {}", alarmId);
@@ -116,38 +138,95 @@ public class SchedulerService {
     // -- Stop --
 
     public void stop(Long alarmId) throws SchedulerException {
+        WakeRampState state = activeAlarms.get(alarmId);
+        if (state != null) {
+            log.info("Wake stop requested — alarmId={}, userId={}, wasAtVolume={}%, step={}/{}, observers={}",
+                    alarmId, state.userId(), state.currentVolume(), state.step(), state.totalSteps(),
+                    sseEmitterService.getEmitterCount(state.userId()));
+        } else {
+            log.info("Wake stop requested — alarmId={} (no active ramp state)", alarmId);
+        }
+
         clearActive(alarmId);
         cancelSnooze(alarmId);
 
-        // Pause playback on all services — best effort
+        // Pause playback — best effort
         try {
             PlaybackConfig config = configRepository.findByUserId(alarmId).orElse(null);
             if (config != null) {
                 pausePlayback(config);
+                log.info("Wake playback paused — alarmId={}, service={}", alarmId, config.getWakeServiceType());
             }
         } catch (Exception e) {
-            log.warn("Failed to pause playback on stop for alarm {}: {}", alarmId, e.getMessage());
+            log.warn("Wake pause failed — alarmId={}: {}", alarmId, e.getMessage());
         }
 
-        log.info("Alarm {} stopped", alarmId);
+        // Emit stop event
+        if (state != null) {
+            sseEmitterService.sendToUser(state.userId(), "wake:stopped",
+                    Map.of("alarmId", alarmId, "reason", "user"));
+        }
     }
 
     // -- Active tracking --
 
-    public void markActive(Long alarmId) {
-        activeAlarms.add(alarmId);
+    public void markActive(Long alarmId, WakeRampState state) {
+        activeAlarms.put(alarmId, state);
+    }
+
+    public void updateWakeState(Long alarmId, WakeRampState state) {
+        activeAlarms.put(alarmId, state);
     }
 
     public void clearActive(Long alarmId) {
         activeAlarms.remove(alarmId);
+        snoozeRestartTimes.remove(alarmId);
     }
 
     public boolean isActive(Long alarmId) {
-        return activeAlarms.contains(alarmId);
+        return activeAlarms.containsKey(alarmId);
     }
 
     public Optional<Long> getActiveAlarmId() {
-        return activeAlarms.stream().findFirst();
+        return activeAlarms.keySet().stream().findFirst();
+    }
+
+    public WakeRampState getWakeState(Long userId) {
+        return activeAlarms.values().stream()
+                .filter(s -> s.userId() == userId)
+                .findFirst()
+                .orElse(null);
+    }
+
+    public Map<String, Object> getSnoozeInfo(Long userId) {
+        // Find if any alarm belonging to this user has a pending snooze
+        for (Map.Entry<Long, WakeRampState> entry : activeAlarms.entrySet()) {
+            if (entry.getValue().userId() == userId) {
+                Long alarmId = entry.getKey();
+                Instant restartTime = snoozeRestartTimes.get(alarmId);
+                if (restartTime != null) {
+                    return Map.of("alarmId", alarmId, "restartTime", restartTime.toString());
+                }
+            }
+        }
+        return null;
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        for (Map.Entry<Long, WakeRampState> entry : activeAlarms.entrySet()) {
+            WakeRampState state = entry.getValue();
+            log.info("Shutting down — pausing wake playback for alarm {} (user {})", entry.getKey(), state.userId());
+            try {
+                PlaybackConfig config = configRepository.findByUserId(state.userId()).orElse(null);
+                if (config != null) {
+                    pausePlayback(config);
+                }
+            } catch (Exception e) {
+                log.warn("Failed to pause on shutdown for alarm {}: {}", entry.getKey(), e.getMessage());
+            }
+        }
+        activeAlarms.clear();
     }
 
     // -- Internal --

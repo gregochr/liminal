@@ -8,7 +8,6 @@ import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.*;
@@ -18,6 +17,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -39,11 +39,14 @@ class SchedulerServiceTest {
     @Mock
     private PlaybackConfigRepository configRepository;
 
+    @Mock
+    private SseEmitterService sseEmitterService;
+
     private SchedulerService service;
 
     @BeforeEach
     void setUp() {
-        service = new SchedulerService(scheduler, sonosPlaybackService, spotifyPlaybackService, configRepository);
+        service = new SchedulerService(scheduler, sonosPlaybackService, spotifyPlaybackService, configRepository, sseEmitterService);
     }
 
     // -- Scheduling --
@@ -154,7 +157,8 @@ class SchedulerServiceTest {
 
     @Test
     void markActive_tracksAlarm() {
-        service.markActive(1L);
+        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
+        service.markActive(1L, state);
 
         assertThat(service.isActive(1L)).isTrue();
         assertThat(service.getActiveAlarmId()).contains(1L);
@@ -162,7 +166,8 @@ class SchedulerServiceTest {
 
     @Test
     void clearActive_removesTracking() {
-        service.markActive(1L);
+        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
+        service.markActive(1L, state);
         service.clearActive(1L);
 
         assertThat(service.isActive(1L)).isFalse();
@@ -174,11 +179,34 @@ class SchedulerServiceTest {
         assertThat(service.isActive(99L)).isFalse();
     }
 
+    // -- getWakeState --
+
+    @Test
+    void getWakeState_returnsNullWhenNoActive() {
+        assertThat(service.getWakeState(99L)).isNull();
+    }
+
+    @Test
+    void getWakeState_returnsStateForUser() {
+        WakeRampState state = new WakeRampState(1L, 42L, 10, 60, 5, 30, 30);
+        service.markActive(1L, state);
+
+        assertThat(service.getWakeState(42L)).isEqualTo(state);
+    }
+
+    // -- getSnoozeInfo --
+
+    @Test
+    void getSnoozeInfo_returnsNullWhenNoSnooze() {
+        assertThat(service.getSnoozeInfo(1L)).isNull();
+    }
+
     // -- Stop --
 
     @Test
     void stop_clearsActiveAndCancelsSnooze() throws SchedulerException {
-        service.markActive(1L);
+        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
+        service.markActive(1L, state);
         service.snooze(1L);
         when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
 
@@ -212,6 +240,16 @@ class SchedulerServiceTest {
         service.stop(1L);
 
         verify(spotifyPlaybackService).pause(List.of("echo-1"));
+    }
+
+    @Test
+    void stop_emitsWakeStoppedEvent() throws SchedulerException {
+        WakeRampState state = new WakeRampState(1L, 42L, 10, 60, 5, 30, 30);
+        service.markActive(1L, state);
+
+        service.stop(1L);
+
+        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), any());
     }
 
     // -- Cron day mapping --

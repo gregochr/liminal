@@ -33,13 +33,21 @@ public class AlarmService {
     public Alarm createAlarm(Alarm alarm) throws SchedulerException {
         Alarm saved = alarmRepository.save(alarm);
         schedulerService.scheduleAlarm(saved);
-        log.info("Created alarm {} for user {}", saved.getId(), saved.getUser().getId());
+        log.info("Alarm created — alarmId={}, userId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, enabled={}",
+                saved.getId(), saved.getUser().getId(), saved.getAlarmType(), saved.getWakeTime(),
+                saved.getDays(), saved.getStartVolume(), saved.getTargetVolume(),
+                saved.getRampDurationMinutes(), saved.getEnabled());
         return saved;
     }
 
     public Alarm updateAlarm(Long id, Alarm updated) throws SchedulerException {
         Alarm existing = alarmRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Alarm not found: " + id));
+
+        log.info("Alarm updating — alarmId={}, old: type={}, time={}, days={}, volume={}%→{}%, ramp={}min, enabled={}",
+                id, existing.getAlarmType(), existing.getWakeTime(), existing.getDays(),
+                existing.getStartVolume(), existing.getTargetVolume(),
+                existing.getRampDurationMinutes(), existing.getEnabled());
 
         existing.setAlarmType(updated.getAlarmType());
         existing.setDays(updated.getDays());
@@ -52,14 +60,23 @@ public class AlarmService {
 
         Alarm saved = alarmRepository.save(existing);
         schedulerService.scheduleAlarm(saved);
-        log.info("Updated alarm {}", saved.getId());
+        log.info("Alarm updated — alarmId={}, new: type={}, time={}, days={}, volume={}%→{}%, ramp={}min, enabled={}",
+                saved.getId(), saved.getAlarmType(), saved.getWakeTime(), saved.getDays(),
+                saved.getStartVolume(), saved.getTargetVolume(),
+                saved.getRampDurationMinutes(), saved.getEnabled());
         return saved;
     }
 
     public void deleteAlarm(Long id) throws SchedulerException {
+        Alarm alarm = alarmRepository.findById(id).orElse(null);
         schedulerService.unscheduleAlarm(id);
         alarmRepository.deleteById(id);
-        log.info("Deleted alarm {}", id);
+        if (alarm != null) {
+            log.info("Alarm deleted — alarmId={}, userId={}, type={}, time={}, days={}",
+                    id, alarm.getUser().getId(), alarm.getAlarmType(), alarm.getWakeTime(), alarm.getDays());
+        } else {
+            log.info("Alarm deleted — alarmId={}", id);
+        }
     }
 
     public Alarm setEnabled(Long id, boolean enabled) throws SchedulerException {
@@ -69,7 +86,8 @@ public class AlarmService {
         alarm.setEnabled(enabled);
         Alarm saved = alarmRepository.save(alarm);
         schedulerService.scheduleAlarm(saved);
-        log.info("Alarm {} enabled={}", id, enabled);
+        log.info("Alarm toggled — alarmId={}, userId={}, enabled={}, time={}, days={}",
+                id, alarm.getUser().getId(), enabled, alarm.getWakeTime(), alarm.getDays());
         return saved;
     }
 

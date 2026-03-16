@@ -25,12 +25,13 @@ class SleepServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
+    @Mock private SseEmitterService sseEmitterService;
 
     private SleepService service;
 
     @BeforeEach
     void setUp() {
-        service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService) {
+        service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService, sseEmitterService) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
@@ -136,6 +137,20 @@ class SleepServiceTest {
         assertThatCode(() -> service.runSleepRamp(1L, "testuser", config)).doesNotThrowAnyException();
     }
 
+    @Test
+    void runSleepRamp_emitsProgressEvents() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Should emit sleep:progress for each step
+        verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("sleep:progress"), any());
+        // Should emit sleep:stopped when complete
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
+    }
+
     // -- startSleep --
 
     @Test
@@ -174,6 +189,17 @@ class SleepServiceTest {
         verify(sonosPlaybackService).setHouseholdId("hh-123");
     }
 
+    @Test
+    void startSleep_emitsSleepStartedEvent() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).username("testuser").build()));
+
+        service.startSleep(1L);
+
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:started"), any());
+    }
+
     // -- stopSleep --
 
     @Test
@@ -194,11 +220,37 @@ class SleepServiceTest {
         assertThatCode(() -> service.stopSleep(99L)).doesNotThrowAnyException();
     }
 
+    @Test
+    void stopSleep_emitsSleepStoppedEvent() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        service.markActive(1L);
+        service.stopSleep(1L);
+
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
+    }
+
     // -- isActive --
 
     @Test
     void isActive_returnsFalseWhenNoSession() {
         assertThat(service.isActive(99L)).isFalse();
+    }
+
+    // -- getSleepState --
+
+    @Test
+    void getSleepState_returnsNullWhenNoSession() {
+        assertThat(service.getSleepState(99L)).isNull();
+    }
+
+    @Test
+    void getSleepState_returnsStateWhenActive() {
+        service.markActive(1L);
+        SleepRampState state = service.getSleepState(1L);
+        assertThat(state).isNotNull();
+        assertThat(state.currentVolume()).isEqualTo(40);
     }
 
     // -- resolvePlaybackService --
