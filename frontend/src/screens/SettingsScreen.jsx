@@ -165,12 +165,12 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
   };
 
   const wakeLabel = cfg.wakeServiceType === 'CLASSIC_FM'
-    ? (CLASSIC_FM_STREAMS.find(s => s.id === cfg.wakeStreamId)?.name || 'Classic FM')
-    : (cfg.wakePlaylistId || 'No playlist');
+    ? (CLASSIC_FM_STREAMS.find(s => s.id === cfg.wakeStreamId)?.name || 'Not configured')
+    : (cfg.wakePlaylistId || 'Not configured');
 
   const sleepLabel = cfg.sleepServiceType === 'CLASSIC_FM'
-    ? (CLASSIC_FM_STREAMS.find(s => s.id === cfg.sleepStreamId)?.name || 'Classic FM')
-    : (cfg.sleepPlaylistId || 'No playlist');
+    ? (CLASSIC_FM_STREAMS.find(s => s.id === cfg.sleepStreamId)?.name || 'Not configured')
+    : (cfg.sleepPlaylistId || 'Not configured');
 
   const deviceLabel = () => {
     const parts = [];

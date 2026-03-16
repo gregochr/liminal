@@ -48,7 +48,9 @@ public class UserService {
                 .spotifyEnabled(false)
                 .spotifyConnected(false)
                 .wakeServiceType("CLASSIC_FM")
+                .wakeStreamId("classicfm")
                 .sleepServiceType("CLASSIC_FM")
+                .sleepStreamId("classicfm")
                 .build();
         configRepository.save(config);
 

@@ -14,8 +14,14 @@ export default function TransitionsScreen({ playbackConfig }) {
 
   const sleepRamp = playbackConfig?.sleepRampMinutes || 25;
   const sleepLabel = playbackConfig?.sleepServiceType === 'CLASSIC_FM'
-    ? (CLASSIC_FM_STREAMS.find(s => s.id === playbackConfig?.sleepStreamId)?.name || 'Classic FM')
-    : (playbackConfig?.sleepPlaylistId || 'Spotify');
+    ? (CLASSIC_FM_STREAMS.find(s => s.id === playbackConfig?.sleepStreamId)?.name || 'Not configured')
+    : (playbackConfig?.sleepPlaylistId || 'Not configured');
+
+  const hasDevice = (playbackConfig?.sonosDeviceIds?.length > 0) || !!playbackConfig?.spotifyDeviceId;
+  const hasStream = playbackConfig?.sleepServiceType === 'CLASSIC_FM'
+    ? !!playbackConfig?.sleepStreamId
+    : !!playbackConfig?.sleepPlaylistId;
+  const sleepReady = hasDevice && hasStream;
 
   useEffect(() => {
     const es = createEventSource({
@@ -54,6 +60,10 @@ export default function TransitionsScreen({ playbackConfig }) {
         setSleepProgress({ volume: data.volume, step: data.step, totalSteps: data.totalSteps });
       },
       onSleepStopped: () => {
+        setSleepStarted(false);
+        setSleepProgress(null);
+      },
+      onSleepFailed: () => {
         setSleepStarted(false);
         setSleepProgress(null);
       },
@@ -149,9 +159,11 @@ export default function TransitionsScreen({ playbackConfig }) {
   const alarmActive = activeAlarm !== null;
 
   // Build sleep subtitle with progress
-  const sleepSub = sleepStarted && sleepProgress
-    ? `${sleepLabel} · Vol ${sleepProgress.volume}% · Step ${sleepProgress.step}/${sleepProgress.totalSteps}`
-    : `Playlist: ${sleepLabel} · ${sleepRamp} min ramp down`;
+  const sleepSub = !sleepReady
+    ? `Configure ${!hasDevice ? 'playback device' : ''}${!hasDevice && !hasStream ? ' and ' : ''}${!hasStream ? 'sleep stream' : ''} in Settings`
+    : sleepStarted && sleepProgress
+      ? `${sleepLabel} · Vol ${sleepProgress.volume}% · Step ${sleepProgress.step}/${sleepProgress.totalSteps}`
+      : `${sleepLabel} · ${sleepRamp} min ramp down`;
 
   // Build wake subtitle with progress
   const wakeSub = alarmActive && activeAlarm.totalSteps > 0
@@ -186,7 +198,7 @@ export default function TransitionsScreen({ playbackConfig }) {
               <button
                 type="button"
                 className={`sleep-moon-btn${sleepStarted ? ' sleep-icon-active' : ''}`}
-                disabled={loading}
+                disabled={loading || (!sleepStarted && !sleepReady)}
                 onClick={sleepStarted ? handleSleepStop : handleSleepStart}
               >
                 <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">

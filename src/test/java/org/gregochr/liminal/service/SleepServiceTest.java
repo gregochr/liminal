@@ -290,6 +290,15 @@ class SleepServiceTest {
         assertThat(source).isEqualTo(new PlaybackSource.Playlist("playlist-456"));
     }
 
+    @Test
+    void resolveSource_throwsWhenSleepStreamIdNull() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", null, null);
+
+        assertThatThrownBy(() -> service.resolveSource(config))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("No sleep stream configured");
+    }
+
     // -- resolveDeviceIds --
 
     @Test

@@ -39,6 +39,14 @@ export function createEventSource(handlers) {
     }
   });
 
+  es.addEventListener('sleep:failed', (e) => {
+    try {
+      handlers.onSleepFailed?.(JSON.parse(e.data));
+    } catch (err) {
+      console.error('SSE sleep:failed parse error:', err);
+    }
+  });
+
   es.addEventListener('wake:started', (e) => {
     try {
       handlers.onWakeStarted?.(JSON.parse(e.data));

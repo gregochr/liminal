@@ -228,6 +228,9 @@ public class SleepService {
             return new PlaybackSource.Playlist(config.getSleepPlaylistId());
         }
         String streamId = config.getSleepStreamId();
+        if (streamId == null) {
+            throw new IllegalStateException("No sleep stream configured — select one in Settings");
+        }
         String url = CLASSIC_FM_STREAM_URLS.getOrDefault(streamId, streamId);
         return new PlaybackSource.Stream(url);
     }
