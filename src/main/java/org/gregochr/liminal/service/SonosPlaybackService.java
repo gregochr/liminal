@@ -347,22 +347,13 @@ public class SonosPlaybackService implements PlaybackService {
         Set<String> targetPlayerIds = new HashSet<>(playerIds);
         Set<String> groupIds = new LinkedHashSet<>();
 
-        log.info("Resolving groups for players: [{}]", describeDevices(new ArrayList<>(targetPlayerIds)));
-
         for (JsonNode group : body.get("groups")) {
             String groupId = group.get("id").asText();
-            String groupName = group.path("name").asText("unnamed");
             JsonNode playerIdsNode = group.get("playerIds");
             if (playerIdsNode != null) {
-                List<String> groupPlayerIds = new ArrayList<>();
-                for (JsonNode pid : playerIdsNode) {
-                    groupPlayerIds.add(pid.asText());
-                }
-                log.info("Group '{}' (id={}) has players: {}", groupName, groupId, groupPlayerIds);
                 for (JsonNode pid : playerIdsNode) {
                     if (targetPlayerIds.contains(pid.asText())) {
                         groupIds.add(groupId);
-                        log.info("Matched player {} to group '{}'", describeSingleDevice(pid.asText()), groupName);
                         break;
                     }
                 }
@@ -371,6 +362,8 @@ public class SonosPlaybackService implements PlaybackService {
 
         if (groupIds.isEmpty()) {
             log.warn("No groups matched for players: [{}] — playback will not start", describeDevices(new ArrayList<>(targetPlayerIds)));
+        } else {
+            log.info("Resolved groups for [{}] — matched {} group(s)", describeDevices(new ArrayList<>(targetPlayerIds)), groupIds.size());
         }
 
         return new ArrayList<>(groupIds);
