@@ -207,7 +207,7 @@ public class SonosPlaybackService implements PlaybackService {
         this.refreshToken = refreshToken;
     }
 
-    void ensureValidToken() {
+    synchronized void ensureValidToken() {
         if (accessToken != null && Instant.now().isBefore(tokenExpiry)) {
             return;
         }
