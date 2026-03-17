@@ -130,7 +130,7 @@ export default function DuskCurveGraph() {
       <div style={{ display: 'flex', gap: 16, justifyContent: 'center', padding: '4px 0 8px', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ width: 20, height: 2.5, borderRadius: 2, background: kelvinToRGB(3400) }} />
-          <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.45)', fontFamily: 'monospace', letterSpacing: '0.04em' }}>HUE (V2)</span>
+          <span style={{ fontSize: 9, color: 'rgba(255,255,255,0.45)', fontFamily: 'monospace', letterSpacing: '0.04em' }}>HUE LIGHTING</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ width: 20, height: 2.5, borderRadius: 2, background: '#6C9CFC' }} />
