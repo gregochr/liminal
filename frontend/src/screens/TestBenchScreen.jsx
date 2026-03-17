@@ -220,7 +220,6 @@ export default function TestBenchScreen({ currentUser }) {
                 style={{background: selectedHousehold === hh.id ? 'rgba(196,168,130,0.12)' : 'transparent'}}>
                 <div className="config-label">
                   <div className="config-name">{hh.name}</div>
-                  <div className="config-value" style={{fontFamily:'monospace', fontSize:10}}>{hh.id}</div>
                 </div>
                 {selectedHousehold === hh.id && <svg width="14" height="14" fill="none" stroke="var(--accent)" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>}
               </div>
@@ -231,7 +230,7 @@ export default function TestBenchScreen({ currentUser }) {
 
       {/* Device list */}
       <div className="config-section">
-        <div className="section-title" style={{marginBottom:12}}>Raw Device List{testDeviceIds.length > 0 ? ` (${testDeviceIds.length} selected)` : ''}</div>
+        <div className="section-title" style={{marginBottom:12}}>Devices{testDeviceIds.length > 0 ? ` (${testDeviceIds.length} selected)` : ''}</div>
         <div className="config-card">
           {devices.length === 0 && (
             <div className="config-row">
@@ -249,8 +248,8 @@ export default function TestBenchScreen({ currentUser }) {
                   {selected && <svg width="12" height="12" fill="none" stroke="white" strokeWidth="3" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>}
                 </div>
                 <div className="config-label">
-                  <div className="config-name" style={{fontFamily:'monospace', fontSize:11}}>{d.id}</div>
-                  <div className="config-value">{d.name} &middot; {d.room} &middot; <span style={{color: d.type === 'SONOS' ? 'var(--accent-dark)' : '#1ED760'}}>{d.type}</span></div>
+                  <div className="config-name">{d.name}</div>
+                  <div className="config-value">{d.room} &middot; <span style={{color: d.type === 'SONOS' ? 'var(--accent-dark)' : '#1ED760'}}>{d.type}</span></div>
                 </div>
               </div>
             );

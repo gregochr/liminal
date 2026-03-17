@@ -196,9 +196,9 @@ public class SonosPlaybackService implements PlaybackService {
         List<Map<String, String>> households = new ArrayList<>();
         if (body != null && body.has("households")) {
             for (JsonNode hh : body.get("households")) {
-                String name = hh.has("name") && !hh.get("name").isNull()
+                String name = hh.has("name") && !hh.get("name").isNull() && !hh.get("name").asText().isBlank()
                         ? hh.get("name").asText()
-                        : "Default (not set in API)";
+                        : hh.get("id").asText();
                 households.add(Map.of(
                         "id", hh.get("id").asText(),
                         "name", name
