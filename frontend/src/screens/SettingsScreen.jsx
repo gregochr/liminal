@@ -25,6 +25,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
   useEffect(() => {
     checkHealth();
     loadDevices();
+    loadHouseholds();
   }, []);
 
   const checkHealth = async () => {
@@ -310,18 +311,12 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             <div className="config-chevron"><svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
           </div>
           <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
-            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
-              <div className="config-name">Fade Curve</div>
-              <button className="btn btn-ghost" style={{fontSize:10, padding:'2px 8px', opacity:0.6}}
-                onClick={() => setShowCurveInfo(!showCurveInfo)}>
-                {showCurveInfo ? 'Hide' : 'Info'}
-              </button>
-            </div>
+            <div className="config-name">Fade Curve</div>
             <div style={{display:'flex', gap:6}}>
               {['LINEAR', 'LOGARITHMIC'].map(curve => (
                 <button key={curve}
                   className={`btn ${sleepFadeCurve === curve ? 'btn-primary' : 'btn-ghost'}`}
-                  style={{flex:1, fontSize:11, padding:'6px 10px'}}
+                  style={{flex:1, fontSize:11, padding:'6px 10px', display:'flex', alignItems:'center', justifyContent:'center', gap:5}}
                   onClick={async () => {
                     setSleepFadeCurve(curve);
                     const newRamp = curve === 'LOGARITHMIC' ? 35 : (cfg.sleepRampMinutes || 25);
@@ -332,6 +327,14 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
                     } catch (e) { console.error('Save fade curve failed:', e); }
                   }}>
                   {curve === 'LINEAR' ? 'Linear' : 'Logarithmic'}
+                  {curve === 'LOGARITHMIC' && (
+                    <span
+                      title="Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease."
+                      style={{display:'inline-flex', alignItems:'center', opacity:0.7, cursor:'pointer'}}
+                      onClick={e => { e.stopPropagation(); setShowCurveInfo(v => !v); }}>
+                      <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="8"/><path d="M12 12v5"/></svg>
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
