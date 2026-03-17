@@ -94,6 +94,24 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
+    public boolean isPlaying(List<String> deviceIds) {
+        try {
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            ResponseEntity<JsonNode> response = restTemplate.exchange(
+                    API_BASE + "/me/player",
+                    HttpMethod.GET, request, JsonNode.class);
+
+            JsonNode body = response.getBody();
+            if (body != null) {
+                return body.path("is_playing").asBoolean(false);
+            }
+        } catch (Exception e) {
+            // Can't determine — assume not playing
+        }
+        return false;
+    }
+
+    @Override
     public void pause(List<String> deviceIds) {
         if (deviceIds.isEmpty()) {
             return;

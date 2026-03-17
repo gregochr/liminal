@@ -127,6 +127,29 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
+    public boolean isPlaying(List<String> deviceIds) {
+        List<String> groupIds = resolveGroupIds(deviceIds);
+        if (groupIds.isEmpty()) return false;
+
+        String groupId = groupIds.get(0);
+        try {
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            ResponseEntity<JsonNode> response = restTemplate.exchange(
+                    API_BASE + "/groups/{groupId}/playback",
+                    HttpMethod.GET, request, JsonNode.class, groupId);
+
+            JsonNode body = response.getBody();
+            if (body != null) {
+                String state = body.path("playbackState").asText("");
+                return "PLAYBACK_STATE_PLAYING".equals(state) || "PLAYBACK_STATE_BUFFERING".equals(state);
+            }
+        } catch (Exception e) {
+            log.debug("Could not check playback state for group {}: {}", groupId, e.getMessage());
+        }
+        return false;
+    }
+
+    @Override
     public void pause(List<String> deviceIds) {
         String hhId = resolveHouseholdId();
 

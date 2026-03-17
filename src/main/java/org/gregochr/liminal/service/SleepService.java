@@ -165,8 +165,13 @@ public class SleepService {
 
             int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
 
-            // Start playback without changing volume
-            playbackService.startPlayback(source, deviceIds);
+            // Only start playback if not already playing — avoid audible restart
+            if (playbackService.isPlaying(deviceIds)) {
+                log.info("Sleep — speaker already playing, skipping startPlayback — user={}, devices=[{}]",
+                        username, deviceLabel);
+            } else {
+                playbackService.startPlayback(source, deviceIds);
+            }
 
             // Subscribe to Sonos callbacks for this group (if Sonos)
             String groupId = null;

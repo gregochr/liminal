@@ -12,6 +12,8 @@ public interface PlaybackService {
 
     int getVolume(List<String> deviceIds);
 
+    boolean isPlaying(List<String> deviceIds);
+
     void pause(List<String> deviceIds);
 
     List<PlaybackDevice> getAvailableDevices();

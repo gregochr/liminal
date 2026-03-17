@@ -70,6 +70,25 @@ class SleepServiceTest {
     }
 
     @Test
+    void runSleepRamp_skipsStartPlaybackWhenAlreadyPlaying() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.isPlaying(List.of("player-1", "player-2"))).thenReturn(true);
+        when(sonosPlaybackService.getVolume(List.of("player-1", "player-2"))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Should NOT call startPlayback — already playing
+        verify(sonosPlaybackService, never()).startPlayback(any(), any());
+
+        // Should still ramp and pause
+        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 0);
+        verify(sonosPlaybackService).pause(List.of("player-1", "player-2"));
+    }
+
+    @Test
     void runSleepRamp_usesDefaultVolumeWhenGetVolumeReturnsZero() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
