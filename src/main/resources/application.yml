@@ -22,6 +22,7 @@ sonos:
   client-id: ${SONOS_CLIENT_ID:}
   client-secret: ${SONOS_CLIENT_SECRET:}
   redirect-uri: ${SONOS_REDIRECT_URI:}
+  callback-base-url: ${SONOS_CALLBACK_BASE_URL:}
 
 spotify:
   client-id: ${SPOTIFY_CLIENT_ID:}

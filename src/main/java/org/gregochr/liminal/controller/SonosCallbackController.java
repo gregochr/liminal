@@ -1,0 +1,76 @@
+package org.gregochr.liminal.controller;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.config.SonosProperties;
+import org.gregochr.liminal.service.SonosEventService;
+import org.gregochr.liminal.service.SonosSignatureVerifier;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@RestController
+@RequestMapping("/api/sonos/events")
+@Slf4j
+public class SonosCallbackController {
+
+    private final SonosSignatureVerifier signatureVerifier;
+    private final SonosEventService eventService;
+    private final SonosProperties properties;
+    private final ExecutorService executor = Executors.newCachedThreadPool();
+
+    public SonosCallbackController(SonosSignatureVerifier signatureVerifier,
+                                   SonosEventService eventService,
+                                   SonosProperties properties) {
+        this.signatureVerifier = signatureVerifier;
+        this.eventService = eventService;
+        this.properties = properties;
+    }
+
+    @PostMapping
+    public ResponseEntity<Void> handleEvent(
+            @RequestHeader(value = "X-Sonos-Event-Seq-Id", required = false) String seqId,
+            @RequestHeader(value = "X-Sonos-Namespace", required = false) String namespace,
+            @RequestHeader(value = "X-Sonos-Type", required = false) String type,
+            @RequestHeader(value = "X-Sonos-Target-Type", required = false) String targetType,
+            @RequestHeader(value = "X-Sonos-Target-Value", required = false) String targetValue,
+            @RequestHeader(value = "X-Sonos-Event-Signature", required = false) String signature,
+            @RequestHeader(value = "X-Sonos-Household-Id", required = false) String householdId,
+            @RequestBody(required = false) JsonNode body) {
+
+        if (eventService.isCallbackBlocked()) {
+            log.info("Sonos event rejected — callbacks blocked by chaos mode (seqId={}, namespace={})", seqId, namespace);
+            return ResponseEntity.status(410).build();
+        }
+
+        if (namespace == null || signature == null) {
+            log.warn("Sonos event rejected — missing required headers (namespace={}, signature={})", namespace, signature != null ? "present" : "null");
+            return ResponseEntity.badRequest().build();
+        }
+
+        boolean valid = signatureVerifier.verify(
+                seqId, namespace, type, targetType, targetValue,
+                properties.getClientId(), properties.getClientSecret(),
+                signature);
+
+        if (!valid) {
+            log.warn("Sonos event signature invalid — rejecting (seqId={}, namespace={}, targetValue={})",
+                    seqId, namespace, targetValue);
+            return ResponseEntity.status(401).build();
+        }
+
+        // Return 200 immediately — Sonos requires response within 1 second
+        executor.submit(() -> {
+            try {
+                eventService.handleEvent(namespace, type, targetType, targetValue, householdId, body);
+            } catch (Exception e) {
+                log.error("Sonos event processing failed — namespace={}, targetValue={}: {}",
+                        namespace, targetValue, e.getMessage(), e);
+            }
+        });
+
+        return ResponseEntity.ok().build();
+    }
+}

@@ -35,6 +35,7 @@ public class SecurityConfig {
                                 "/api/auth/spotify/callback",
                                 "/api/auth/sonos/login",
                                 "/api/auth/sonos/callback",
+                                "/api/sonos/events",
                                 "/actuator/health",
                                 "/h2-console/**"
                         ).permitAll()

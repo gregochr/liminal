@@ -1,11 +1,16 @@
 package org.gregochr.liminal.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -28,11 +33,19 @@ public class SleepService {
             "classicfm-movies", "http://media-ice.musicradio.com/ClassicFMMoviesMP3"
     );
 
+    private static final int CONSECUTIVE_ERROR_ALERT_THRESHOLD = 5;
+    private static final int VERIFICATION_INTERVAL_STEPS = 5;
+    private static final int MAX_RETRY_ATTEMPTS = 3;
+    private static final double RETRY_BUDGET_RATIO = 0.75;
+
     private final PlaybackConfigRepository configRepository;
     private final UserRepository userRepository;
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
     private final SseEmitterService sseEmitterService;
+    private final SonosEventService sonosEventService;
+    private final SonosSubscriptionService sonosSubscriptionService;
+    private final NotificationService notificationService;
 
     private final Map<Long, SleepRampState> activeSleepSessions = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newCachedThreadPool();
@@ -41,12 +54,18 @@ public class SleepService {
                         UserRepository userRepository,
                         SonosPlaybackService sonosPlaybackService,
                         SpotifyPlaybackService spotifyPlaybackService,
-                        SseEmitterService sseEmitterService) {
+                        SseEmitterService sseEmitterService,
+                        SonosEventService sonosEventService,
+                        SonosSubscriptionService sonosSubscriptionService,
+                        NotificationService notificationService) {
         this.configRepository = configRepository;
         this.userRepository = userRepository;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.sseEmitterService = sseEmitterService;
+        this.sonosEventService = sonosEventService;
+        this.sonosSubscriptionService = sonosSubscriptionService;
+        this.notificationService = notificationService;
     }
 
     public void startSleep(Long userId) {
@@ -149,6 +168,20 @@ public class SleepService {
             // Start playback without changing volume
             playbackService.startPlayback(source, deviceIds);
 
+            // Subscribe to Sonos callbacks for this group (if Sonos)
+            String groupId = null;
+            boolean isSonos = "CLASSIC_FM".equalsIgnoreCase(config.getSleepServiceType());
+            if (isSonos) {
+                groupId = sonosPlaybackService.getLastGroupId();
+                if (groupId != null) {
+                    sonosSubscriptionService.subscribeAll(groupId, username);
+                    sonosEventService.registerRamp(groupId,
+                            new SonosEventService.ActiveRampContext(
+                                    userId, username, null, config.getSleepServiceType(),
+                                    source, deviceIds, true));
+                }
+            }
+
             // Read current speaker volume — ramp down from there
             int startVolume = playbackService.getVolume(deviceIds);
             if (startVolume <= 0) {
@@ -171,6 +204,9 @@ public class SleepService {
             log.info("Sleep ramp plan — user={}, from={}%, steps={}, interval={}s, increment={}%",
                     username, startVolume, steps, intervalMs / 1000, VOLUME_STEP);
 
+            int consecutiveErrors = 0;
+            boolean struggling = false;
+
             for (int i = 1; i <= steps; i++) {
                 sleep(intervalMs);
 
@@ -179,22 +215,77 @@ public class SleepService {
                     return;
                 }
 
-                int currentVolume = Math.max(startVolume - (VOLUME_STEP * i), 0);
+                // Periodic playback verification (defence in depth)
+                if (isSonos && groupId != null && i % VERIFICATION_INTERVAL_STEPS == 0) {
+                    verifyPlayback(userId, username, groupId, playbackService, source, deviceIds);
+                }
 
-                playbackService.setVolume(deviceIds, currentVolume);
-                log.info("Sleep ramp — user={}, volume={}%, step {}/{}", username, currentVolume, i, steps);
+                // Stale callback detection
+                if (isSonos && groupId != null && sonosEventService.isCallbackStale(groupId)) {
+                    log.warn("No Sonos callbacks received — user={}, groupId={}, 5min silence, re-subscribing",
+                            username, groupId);
+                    boolean resubscribed = sonosSubscriptionService.subscribe(groupId, "playback", username);
+                    if (!resubscribed) {
+                        log.warn("Sonos callback channel dead — user={}, groupId={}, falling back to periodic verification only",
+                                username, groupId);
+                        sseEmitterService.sendToUser(userId, "callbacks:degraded",
+                                Map.of("reason", "stale"));
+                    }
+                }
 
-                // Update tracked state and emit progress
-                activeSleepSessions.put(userId, new SleepRampState(currentVolume, i, steps, rampMinutes));
-                sseEmitterService.sendToUser(userId, "sleep:progress",
-                        Map.of("volume", currentVolume, "step", i, "totalSteps", steps));
+                int targetVolume = Math.max(startVolume - (VOLUME_STEP * i), 0);
+
+                // Per-step retry with bounded backoff
+                boolean stepSuccess = executeWithBoundedRetry(
+                        () -> playbackService.setVolume(deviceIds, targetVolume),
+                        intervalMs, username, startVolume - VOLUME_STEP * (i - 1), targetVolume, i, steps);
+
+                if (stepSuccess) {
+                    if (consecutiveErrors > 0) {
+                        log.info("Sleep ramp recovered — user={}, volume={}%, after {} consecutive errors",
+                                username, targetVolume, consecutiveErrors);
+                    }
+                    if (struggling) {
+                        sseEmitterService.sendToUser(userId, "ramp:recovered", Map.of());
+                        struggling = false;
+                    }
+                    consecutiveErrors = 0;
+
+                    activeSleepSessions.put(userId, new SleepRampState(targetVolume, i, steps, rampMinutes));
+                    sseEmitterService.sendToUser(userId, "sleep:progress",
+                            Map.of("volume", targetVolume, "step", i, "totalSteps", steps));
+                } else {
+                    consecutiveErrors++;
+                    log.warn("Sleep ramp step exhausted retries — user={}, volume={}%→{}%, skipping step",
+                            username, startVolume - VOLUME_STEP * (i - 1), targetVolume);
+
+                    if (consecutiveErrors == CONSECUTIVE_ERROR_ALERT_THRESHOLD && !struggling) {
+                        struggling = true;
+                        log.warn("Sleep ramp struggling — user={}, {} consecutive failures, push notification sent",
+                                username, consecutiveErrors);
+                        notificationService.sendToUser(userId, "Sleep Ramp Struggling",
+                                "Volume changes are failing repeatedly — check speaker connectivity");
+                        sseEmitterService.sendToUser(userId, "ramp:struggling",
+                                Map.of("consecutiveErrors", consecutiveErrors, "notificationSent", true));
+                    }
+                }
             }
 
             // Ramp complete — stop playback
-            playbackService.pause(deviceIds);
+            try {
+                playbackService.pause(deviceIds);
+            } catch (Exception e) {
+                log.warn("Sleep pause at ramp end failed — user={}: {}", username, e.getMessage());
+            }
             log.info("Sleep complete — user={}, playback stopped after {}min fade", username, rampMinutes);
 
             sseEmitterService.sendToUser(userId, "sleep:stopped", Map.of("reason", "complete"));
+
+            // Unsubscribe from Sonos callbacks
+            if (isSonos && groupId != null) {
+                sonosEventService.deregisterRamp(groupId);
+                sonosSubscriptionService.unsubscribeAll(groupId, username);
+            }
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -205,6 +296,80 @@ public class SleepService {
                     Map.of("error", String.valueOf(e.getMessage())));
         } finally {
             activeSleepSessions.remove(userId);
+        }
+    }
+
+    /**
+     * Retries a step action up to MAX_RETRY_ATTEMPTS times with exponential backoff,
+     * bounded to RETRY_BUDGET_RATIO of the step interval so retries never bleed into the next step.
+     */
+    boolean executeWithBoundedRetry(Runnable action, long intervalMs, String username,
+                                     int fromVolume, int toVolume, int step, int totalSteps) {
+        long budgetMs = (long) (intervalMs * RETRY_BUDGET_RATIO);
+
+        for (int attempt = 0; attempt < MAX_RETRY_ATTEMPTS; attempt++) {
+            try {
+                action.run();
+                if (attempt > 0) {
+                    log.info("Sleep ramp step recovered — user={}, volume={}%, attempt {}/{}",
+                            username, toVolume, attempt + 1, MAX_RETRY_ATTEMPTS);
+                }
+                return true;
+            } catch (Exception e) {
+                long delay = (long) Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
+                delay = Math.min(delay, budgetMs);
+                budgetMs -= delay;
+
+                if (budgetMs <= 0 || attempt == MAX_RETRY_ATTEMPTS - 1) {
+                    log.warn("Sleep ramp step failed — user={}, volume={}%→{}%, attempt {}/{}, no budget remaining",
+                            username, fromVolume, toVolume, attempt + 1, MAX_RETRY_ATTEMPTS);
+                    return false;
+                }
+
+                log.warn("Sleep ramp step failed — user={}, volume={}%→{}%, attempt {}/{}, retrying in {}ms: {}",
+                        username, fromVolume, toVolume, attempt + 1, MAX_RETRY_ATTEMPTS, delay, e.getMessage());
+
+                try {
+                    sleep(delay);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void verifyPlayback(Long userId, String username, String groupId,
+                                 PlaybackService playbackService, PlaybackSource source,
+                                 List<String> deviceIds) {
+        try {
+            HttpHeaders headers = sonosPlaybackService.authHeaders();
+            HttpEntity<Void> request = new HttpEntity<>(headers);
+            ResponseEntity<JsonNode> response = sonosPlaybackService.getRestTemplate().exchange(
+                    "https://api.ws.sonos.com/control/api/v1/groups/{groupId}/playback",
+                    HttpMethod.GET, request, JsonNode.class, groupId);
+
+            JsonNode body = response.getBody();
+            String state = body != null ? body.path("playbackState").asText("UNKNOWN") : "UNKNOWN";
+
+            if ("PLAYBACK_STATE_PLAYING".equals(state) || "PLAYBACK_STATE_BUFFERING".equals(state)) {
+                log.info("Playback verification — user={}, groupId={}, state={}, ok", username, groupId, state);
+            } else {
+                log.warn("Playback verification failed — user={}, groupId={}, state={}, no callback received, attempting restart",
+                        username, groupId, state);
+
+                sseEmitterService.sendToUser(userId, "playback:dropped",
+                        Map.of("groupId", groupId, "detectedBy", "verification"));
+
+                playbackService.startPlayback(source, deviceIds);
+                log.info("Playback restarted after verification failure — user={}, groupId={}", username, groupId);
+
+                sseEmitterService.sendToUser(userId, "playback:recovered",
+                        Map.of("groupId", groupId));
+            }
+        } catch (Exception e) {
+            log.warn("Playback verification error — user={}, groupId={}: {}", username, groupId, e.getMessage());
         }
     }
 

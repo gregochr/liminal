@@ -26,12 +26,16 @@ class SleepServiceTest {
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
     @Mock private SseEmitterService sseEmitterService;
+    @Mock private SonosEventService sonosEventService;
+    @Mock private SonosSubscriptionService sonosSubscriptionService;
+    @Mock private NotificationService notificationService;
 
     private SleepService service;
 
     @BeforeEach
     void setUp() {
-        service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService, sseEmitterService) {
+        service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService,
+                sseEmitterService, sonosEventService, sonosSubscriptionService, notificationService) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
@@ -147,7 +151,8 @@ class SleepServiceTest {
 
         // Override sleep() to remove active session on first call — simulates user stop
         SleepService stoppingService = new SleepService(configRepository, userRepository,
-                sonosPlaybackService, spotifyPlaybackService, sseEmitterService) {
+                sonosPlaybackService, spotifyPlaybackService, sseEmitterService,
+                sonosEventService, sonosSubscriptionService, notificationService) {
             private boolean first = true;
             @Override
             void sleep(long millis) {
@@ -191,6 +196,86 @@ class SleepServiceTest {
         verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("sleep:progress"), any());
         // Should emit sleep:stopped when complete
         verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
+    }
+
+    // -- Ramp resilience --
+
+    @Test
+    void runSleepRamp_continuesAfterStepFailure() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(10);
+
+        // Fail the first setVolume call, succeed the rest
+        doThrow(new RuntimeException("transient"))
+                .doNothing()
+                .when(sonosPlaybackService).setVolume(any(), anyInt());
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Ramp should complete — pause called at end
+        verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
+    void runSleepRamp_retriesWithinBudget() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(4); // 2 steps
+
+        // Fail first attempt, succeed second
+        doThrow(new RuntimeException("fail"))
+                .doNothing()
+                .when(sonosPlaybackService).setVolume(any(), eq(2));
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Should have retried and succeeded
+        verify(sonosPlaybackService, atLeast(2)).setVolume(any(), eq(2));
+        verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
+    void runSleepRamp_sendsNotificationAfter5ConsecutiveFailures() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getVolume(any())).thenReturn(20); // 10 steps
+
+        // Fail all setVolume calls
+        doThrow(new RuntimeException("always fail")).when(sonosPlaybackService).setVolume(any(), anyInt());
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Should send push notification after 5 consecutive failures
+        verify(notificationService).sendToUser(eq(1L), eq("Sleep Ramp Struggling"), anyString());
+
+        // Should send ramp:struggling SSE event
+        verify(sseEmitterService).sendToUser(eq(1L), eq("ramp:struggling"), any());
+
+        // Ramp should still complete (not abort)
+        verify(sonosPlaybackService).pause(any());
+    }
+
+    @Test
+    void executeWithBoundedRetry_budgetNeverExceedsInterval() {
+        long intervalMs = 5000; // 5 seconds
+
+        // Always fail
+        Runnable alwaysFails = () -> { throw new RuntimeException("fail"); };
+
+        long start = System.currentTimeMillis();
+        boolean result = service.executeWithBoundedRetry(alwaysFails, intervalMs, "test", 10, 8, 1, 5);
+        long elapsed = System.currentTimeMillis() - start;
+
+        assertThat(result).isFalse();
+        // Budget is 75% of 5000 = 3750ms. With no-op sleep, elapsed should be well under.
+        assertThat(elapsed).isLessThan((long) (intervalMs * 0.75) + 500); // 500ms tolerance
     }
 
     // -- startSleep --

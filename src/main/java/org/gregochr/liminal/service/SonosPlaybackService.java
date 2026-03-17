@@ -28,6 +28,7 @@ public class SonosPlaybackService implements PlaybackService {
     private Instant tokenExpiry = Instant.MIN;
     private String refreshToken;
     private String householdId;
+    private String lastGroupId;
 
     public SonosPlaybackService(RestTemplate restTemplate, SonosProperties properties) {
         this.restTemplate = restTemplate;
@@ -42,6 +43,7 @@ public class SonosPlaybackService implements PlaybackService {
 
         String hhId = resolveHouseholdId();
         String groupId = ensureGrouped(deviceIds);
+        this.lastGroupId = groupId;
         log.info("Starting playback: stream={}, household={}, deviceIds={}, groupId={}", stream.url(), hhId, deviceIds, groupId);
 
         executeWithRetry(() -> {
@@ -186,6 +188,14 @@ public class SonosPlaybackService implements PlaybackService {
         this.householdId = householdId;
     }
 
+    RestTemplate getRestTemplate() {
+        return restTemplate;
+    }
+
+    public String getLastGroupId() {
+        return lastGroupId;
+    }
+
     // -- Token management --
 
     public void setRefreshToken(String refreshToken) {
@@ -234,7 +244,7 @@ public class SonosPlaybackService implements PlaybackService {
 
     // -- Internal helpers --
 
-    private HttpHeaders authHeaders() {
+    HttpHeaders authHeaders() {
         ensureValidToken();
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(accessToken);

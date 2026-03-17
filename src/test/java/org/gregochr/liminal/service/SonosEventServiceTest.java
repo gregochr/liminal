@@ -1,0 +1,141 @@
+package org.gregochr.liminal.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class SonosEventServiceTest {
+
+    @Mock private SonosPlaybackService sonosPlaybackService;
+    @Mock private SseEmitterService sseEmitterService;
+    @Mock private NotificationService notificationService;
+
+    private SonosEventService service;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @BeforeEach
+    void setUp() {
+        service = new SonosEventService(sonosPlaybackService, sseEmitterService, notificationService);
+    }
+
+    @Test
+    void handleEvent_ignoresUnknownGroupId() {
+        ObjectNode body = mapper.createObjectNode();
+        body.put("playbackState", "PLAYBACK_STATE_PAUSED");
+
+        // No exception, no interactions
+        service.handleEvent("playback", "playbackStatus", "groupId", "unknown-group", "hh-1", body);
+
+        verifyNoInteractions(sseEmitterService);
+    }
+
+    @Test
+    void handleEvent_triggersRecoveryOnPlaybackDrop() {
+        SonosEventService.ActiveRampContext ctx = new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true);
+
+        service.registerRamp("group-1", ctx);
+
+        ObjectNode body = mapper.createObjectNode();
+        body.put("playbackState", "PLAYBACK_STATE_PAUSED");
+
+        service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", body);
+
+        // Should attempt restart
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://stream.url")),
+                eq(List.of("player-1")));
+
+        // Should send SSE events
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:dropped"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:recovered"), any());
+    }
+
+    @Test
+    void handleEvent_sendsNotificationOnRestartFailure() {
+        SonosEventService.ActiveRampContext ctx = new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true);
+
+        service.registerRamp("group-1", ctx);
+
+        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any());
+
+        ObjectNode body = mapper.createObjectNode();
+        body.put("playbackState", "PLAYBACK_STATE_IDLE");
+
+        service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", body);
+
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:failed"), any());
+        verify(notificationService).sendToUser(eq(1L), eq("Playback Lost"), anyString());
+    }
+
+    @Test
+    void handleEvent_ignoresPlayingState() {
+        SonosEventService.ActiveRampContext ctx = new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true);
+
+        service.registerRamp("group-1", ctx);
+
+        ObjectNode body = mapper.createObjectNode();
+        body.put("playbackState", "PLAYBACK_STATE_PLAYING");
+
+        service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", body);
+
+        // No recovery attempted
+        verify(sonosPlaybackService, never()).startPlayback(any(), any());
+    }
+
+    @Test
+    void deregisterRamp_removesContext() {
+        SonosEventService.ActiveRampContext ctx = new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true);
+
+        service.registerRamp("group-1", ctx);
+        assertThat(service.hasActiveRamp("group-1")).isTrue();
+
+        service.deregisterRamp("group-1");
+        assertThat(service.hasActiveRamp("group-1")).isFalse();
+    }
+
+    @Test
+    void callbackBlocking_rejectsWhenBlocked() {
+        assertThat(service.isCallbackBlocked()).isFalse();
+
+        service.blockCallbacks(60);
+        assertThat(service.isCallbackBlocked()).isTrue();
+
+        service.clearChaos();
+        assertThat(service.isCallbackBlocked()).isFalse();
+    }
+
+    @Test
+    void isCallbackStale_returnsFalseForRecentCallback() {
+        service.markCallbackReceived("group-1");
+        assertThat(service.isCallbackStale("group-1")).isFalse();
+    }
+
+    @Test
+    void isCallbackStale_returnsFalseForUnknownGroup() {
+        assertThat(service.isCallbackStale("unknown")).isFalse();
+    }
+}
