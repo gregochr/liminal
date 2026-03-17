@@ -126,10 +126,8 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).setRefreshToken("refresh-tok");
-        verify(sonosPlaybackService).setHouseholdId("hh-1");
-        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1")));
-        verify(sonosPlaybackService).setVolume(List.of("player-1"), 25);
+        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1")), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(25), any());
     }
 
     @Test
@@ -143,8 +141,8 @@ class PlaybackConfigControllerTest {
                 "volume", 50
         ));
 
-        verify(spotifyPlaybackService).startPlayback(any(), eq(List.of("echo-1")));
-        verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 50);
+        verify(spotifyPlaybackService).startPlayback(any(), eq(List.of("echo-1")), any());
+        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(50), any());
     }
 
     @Test
@@ -166,7 +164,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).setVolume(List.of("player-1"), 60);
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(60), any());
     }
 
     @Test
@@ -187,7 +185,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).pause(List.of("player-1"));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
     }
 
     // -- Multi-device (deviceIds array) --
@@ -206,8 +204,8 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1", "player-2")));
-        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 20);
+        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(20), any());
     }
 
     @Test
@@ -222,7 +220,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 40);
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(40), any());
     }
 
     @Test
@@ -236,7 +234,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).pause(List.of("player-1", "player-2"));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
     }
 
     // -- Helpers --

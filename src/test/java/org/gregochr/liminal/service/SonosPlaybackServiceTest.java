@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.config.SonosProperties;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ class SonosPlaybackServiceTest {
 
     private SonosProperties properties;
     private SonosPlaybackService service;
+    private PlaybackConfig config;
 
     @BeforeEach
     void setUp() {
@@ -40,8 +42,10 @@ class SonosPlaybackServiceTest {
         properties.setClientId("test-client-id");
         properties.setClientSecret("test-client-secret");
         service = new SonosPlaybackService(restTemplate, properties);
-        service.setRefreshToken("test-refresh-token");
-        service.setHouseholdId("household-1");
+        config = PlaybackConfig.builder()
+                .sonosRefreshToken("test-refresh-token")
+                .sonosHouseholdId("household-1")
+                .build();
     }
 
     // -- Token management --
@@ -50,7 +54,7 @@ class SonosPlaybackServiceTest {
     void ensureValidToken_refreshesWhenExpired() {
         stubTokenRefresh();
 
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         verify(restTemplate).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
     }
@@ -58,18 +62,16 @@ class SonosPlaybackServiceTest {
     @Test
     void ensureValidToken_skipsRefreshWhenValid() {
         stubTokenRefresh();
-        service.ensureValidToken(); // first call refreshes
+        service.ensureValidToken("test-refresh-token"); // first call refreshes
 
-        service.ensureValidToken(); // second call should skip
+        service.ensureValidToken("test-refresh-token"); // second call should skip
 
         verify(restTemplate, times(1)).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
     }
 
     @Test
     void ensureValidToken_throwsWhenNoRefreshToken() {
-        SonosPlaybackService noTokenService = new SonosPlaybackService(restTemplate, properties);
-
-        assertThatThrownBy(noTokenService::ensureValidToken)
+        assertThatThrownBy(() -> service.ensureValidToken(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("refresh token not configured");
     }
@@ -78,11 +80,11 @@ class SonosPlaybackServiceTest {
     void refreshAccessToken_parsesResponse() {
         stubTokenRefresh();
 
-        service.refreshAccessToken();
+        service.refreshAccessToken("test-refresh-token");
 
         // Verify it can make authenticated calls after refresh
         stubGroupsResponse();
-        service.getAvailableDevices();
+        service.getAvailableDevices(config);
     }
 
     @Test
@@ -90,7 +92,7 @@ class SonosPlaybackServiceTest {
         when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(null));
 
-        assertThatThrownBy(() -> service.refreshAccessToken())
+        assertThatThrownBy(() -> service.refreshAccessToken("test-refresh-token"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Empty response");
     }
@@ -98,15 +100,17 @@ class SonosPlaybackServiceTest {
     // -- Household resolution --
 
     @Test
-    void resolveHouseholdId_returnsSetHousehold() {
-        assertThat(service.resolveHouseholdId()).isEqualTo("household-1");
+    void resolveHouseholdId_returnsConfigHousehold() {
+        assertThat(service.resolveHouseholdId(config)).isEqualTo("household-1");
     }
 
     @Test
-    void resolveHouseholdId_throwsWhenNoHouseholdSet() {
-        SonosPlaybackService noHhService = new SonosPlaybackService(restTemplate, properties);
+    void resolveHouseholdId_throwsWhenNoHouseholdInConfig() {
+        PlaybackConfig noHhConfig = PlaybackConfig.builder()
+                .sonosRefreshToken("test-refresh-token")
+                .build();
 
-        assertThatThrownBy(noHhService::resolveHouseholdId)
+        assertThatThrownBy(() -> service.resolveHouseholdId(noHhConfig))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("No Sonos household selected");
     }
@@ -116,11 +120,11 @@ class SonosPlaybackServiceTest {
     @Test
     void startPlayback_createsSessionAndLoadsStream() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
         stubSessionResponse("group-1", "session-abc");
 
-        service.startPlayback(new PlaybackSource.Stream("https://classicfm.com/stream"), List.of("player-1"));
+        service.startPlayback(new PlaybackSource.Stream("https://classicfm.com/stream"), List.of("player-1"), config);
 
         // Verify session creation
         verify(restTemplate).postForEntity(
@@ -142,7 +146,7 @@ class SonosPlaybackServiceTest {
     @Test
     void startPlayback_rejectsPlaylistSource() {
         assertThatThrownBy(() ->
-                service.startPlayback(new PlaybackSource.Playlist("id"), List.of("player-1")))
+                service.startPlayback(new PlaybackSource.Playlist("id"), List.of("player-1"), config))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Stream sources");
     }
@@ -150,7 +154,7 @@ class SonosPlaybackServiceTest {
     @Test
     void startPlayback_throwsWhenSessionCreationFails() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
         // Return session response without sessionId
@@ -160,7 +164,7 @@ class SonosPlaybackServiceTest {
                 .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
 
         assertThatThrownBy(() ->
-                service.startPlayback(new PlaybackSource.Stream("https://stream.url"), List.of("player-1")))
+                service.startPlayback(new PlaybackSource.Stream("https://stream.url"), List.of("player-1"), config))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Failed to create Sonos playback session");
     }
@@ -170,10 +174,10 @@ class SonosPlaybackServiceTest {
     @Test
     void setVolume_sendsCorrectValue() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        service.setVolume(List.of("player-1"), 45);
+        service.setVolume(List.of("player-1"), 45, config);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<HttpEntity<Map<String, Integer>>> captor = ArgumentCaptor.forClass(HttpEntity.class);
@@ -189,7 +193,7 @@ class SonosPlaybackServiceTest {
     @Test
     void getVolume_returnsCurrentVolume() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
         ObjectNode volumeBody = mapper.createObjectNode();
@@ -201,7 +205,7 @@ class SonosPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("group-1")))
                 .thenReturn(ResponseEntity.ok(volumeBody));
 
-        int volume = service.getVolume(List.of("player-1"));
+        int volume = service.getVolume(List.of("player-1"), config);
 
         assertThat(volume).isEqualTo(35);
     }
@@ -209,10 +213,10 @@ class SonosPlaybackServiceTest {
     @Test
     void getVolume_returnsZeroWhenNoGroups() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        int volume = service.getVolume(List.of("unknown-player"));
+        int volume = service.getVolume(List.of("unknown-player"), config);
 
         assertThat(volume).isEqualTo(0);
     }
@@ -220,7 +224,7 @@ class SonosPlaybackServiceTest {
     @Test
     void getVolume_returnsZeroWhenNoVolumeField() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
         when(restTemplate.exchange(
@@ -228,7 +232,7 @@ class SonosPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("group-1")))
                 .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
 
-        int volume = service.getVolume(List.of("player-1"));
+        int volume = service.getVolume(List.of("player-1"), config);
 
         assertThat(volume).isEqualTo(0);
     }
@@ -238,10 +242,10 @@ class SonosPlaybackServiceTest {
     @Test
     void pause_sendsRequest() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        service.pause(List.of("player-1"));
+        service.pause(List.of("player-1"), config);
 
         verify(restTemplate).postForEntity(
                 eq(API_BASE + "/groups/{groupId}/playback/pause"),
@@ -253,7 +257,7 @@ class SonosPlaybackServiceTest {
     @Test
     void getAvailableDevices_parsesPlayers() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         ObjectNode groupsBody = mapper.createObjectNode();
         var players = groupsBody.putArray("players");
@@ -267,7 +271,7 @@ class SonosPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("household-1")))
                 .thenReturn(ResponseEntity.ok(groupsBody));
 
-        List<PlaybackDevice> devices = service.getAvailableDevices();
+        List<PlaybackDevice> devices = service.getAvailableDevices(config);
 
         assertThat(devices).hasSize(1);
         assertThat(devices.get(0).getId()).isEqualTo("player-1");
@@ -281,7 +285,6 @@ class SonosPlaybackServiceTest {
     @Test
     void getHouseholds_parsesResponse() {
         stubTokenRefresh();
-        service.ensureValidToken();
 
         ObjectNode hhBody = mapper.createObjectNode();
         var households = hhBody.putArray("households");
@@ -293,7 +296,7 @@ class SonosPlaybackServiceTest {
                 eq(API_BASE + "/households"), eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(hhBody));
 
-        List<Map<String, String>> result = service.getHouseholds();
+        List<Map<String, String>> result = service.getHouseholds(config);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0)).containsEntry("id", "hh-1").containsEntry("name", "My Home");
@@ -302,7 +305,6 @@ class SonosPlaybackServiceTest {
     @Test
     void getHouseholds_handlesNullName() {
         stubTokenRefresh();
-        service.ensureValidToken();
 
         ObjectNode hhBody = mapper.createObjectNode();
         var households = hhBody.putArray("households");
@@ -314,7 +316,7 @@ class SonosPlaybackServiceTest {
                 eq(API_BASE + "/households"), eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(hhBody));
 
-        List<Map<String, String>> result = service.getHouseholds();
+        List<Map<String, String>> result = service.getHouseholds(config);
 
         assertThat(result.get(0)).containsEntry("name", "Default (not set in API)");
     }
@@ -349,10 +351,10 @@ class SonosPlaybackServiceTest {
     @Test
     void ensureGrouped_returnsSinglePlayerExistingGroup() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        String groupId = service.ensureGrouped(List.of("player-1"));
+        String groupId = service.ensureGrouped(List.of("player-1"), config);
 
         assertThat(groupId).isEqualTo("group-1");
         // Should NOT call createGroup
@@ -364,10 +366,10 @@ class SonosPlaybackServiceTest {
     @Test
     void ensureGrouped_throwsWhenSinglePlayerNotFound() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        assertThatThrownBy(() -> service.ensureGrouped(List.of("unknown-player")))
+        assertThatThrownBy(() -> service.ensureGrouped(List.of("unknown-player"), config))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("No group found");
     }
@@ -375,10 +377,10 @@ class SonosPlaybackServiceTest {
     @Test
     void ensureGrouped_createsGroupForMultiplePlayers() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubCreateGroupResponse("new-group-1");
 
-        String groupId = service.ensureGrouped(List.of("player-1", "player-2"));
+        String groupId = service.ensureGrouped(List.of("player-1", "player-2"), config);
 
         assertThat(groupId).isEqualTo("new-group-1");
 
@@ -396,14 +398,14 @@ class SonosPlaybackServiceTest {
     @Test
     void ensureGrouped_throwsWhenCreateGroupFails() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         when(restTemplate.postForEntity(
                 eq(API_BASE + "/households/{hhId}/groups/createGroup"),
                 any(HttpEntity.class), eq(JsonNode.class), eq("household-1")))
                 .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
 
-        assertThatThrownBy(() -> service.ensureGrouped(List.of("player-1", "player-2")))
+        assertThatThrownBy(() -> service.ensureGrouped(List.of("player-1", "player-2"), config))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Failed to create Sonos group");
     }
@@ -411,13 +413,13 @@ class SonosPlaybackServiceTest {
     @Test
     void startPlayback_groupsMultiplePlayersBeforeSession() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubCreateGroupResponse("synced-group");
         stubSessionResponse("synced-group", "session-xyz");
 
         service.startPlayback(
                 new PlaybackSource.Stream("https://classicfm.com/stream"),
-                List.of("player-1", "player-2"));
+                List.of("player-1", "player-2"), config);
 
         // Verify group creation was called
         verify(restTemplate).postForEntity(
@@ -440,10 +442,10 @@ class SonosPlaybackServiceTest {
     @Test
     void resolveGroupIds_mapsPlayerToGroup() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        List<String> groupIds = service.resolveGroupIds(List.of("player-1"));
+        List<String> groupIds = service.resolveGroupIds(List.of("player-1"), config);
 
         assertThat(groupIds).containsExactly("group-1");
     }
@@ -451,7 +453,7 @@ class SonosPlaybackServiceTest {
     @Test
     void resolveGroupIds_returnsMultipleGroups() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         ObjectNode groupsBody = mapper.createObjectNode();
         var groups = groupsBody.putArray("groups");
@@ -469,7 +471,7 @@ class SonosPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class), eq("household-1")))
                 .thenReturn(ResponseEntity.ok(groupsBody));
 
-        List<String> groupIds = service.resolveGroupIds(List.of("player-1", "player-2"));
+        List<String> groupIds = service.resolveGroupIds(List.of("player-1", "player-2"), config);
 
         assertThat(groupIds).containsExactlyInAnyOrder("group-1", "group-2");
     }
@@ -477,10 +479,10 @@ class SonosPlaybackServiceTest {
     @Test
     void resolveGroupIds_returnsEmptyWhenNoMatch() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
         stubGroupsResponse();
 
-        List<String> groupIds = service.resolveGroupIds(List.of("unknown-player"));
+        List<String> groupIds = service.resolveGroupIds(List.of("unknown-player"), config);
 
         assertThat(groupIds).isEmpty();
     }

@@ -90,14 +90,6 @@ public class PlaybackConfigController {
         Long userId = resolveCurrentUserId();
         PlaybackConfig config = configService.getConfig(userId);
 
-        // Load Sonos credentials
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
         PlaybackService service;
         PlaybackSource source;
         if ("SPOTIFY".equalsIgnoreCase(type)) {
@@ -115,8 +107,8 @@ public class PlaybackConfigController {
         }
 
         try {
-            service.startPlayback(source, deviceIds);
-            service.setVolume(deviceIds, volume);
+            service.startPlayback(source, deviceIds, config);
+            service.setVolume(deviceIds, volume, config);
             return ResponseEntity.ok(Map.of("status", "playing"));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -137,18 +129,11 @@ public class PlaybackConfigController {
         Long userId = resolveCurrentUserId();
         PlaybackConfig config = configService.getConfig(userId);
 
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
         PlaybackService service = "SPOTIFY".equalsIgnoreCase(deviceType)
                 ? spotifyPlaybackService : sonosPlaybackService;
 
         try {
-            service.setVolume(deviceIds, volume);
+            service.setVolume(deviceIds, volume, config);
             return ResponseEntity.ok(Map.of("status", "ok", "volume", volume));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -168,18 +153,11 @@ public class PlaybackConfigController {
         Long userId = resolveCurrentUserId();
         PlaybackConfig config = configService.getConfig(userId);
 
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
         PlaybackService service = "SPOTIFY".equalsIgnoreCase(deviceType)
                 ? spotifyPlaybackService : sonosPlaybackService;
 
         try {
-            service.pause(deviceIds);
+            service.pause(deviceIds, config);
             return ResponseEntity.ok(Map.of("status", "paused"));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)

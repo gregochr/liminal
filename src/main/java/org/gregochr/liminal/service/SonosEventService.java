@@ -2,6 +2,7 @@ package org.gregochr.liminal.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -64,7 +65,7 @@ public class SonosEventService {
                     Map.of("groupId", groupId, "detectedBy", "callback"));
 
             try {
-                sonosPlaybackService.startPlayback(ctx.source(), ctx.deviceIds());
+                sonosPlaybackService.startPlayback(ctx.source(), ctx.deviceIds(), ctx.config());
                 log.info("Playback restarted after drop — user={}, groupId={}", ctx.username(), groupId);
 
                 sseEmitterService.sendToUser(ctx.userId(), "playback:recovered",
@@ -111,6 +112,14 @@ public class SonosEventService {
         return activeRamps.containsKey(groupId);
     }
 
+    public PlaybackConfig getAnyActiveConfig() {
+        return activeRamps.values().stream()
+                .map(ActiveRampContext::config)
+                .filter(c -> c != null)
+                .findFirst()
+                .orElse(null);
+    }
+
     // -- Stale callback detection --
 
     public boolean isCallbackStale(String groupId) {
@@ -147,6 +156,7 @@ public class SonosEventService {
             String serviceType,
             PlaybackSource source,
             List<String> deviceIds,
-            boolean isSleepRamp
+            boolean isSleepRamp,
+            PlaybackConfig config
     ) {}
 }

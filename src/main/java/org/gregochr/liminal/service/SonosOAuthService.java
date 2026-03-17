@@ -21,16 +21,13 @@ public class SonosOAuthService {
 
     private final SonosProperties properties;
     private final RestTemplate restTemplate;
-    private final SonosPlaybackService playbackService;
     private final PlaybackConfigRepository configRepository;
 
     public SonosOAuthService(SonosProperties properties,
                              RestTemplate restTemplate,
-                             SonosPlaybackService playbackService,
                              PlaybackConfigRepository configRepository) {
         this.properties = properties;
         this.restTemplate = restTemplate;
-        this.playbackService = playbackService;
         this.configRepository = configRepository;
     }
 
@@ -44,7 +41,7 @@ public class SonosOAuthService {
     }
 
     @Transactional
-    public void exchangeCodeForTokens(String code) {
+    public void exchangeCodeForTokens(Long userId, String code) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
         headers.setBasicAuth(properties.getClientId(), properties.getClientSecret());
@@ -63,14 +60,12 @@ public class SonosOAuthService {
         }
 
         String refreshToken = body.get("refresh_token").asText();
-        playbackService.setRefreshToken(refreshToken);
 
-        // Persist to all Sonos-enabled configs (shared credential)
-        for (PlaybackConfig config : configRepository.findAll()) {
+        configRepository.findByUserId(userId).ifPresent(config -> {
             config.setSonosRefreshToken(refreshToken);
             configRepository.save(config);
-        }
+        });
 
-        log.info("Sonos OAuth completed — refresh token stored in memory and database");
+        log.info("Sonos OAuth completed — refresh token stored for userId={}", userId);
     }
 }

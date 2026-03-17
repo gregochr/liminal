@@ -111,16 +111,12 @@ public class PlaybackConfigService {
 
     public List<Map<String, String>> getHouseholds(Long userId) {
         PlaybackConfig config = getConfig(userId);
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        return sonosPlaybackService.getHouseholds();
+        return sonosPlaybackService.getHouseholds(config);
     }
 
     public PlaybackConfig setHousehold(Long userId, String householdId) {
         PlaybackConfig config = getConfig(userId);
         config.setSonosHouseholdId(householdId);
-        sonosPlaybackService.setHouseholdId(householdId);
         log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), householdId);
         return configRepository.save(config);
     }
@@ -131,13 +127,7 @@ public class PlaybackConfigService {
 
         if (config.isSonosEnabled()) {
             try {
-                if (config.getSonosRefreshToken() != null) {
-                    sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-                }
-                if (config.getSonosHouseholdId() != null) {
-                    sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-                }
-                devices.addAll(sonosPlaybackService.getAvailableDevices());
+                devices.addAll(sonosPlaybackService.getAvailableDevices(config));
             } catch (Exception e) {
                 log.warn("Failed to fetch Sonos devices: {}", e.getMessage());
             }
@@ -145,7 +135,7 @@ public class PlaybackConfigService {
 
         if (config.isSpotifyEnabled()) {
             try {
-                devices.addAll(spotifyPlaybackService.getAvailableDevices());
+                devices.addAll(spotifyPlaybackService.getAvailableDevices(config));
             } catch (Exception e) {
                 log.warn("Failed to fetch Spotify devices: {}", e.getMessage());
             }

@@ -3,6 +3,7 @@ package org.gregochr.liminal.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.config.SonosProperties;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
@@ -25,11 +26,11 @@ public class SonosPlaybackService implements PlaybackService {
     private final RestTemplate restTemplate;
     private final SonosProperties properties;
 
-    private String accessToken;
-    private Instant tokenExpiry = Instant.MIN;
-    private String refreshToken;
-    private String householdId;
-    private String lastGroupId;
+    // Per-refresh-token access token cache — eliminates mutable singleton state
+    private record CachedToken(String accessToken, Instant expiry) {}
+
+    private final Map<String, CachedToken> tokenCache = new ConcurrentHashMap<>();
+    private final Map<String, String> lastGroupIdByRefreshToken = new ConcurrentHashMap<>();
     private final Map<String, String> deviceNameCache = new ConcurrentHashMap<>();
 
     public SonosPlaybackService(RestTemplate restTemplate, SonosProperties properties) {
@@ -38,19 +39,18 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void startPlayback(PlaybackSource source, List<String> deviceIds) {
+    public void startPlayback(PlaybackSource source, List<String> deviceIds, PlaybackConfig config) {
         if (!(source instanceof PlaybackSource.Stream stream)) {
             throw new IllegalArgumentException("Sonos playback only supports Stream sources");
         }
 
-        String hhId = resolveHouseholdId();
-        String groupId = ensureGrouped(deviceIds);
-        this.lastGroupId = groupId;
+        String groupId = ensureGrouped(deviceIds, config);
+        lastGroupIdByRefreshToken.put(config.getSonosRefreshToken(), groupId);
         log.info("Starting playback: stream={}, devices=[{}], groupId={}", stream.url(), describeDevices(deviceIds), groupId);
 
         executeWithRetry(() -> {
             // Step 1: Create a playback session
-            HttpHeaders sessionHeaders = authHeaders();
+            HttpHeaders sessionHeaders = authHeaders(config.getSonosRefreshToken());
             sessionHeaders.setContentType(MediaType.APPLICATION_JSON);
 
             Map<String, Object> sessionBody = new LinkedHashMap<>();
@@ -70,7 +70,7 @@ public class SonosPlaybackService implements PlaybackService {
             log.info("Playback session created: {} for group {}", sessionId, groupId);
 
             // Step 2: Load stream URL on the session
-            HttpHeaders streamHeaders = authHeaders();
+            HttpHeaders streamHeaders = authHeaders(config.getSonosRefreshToken());
             streamHeaders.setContentType(MediaType.APPLICATION_JSON);
 
             Map<String, Object> streamBody = new LinkedHashMap<>();
@@ -86,12 +86,10 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void setVolume(List<String> deviceIds, int volume) {
-        String hhId = resolveHouseholdId();
-
-        for (String groupId : resolveGroupIds(deviceIds)) {
+    public void setVolume(List<String> deviceIds, int volume, PlaybackConfig config) {
+        for (String groupId : resolveGroupIds(deviceIds, config)) {
             executeWithRetry(() -> {
-                HttpHeaders headers = authHeaders();
+                HttpHeaders headers = authHeaders(config.getSonosRefreshToken());
                 headers.setContentType(MediaType.APPLICATION_JSON);
 
                 Map<String, Integer> body = Map.of("volume", volume);
@@ -105,13 +103,13 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public int getVolume(List<String> deviceIds) {
-        List<String> groupIds = resolveGroupIds(deviceIds);
+    public int getVolume(List<String> deviceIds, PlaybackConfig config) {
+        List<String> groupIds = resolveGroupIds(deviceIds, config);
         if (groupIds.isEmpty()) {
             return 0;
         }
         String groupId = groupIds.get(0);
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/groups/{groupId}/groupVolume",
                 HttpMethod.GET, request, JsonNode.class, groupId);
@@ -127,13 +125,13 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public boolean isPlaying(List<String> deviceIds) {
-        List<String> groupIds = resolveGroupIds(deviceIds);
+    public boolean isPlaying(List<String> deviceIds, PlaybackConfig config) {
+        List<String> groupIds = resolveGroupIds(deviceIds, config);
         if (groupIds.isEmpty()) return false;
 
         String groupId = groupIds.get(0);
         try {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
             ResponseEntity<JsonNode> response = restTemplate.exchange(
                     API_BASE + "/groups/{groupId}/playback",
                     HttpMethod.GET, request, JsonNode.class, groupId);
@@ -150,12 +148,10 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void pause(List<String> deviceIds) {
-        String hhId = resolveHouseholdId();
-
-        for (String groupId : resolveGroupIds(deviceIds)) {
+    public void pause(List<String> deviceIds, PlaybackConfig config) {
+        for (String groupId : resolveGroupIds(deviceIds, config)) {
             executeWithRetry(() -> {
-                HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+                HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
                 restTemplate.postForEntity(
                         API_BASE + "/groups/{groupId}/playback/pause",
                         request, Void.class, groupId);
@@ -164,10 +160,10 @@ public class SonosPlaybackService implements PlaybackService {
     }
 
     @Override
-    public List<PlaybackDevice> getAvailableDevices() {
-        String hhId = resolveHouseholdId();
+    public List<PlaybackDevice> getAvailableDevices(PlaybackConfig config) {
+        String hhId = resolveHouseholdId(config);
 
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/households/{hhId}/groups",
                 HttpMethod.GET, request, JsonNode.class, hhId);
@@ -191,8 +187,8 @@ public class SonosPlaybackService implements PlaybackService {
         return devices;
     }
 
-    public List<Map<String, String>> getHouseholds() {
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+    public List<Map<String, String>> getHouseholds(PlaybackConfig config) {
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/households", HttpMethod.GET, request, JsonNode.class);
 
@@ -212,35 +208,28 @@ public class SonosPlaybackService implements PlaybackService {
         return households;
     }
 
-    public void setHouseholdId(String householdId) {
-        this.householdId = householdId;
+    public String getLastGroupId(PlaybackConfig config) {
+        return lastGroupIdByRefreshToken.get(config.getSonosRefreshToken());
     }
 
     RestTemplate getRestTemplate() {
         return restTemplate;
     }
 
-    public String getLastGroupId() {
-        return lastGroupId;
-    }
-
     // -- Token management --
 
-    public void setRefreshToken(String refreshToken) {
-        this.refreshToken = refreshToken;
-    }
-
-    synchronized void ensureValidToken() {
-        if (accessToken != null && Instant.now().isBefore(tokenExpiry)) {
-            return;
-        }
+    void ensureValidToken(String refreshToken) {
         if (refreshToken == null) {
             throw new IllegalStateException("Sonos refresh token not configured — complete OAuth flow first");
         }
-        refreshAccessToken();
+        CachedToken cached = tokenCache.get(refreshToken);
+        if (cached != null && Instant.now().isBefore(cached.expiry())) {
+            return;
+        }
+        refreshAccessToken(refreshToken);
     }
 
-    void refreshAccessToken() {
+    void refreshAccessToken(String refreshToken) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
         headers.setBasicAuth(properties.getClientId(), properties.getClientSecret());
@@ -257,13 +246,10 @@ public class SonosPlaybackService implements PlaybackService {
             throw new IllegalStateException("Empty response from Sonos token endpoint");
         }
 
-        this.accessToken = body.get("access_token").asText();
+        String accessToken = body.get("access_token").asText();
         int expiresIn = body.get("expires_in").asInt();
-        this.tokenExpiry = Instant.now().plusSeconds(expiresIn - 60);
-
-        if (body.has("refresh_token")) {
-            this.refreshToken = body.get("refresh_token").asText();
-        }
+        Instant expiry = Instant.now().plusSeconds(expiresIn - 60);
+        tokenCache.put(refreshToken, new CachedToken(accessToken, expiry));
 
         long hours = expiresIn / 3600;
         long minutes = (expiresIn % 3600) / 60;
@@ -272,16 +258,18 @@ public class SonosPlaybackService implements PlaybackService {
 
     // -- Internal helpers --
 
-    HttpHeaders authHeaders() {
-        ensureValidToken();
+    HttpHeaders authHeaders(String refreshToken) {
+        ensureValidToken(refreshToken);
+        CachedToken cached = tokenCache.get(refreshToken);
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(accessToken);
+        headers.setBearerAuth(cached.accessToken());
         return headers;
     }
 
-    String resolveHouseholdId() {
-        if (householdId != null) {
-            return householdId;
+    String resolveHouseholdId(PlaybackConfig config) {
+        String hhId = config.getSonosHouseholdId();
+        if (hhId != null) {
+            return hhId;
         }
         throw new IllegalStateException("No Sonos household selected — choose one in Settings");
     }
@@ -291,19 +279,19 @@ public class SonosPlaybackService implements PlaybackService {
      * Single player: returns its existing group ID.
      * Multiple players: creates a new group via the Sonos API so they play in sync.
      */
-    String ensureGrouped(List<String> playerIds) {
+    String ensureGrouped(List<String> playerIds, PlaybackConfig config) {
         if (playerIds.size() <= 1) {
-            List<String> groupIds = resolveGroupIds(playerIds);
+            List<String> groupIds = resolveGroupIds(playerIds, config);
             if (groupIds.isEmpty()) {
                 throw new IllegalStateException("No group found for player: " + playerIds);
             }
             return groupIds.get(0);
         }
 
-        String hhId = resolveHouseholdId();
+        String hhId = resolveHouseholdId(config);
         log.info("Creating Sonos group from players: [{}]", describeDevices(playerIds));
 
-        HttpHeaders headers = authHeaders();
+        HttpHeaders headers = authHeaders(config.getSonosRefreshToken());
         headers.setContentType(MediaType.APPLICATION_JSON);
 
         Map<String, Object> body = Map.of("playerIds", playerIds);
@@ -331,10 +319,10 @@ public class SonosPlaybackService implements PlaybackService {
         return groupId;
     }
 
-    List<String> resolveGroupIds(List<String> playerIds) {
-        String hhId = resolveHouseholdId();
+    List<String> resolveGroupIds(List<String> playerIds, PlaybackConfig config) {
+        String hhId = resolveHouseholdId(config);
 
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSonosRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/households/{hhId}/groups",
                 HttpMethod.GET, request, JsonNode.class, hhId);

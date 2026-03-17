@@ -174,9 +174,9 @@ class PlaybackConfigServiceTest {
         config.setSpotifyEnabled(true);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
-        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of(
+        when(sonosPlaybackService.getAvailableDevices(any())).thenReturn(List.of(
                 PlaybackDevice.builder().id("s1").name("Sonos").type("SONOS").build()));
-        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+        when(spotifyPlaybackService.getAvailableDevices(any())).thenReturn(List.of(
                 PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
 
         List<PlaybackDevice> devices = service.getAvailableDevices(1L);
@@ -191,7 +191,7 @@ class PlaybackConfigServiceTest {
         config.setSpotifyEnabled(true);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
-        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+        when(spotifyPlaybackService.getAvailableDevices(any())).thenReturn(List.of(
                 PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
 
         List<PlaybackDevice> devices = service.getAvailableDevices(1L);
@@ -208,7 +208,7 @@ class PlaybackConfigServiceTest {
         config.setSpotifyEnabled(false);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
-        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of(
+        when(sonosPlaybackService.getAvailableDevices(any())).thenReturn(List.of(
                 PlaybackDevice.builder().id("s1").name("Sonos").type("SONOS").build()));
 
         List<PlaybackDevice> devices = service.getAvailableDevices(1L);
@@ -225,8 +225,8 @@ class PlaybackConfigServiceTest {
         config.setSpotifyEnabled(true);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
-        when(sonosPlaybackService.getAvailableDevices()).thenThrow(new RuntimeException("API down"));
-        when(spotifyPlaybackService.getAvailableDevices()).thenReturn(List.of(
+        when(sonosPlaybackService.getAvailableDevices(any())).thenThrow(new RuntimeException("API down"));
+        when(spotifyPlaybackService.getAvailableDevices(any())).thenReturn(List.of(
                 PlaybackDevice.builder().id("e1").name("Echo").type("SPOTIFY").build()));
 
         List<PlaybackDevice> devices = service.getAvailableDevices(1L);
@@ -244,10 +244,9 @@ class PlaybackConfigServiceTest {
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
         List<Map<String, String>> expected = List.of(Map.of("id", "hh1", "name", "Home"));
-        when(sonosPlaybackService.getHouseholds()).thenReturn(expected);
+        when(sonosPlaybackService.getHouseholds(any())).thenReturn(expected);
 
         assertThat(service.getHouseholds(1L)).isEqualTo(expected);
-        verify(sonosPlaybackService).setRefreshToken("sonos-refresh-token");
     }
 
     // -- setHousehold --
@@ -261,7 +260,6 @@ class PlaybackConfigServiceTest {
         PlaybackConfig result = service.setHousehold(1L, "hh-123");
 
         assertThat(result.getSonosHouseholdId()).isEqualTo("hh-123");
-        verify(sonosPlaybackService).setHouseholdId("hh-123");
         verify(configRepository).save(config);
     }
 
@@ -273,11 +271,12 @@ class PlaybackConfigServiceTest {
         config.setSonosEnabled(true);
         config.setSonosHouseholdId("hh-stored");
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of());
+        when(sonosPlaybackService.getAvailableDevices(any())).thenReturn(List.of());
 
         service.getAvailableDevices(1L);
 
-        verify(sonosPlaybackService).setHouseholdId("hh-stored");
+        // Household ID is now read from config passed directly to service — no setter needed
+        verify(sonosPlaybackService).getAvailableDevices(argThat(c -> "hh-stored".equals(c.getSonosHouseholdId())));
     }
 
     @Test
@@ -286,11 +285,12 @@ class PlaybackConfigServiceTest {
         config.setSonosEnabled(true);
         config.setSonosHouseholdId(null);
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(sonosPlaybackService.getAvailableDevices()).thenReturn(List.of());
+        when(sonosPlaybackService.getAvailableDevices(any())).thenReturn(List.of());
 
         service.getAvailableDevices(1L);
 
-        verify(sonosPlaybackService, never()).setHouseholdId(any());
+        // Config is still passed — null householdId handled inside the service
+        verify(sonosPlaybackService).getAvailableDevices(any());
     }
 
     // -- Helpers --

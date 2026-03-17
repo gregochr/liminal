@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.config.SonosProperties;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestTemplate;
+
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -28,9 +31,6 @@ class SonosOAuthServiceTest {
     private RestTemplate restTemplate;
 
     @Mock
-    private SonosPlaybackService playbackService;
-
-    @Mock
     private PlaybackConfigRepository configRepository;
 
     private SonosProperties properties;
@@ -42,7 +42,7 @@ class SonosOAuthServiceTest {
         properties.setClientId("sonos-client-id");
         properties.setClientSecret("sonos-client-secret");
         properties.setRedirectUri("https://liminal.test/api/auth/sonos/callback");
-        service = new SonosOAuthService(properties, restTemplate, playbackService, configRepository);
+        service = new SonosOAuthService(properties, restTemplate, configRepository);
     }
 
     @Test
@@ -58,7 +58,7 @@ class SonosOAuthServiceTest {
     }
 
     @Test
-    void exchangeCodeForTokens_storesRefreshToken() {
+    void exchangeCodeForTokens_storesRefreshTokenInDatabase() {
         ObjectNode tokenBody = mapper.createObjectNode();
         tokenBody.put("access_token", "access-123");
         tokenBody.put("refresh_token", "refresh-456");
@@ -67,9 +67,13 @@ class SonosOAuthServiceTest {
         when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(tokenBody));
 
-        service.exchangeCodeForTokens("auth-code-xyz");
+        PlaybackConfig config = new PlaybackConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        verify(playbackService).setRefreshToken("refresh-456");
+        service.exchangeCodeForTokens(1L, "auth-code-xyz");
+
+        verify(configRepository).save(argThat(c -> "refresh-456".equals(c.getSonosRefreshToken())));
     }
 
     @Test
@@ -81,8 +85,9 @@ class SonosOAuthServiceTest {
 
         when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(tokenBody));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.empty());
 
-        service.exchangeCodeForTokens("auth-code-xyz");
+        service.exchangeCodeForTokens(1L, "auth-code-xyz");
 
         verify(restTemplate).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
     }
@@ -92,7 +97,7 @@ class SonosOAuthServiceTest {
         when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(null));
 
-        assertThatThrownBy(() -> service.exchangeCodeForTokens("code"))
+        assertThatThrownBy(() -> service.exchangeCodeForTokens(1L, "code"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Empty response");
     }

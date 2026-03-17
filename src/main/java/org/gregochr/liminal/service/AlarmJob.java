@@ -62,14 +62,6 @@ public class AlarmJob extends QuartzJobBean {
             return;
         }
 
-        // Load persisted Sonos credentials so playback works after container restart
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
         try {
             int startVol = alarm.getStartVolume();
             int targetVol = alarm.getTargetVolume();
@@ -117,12 +109,12 @@ public class AlarmJob extends QuartzJobBean {
         PlaybackSource source = resolveSource(config);
         List<String> deviceIds = resolveDeviceIds(config);
 
-        playbackService.startPlayback(source, deviceIds);
+        playbackService.startPlayback(source, deviceIds, config);
         log.info("Wake playback started — alarmId={}, service={}, source={}, devices=[{}]",
                 alarm.getId(), config.getWakeServiceType(), describeSource(source),
                 String.join(", ", deviceIds));
 
-        playbackService.setVolume(deviceIds, alarm.getStartVolume());
+        playbackService.setVolume(deviceIds, alarm.getStartVolume(), config);
         log.info("Wake initial volume set — alarmId={}, volume={}%, devices=[{}]",
                 alarm.getId(), alarm.getStartVolume(), String.join(", ", deviceIds));
     }
@@ -167,7 +159,7 @@ public class AlarmJob extends QuartzJobBean {
                 currentVolume = targetVol;
             }
 
-            playbackService.setVolume(deviceIds, currentVolume);
+            playbackService.setVolume(deviceIds, currentVolume, config);
             log.info("Wake ramp — alarmId={}, volume={}%, step={}/{}", alarm.getId(), currentVolume, i, steps);
 
             // Update tracked state and emit progress

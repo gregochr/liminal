@@ -21,7 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -226,7 +226,7 @@ class SchedulerServiceTest {
 
         service.stop(1L);
 
-        verify(sonosPlaybackService).pause(List.of("player-1"));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
     }
 
     @Test
@@ -239,7 +239,7 @@ class SchedulerServiceTest {
 
         service.stop(1L);
 
-        verify(spotifyPlaybackService).pause(List.of("echo-1"));
+        verify(spotifyPlaybackService).pause(eq(List.of("echo-1")), any());
     }
 
     @Test

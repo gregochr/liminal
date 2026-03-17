@@ -97,7 +97,8 @@ public class AuthController {
 
     @GetMapping("/sonos/login")
     public void sonosLogin(HttpServletResponse response) throws IOException {
-        String state = UUID.randomUUID().toString();
+        Long userId = resolveCurrentUserId();
+        String state = userId + ":" + UUID.randomUUID();
         String authorizeUrl = sonosOAuthService.buildAuthorizeUrl(state);
         response.sendRedirect(authorizeUrl);
     }
@@ -108,11 +109,20 @@ public class AuthController {
             @RequestParam("state") String state,
             HttpServletResponse response) throws IOException {
         try {
-            sonosOAuthService.exchangeCodeForTokens(code);
+            Long userId = extractUserIdFromState(state);
+            sonosOAuthService.exchangeCodeForTokens(userId, code);
             response.sendRedirect("/?sonos=connected");
         } catch (Exception e) {
             log.error("Sonos OAuth callback failed", e);
             response.sendRedirect("/?sonos=error");
+        }
+    }
+
+    private Long extractUserIdFromState(String state) {
+        try {
+            return Long.parseLong(state.split(":")[0]);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid OAuth state parameter");
         }
     }
 

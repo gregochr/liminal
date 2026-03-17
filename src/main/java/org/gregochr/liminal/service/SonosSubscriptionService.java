@@ -22,6 +22,8 @@ public class SonosSubscriptionService {
 
     // groupId:namespace -> subscription time
     private final Map<String, Instant> activeSubscriptions = new ConcurrentHashMap<>();
+    // groupId -> refresh token (for renewals)
+    private final Map<String, String> subscriptionRefreshTokens = new ConcurrentHashMap<>();
 
     public SonosSubscriptionService(SonosPlaybackService sonosPlaybackService,
                                      SonosProperties properties) {
@@ -34,14 +36,14 @@ public class SonosSubscriptionService {
         return url != null && !url.isBlank();
     }
 
-    public boolean subscribe(String groupId, String namespace, String username) {
+    public boolean subscribe(String groupId, String namespace, String username, String refreshToken) {
         if (!isCallbackConfigured()) {
             log.debug("Sonos subscription skipped — callbackBaseUrl not configured, using periodic verification only");
             return false;
         }
         try {
             sonosPlaybackService.executeWithRetry(() -> {
-                HttpHeaders headers = sonosPlaybackService.authHeaders();
+                HttpHeaders headers = sonosPlaybackService.authHeaders(refreshToken);
                 headers.setContentType(MediaType.APPLICATION_JSON);
 
                 HttpEntity<Void> request = new HttpEntity<>(headers);
@@ -52,6 +54,7 @@ public class SonosSubscriptionService {
 
             String key = groupId + ":" + namespace;
             activeSubscriptions.put(key, Instant.now());
+            subscriptionRefreshTokens.put(groupId, refreshToken);
             log.info("Sonos subscription created — user={}, groupId={}, namespace={}", username, groupId, namespace);
             return true;
         } catch (Exception e) {
@@ -61,9 +64,9 @@ public class SonosSubscriptionService {
         }
     }
 
-    public void unsubscribe(String groupId, String namespace, String username) {
+    public void unsubscribe(String groupId, String namespace, String username, String refreshToken) {
         try {
-            HttpHeaders headers = sonosPlaybackService.authHeaders();
+            HttpHeaders headers = sonosPlaybackService.authHeaders(refreshToken);
             HttpEntity<Void> request = new HttpEntity<>(headers);
 
             sonosPlaybackService.getRestTemplate().exchange(
@@ -80,14 +83,14 @@ public class SonosSubscriptionService {
         }
     }
 
-    public void subscribeAll(String groupId, String username) {
-        subscribe(groupId, "playback", username);
-        subscribe(groupId, "groupVolume", username);
+    public void subscribeAll(String groupId, String username, String refreshToken) {
+        subscribe(groupId, "playback", username, refreshToken);
+        subscribe(groupId, "groupVolume", username, refreshToken);
     }
 
-    public void unsubscribeAll(String groupId, String username) {
-        unsubscribe(groupId, "playback", username);
-        unsubscribe(groupId, "groupVolume", username);
+    public void unsubscribeAll(String groupId, String username, String refreshToken) {
+        unsubscribe(groupId, "playback", username, refreshToken);
+        unsubscribe(groupId, "groupVolume", username, refreshToken);
     }
 
     @Scheduled(fixedRate = 2 * 24 * 60 * 60 * 1000) // every 2 days
@@ -103,9 +106,16 @@ public class SonosSubscriptionService {
             String groupId = parts[0];
             String namespace = parts[1];
 
+            String refreshToken = subscriptionRefreshTokens.get(groupId);
+            if (refreshToken == null) {
+                log.warn("Sonos subscription renewal skipped — no refresh token for groupId={}", groupId);
+                activeSubscriptions.remove(key);
+                continue;
+            }
+
             try {
                 sonosPlaybackService.executeWithRetry(() -> {
-                    HttpHeaders headers = sonosPlaybackService.authHeaders();
+                    HttpHeaders headers = sonosPlaybackService.authHeaders(refreshToken);
                     headers.setContentType(MediaType.APPLICATION_JSON);
 
                     HttpEntity<Void> request = new HttpEntity<>(headers);

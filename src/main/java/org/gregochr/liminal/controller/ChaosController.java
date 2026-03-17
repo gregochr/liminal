@@ -44,7 +44,10 @@ public class ChaosController {
         String deviceType = (String) body.getOrDefault("deviceType", "SONOS");
         if (deviceIds != null && !deviceIds.isEmpty()) {
             if ("SONOS".equalsIgnoreCase(deviceType)) {
-                sonosPlaybackService.pause(deviceIds);
+                var config = sonosEventService.getAnyActiveConfig();
+                if (config != null) {
+                    sonosPlaybackService.pause(deviceIds, config);
+                }
             }
         }
         return ResponseEntity.ok().build();

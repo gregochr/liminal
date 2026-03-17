@@ -3,6 +3,7 @@ package org.gregochr.liminal.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.config.SpotifyProperties;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.springframework.http.*;
@@ -13,6 +14,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
@@ -26,9 +28,10 @@ public class SpotifyPlaybackService implements PlaybackService {
     private final SpotifyProperties properties;
     private final PlaybackConfigRepository configRepository;
 
-    private String accessToken;
-    private Instant tokenExpiry = Instant.MIN;
-    private String refreshToken;
+    // Per-refresh-token access token cache — eliminates mutable singleton state
+    private record CachedToken(String accessToken, Instant expiry) {}
+
+    private final Map<String, CachedToken> tokenCache = new ConcurrentHashMap<>();
 
     public SpotifyPlaybackService(RestTemplate restTemplate,
                                   SpotifyProperties properties,
@@ -39,7 +42,7 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void startPlayback(PlaybackSource source, List<String> deviceIds) {
+    public void startPlayback(PlaybackSource source, List<String> deviceIds, PlaybackConfig config) {
         if (!(source instanceof PlaybackSource.Playlist playlist)) {
             throw new IllegalArgumentException("Spotify playback only supports Playlist sources");
         }
@@ -50,7 +53,7 @@ public class SpotifyPlaybackService implements PlaybackService {
         String deviceId = deviceIds.get(0);
 
         executeWithRetry(() -> {
-            HttpHeaders headers = authHeaders();
+            HttpHeaders headers = authHeaders(config.getSpotifyRefreshToken());
             headers.setContentType(MediaType.APPLICATION_JSON);
 
             Map<String, Object> body = Map.of(
@@ -65,14 +68,14 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void setVolume(List<String> deviceIds, int volume) {
+    public void setVolume(List<String> deviceIds, int volume, PlaybackConfig config) {
         if (deviceIds.isEmpty()) {
             return;
         }
         String deviceId = deviceIds.get(0);
 
         executeWithRetry(() -> {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
             restTemplate.exchange(
                     API_BASE + "/me/player/volume?volume_percent={volume}&device_id={deviceId}",
                     HttpMethod.PUT, request, Void.class, volume, deviceId);
@@ -80,8 +83,8 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public int getVolume(List<String> deviceIds) {
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+    public int getVolume(List<String> deviceIds, PlaybackConfig config) {
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/me/player",
                 HttpMethod.GET, request, JsonNode.class);
@@ -94,9 +97,9 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public boolean isPlaying(List<String> deviceIds) {
+    public boolean isPlaying(List<String> deviceIds, PlaybackConfig config) {
         try {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
             ResponseEntity<JsonNode> response = restTemplate.exchange(
                     API_BASE + "/me/player",
                     HttpMethod.GET, request, JsonNode.class);
@@ -112,14 +115,14 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public void pause(List<String> deviceIds) {
+    public void pause(List<String> deviceIds, PlaybackConfig config) {
         if (deviceIds.isEmpty()) {
             return;
         }
         String deviceId = deviceIds.get(0);
 
         executeWithRetry(() -> {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
             restTemplate.exchange(
                     API_BASE + "/me/player/pause?device_id={deviceId}",
                     HttpMethod.PUT, request, Void.class, deviceId);
@@ -127,8 +130,8 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
-    public List<PlaybackDevice> getAvailableDevices() {
-        HttpEntity<Void> request = new HttpEntity<>(authHeaders());
+    public List<PlaybackDevice> getAvailableDevices(PlaybackConfig config) {
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
                 API_BASE + "/me/player/devices",
                 HttpMethod.GET, request, JsonNode.class);
@@ -151,21 +154,18 @@ public class SpotifyPlaybackService implements PlaybackService {
 
     // -- Token management --
 
-    public void setRefreshToken(String refreshToken) {
-        this.refreshToken = refreshToken;
-    }
-
-    void ensureValidToken() {
-        if (accessToken != null && Instant.now().isBefore(tokenExpiry)) {
-            return;
-        }
+    void ensureValidToken(String refreshToken) {
         if (refreshToken == null) {
             throw new IllegalStateException("Spotify refresh token not configured — complete OAuth flow first");
         }
-        refreshAccessToken();
+        CachedToken cached = tokenCache.get(refreshToken);
+        if (cached != null && Instant.now().isBefore(cached.expiry())) {
+            return;
+        }
+        refreshAccessToken(refreshToken);
     }
 
-    void refreshAccessToken() {
+    void refreshAccessToken(String refreshToken) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
         headers.setBasicAuth(properties.getClientId(), properties.getClientSecret());
@@ -182,19 +182,21 @@ public class SpotifyPlaybackService implements PlaybackService {
             throw new IllegalStateException("Empty response from Spotify token endpoint");
         }
 
-        this.accessToken = body.get("access_token").asText();
+        String accessToken = body.get("access_token").asText();
         int expiresIn = body.get("expires_in").asInt();
-        this.tokenExpiry = Instant.now().plusSeconds(expiresIn - 60);
+        Instant expiry = Instant.now().plusSeconds(expiresIn - 60);
+        tokenCache.put(refreshToken, new CachedToken(accessToken, expiry));
 
         log.info("Spotify access token refreshed, expires in {} seconds", expiresIn);
     }
 
     // -- Internal helpers --
 
-    private HttpHeaders authHeaders() {
-        ensureValidToken();
+    private HttpHeaders authHeaders(String refreshToken) {
+        ensureValidToken(refreshToken);
+        CachedToken cached = tokenCache.get(refreshToken);
         HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(accessToken);
+        headers.setBearerAuth(cached.accessToken());
         return headers;
     }
 

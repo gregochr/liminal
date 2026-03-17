@@ -290,12 +290,12 @@ public class SchedulerService {
     private void pausePlayback(PlaybackConfig config) {
         if ("SPOTIFY".equalsIgnoreCase(config.getWakeServiceType())) {
             String deviceId = config.getSpotifyDeviceId();
-            spotifyPlaybackService.pause(deviceId != null ? List.of(deviceId) : List.of());
+            spotifyPlaybackService.pause(deviceId != null ? List.of(deviceId) : List.of(), config);
         } else {
             List<String> deviceIds = config.getSonosDeviceIds() != null
                     ? config.getSonosDeviceIds()
                     : List.of();
-            sonosPlaybackService.pause(deviceIds);
+            sonosPlaybackService.pause(deviceIds, config);
         }
     }
 

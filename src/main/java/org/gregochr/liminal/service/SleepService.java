@@ -81,14 +81,6 @@ public class SleepService {
                 .map(User::getUsername)
                 .orElse("user-" + userId);
 
-        // Load Sonos credentials
-        if (config.getSonosRefreshToken() != null) {
-            sonosPlaybackService.setRefreshToken(config.getSonosRefreshToken());
-        }
-        if (config.getSonosHouseholdId() != null) {
-            sonosPlaybackService.setHouseholdId(config.getSonosHouseholdId());
-        }
-
         int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
 
         List<String> deviceIds = resolveDeviceIds(config);
@@ -122,7 +114,7 @@ public class SleepService {
             List<String> deviceIds = resolveDeviceIds(config);
             String stopDeviceLabel = resolveDeviceLabel(config);
             try {
-                resolvePlaybackService(config.getSleepServiceType()).pause(deviceIds);
+                resolvePlaybackService(config.getSleepServiceType()).pause(deviceIds, config);
                 log.info("Sleep playback paused — user={}, service={}, devices=[{}]",
                         userId, config.getSleepServiceType(), stopDeviceLabel);
             } catch (Exception e) {
@@ -147,7 +139,7 @@ public class SleepService {
             PlaybackConfig config = configRepository.findByUserId(userId).orElse(null);
             if (config != null) {
                 try {
-                    resolvePlaybackService(config.getSleepServiceType()).pause(resolveDeviceIds(config));
+                    resolvePlaybackService(config.getSleepServiceType()).pause(resolveDeviceIds(config), config);
                 } catch (Exception e) {
                     log.warn("Failed to pause on shutdown for user {}: {}", userId, e.getMessage());
                 }
@@ -167,29 +159,29 @@ public class SleepService {
             int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
 
             // Only start playback if not already playing — avoid audible restart
-            if (playbackService.isPlaying(deviceIds)) {
+            if (playbackService.isPlaying(deviceIds, config)) {
                 log.info("Sleep — speaker already playing, skipping startPlayback — user={}, devices=[{}]",
                         username, deviceLabel);
             } else {
-                playbackService.startPlayback(source, deviceIds);
+                playbackService.startPlayback(source, deviceIds, config);
             }
 
             // Subscribe to Sonos callbacks for this group (if Sonos)
             String groupId = null;
             boolean isSonos = "CLASSIC_FM".equalsIgnoreCase(config.getSleepServiceType());
             if (isSonos) {
-                groupId = sonosPlaybackService.getLastGroupId();
+                groupId = sonosPlaybackService.getLastGroupId(config);
                 if (groupId != null) {
-                    sonosSubscriptionService.subscribeAll(groupId, username);
+                    sonosSubscriptionService.subscribeAll(groupId, username, config.getSonosRefreshToken());
                     sonosEventService.registerRamp(groupId,
                             new SonosEventService.ActiveRampContext(
                                     userId, username, null, config.getSleepServiceType(),
-                                    source, deviceIds, true));
+                                    source, deviceIds, true, config));
                 }
             }
 
             // Read current speaker volume — ramp down from there
-            int startVolume = playbackService.getVolume(deviceIds);
+            int startVolume = playbackService.getVolume(deviceIds, config);
             if (startVolume <= 0) {
                 startVolume = DEFAULT_START_VOLUME;
                 log.warn("Could not read speaker volume — using default {}%", startVolume);
@@ -224,14 +216,14 @@ public class SleepService {
 
                 // Periodic playback verification (defence in depth)
                 if (isSonos && groupId != null && (i + 1) % VERIFICATION_INTERVAL_STEPS == 0) {
-                    verifyPlayback(userId, username, groupId, playbackService, source, deviceIds);
+                    verifyPlayback(userId, username, groupId, playbackService, source, deviceIds, config);
                 }
 
                 // Stale callback detection
                 if (isSonos && groupId != null && sonosEventService.isCallbackStale(groupId)) {
                     log.warn("No Sonos callbacks received — user={}, groupId={}, 5min silence, re-subscribing",
                             username, groupId);
-                    boolean resubscribed = sonosSubscriptionService.subscribe(groupId, "playback", username);
+                    boolean resubscribed = sonosSubscriptionService.subscribe(groupId, "playback", username, config.getSonosRefreshToken());
                     if (!resubscribed) {
                         log.warn("Sonos callback channel dead — user={}, groupId={}, falling back to periodic verification only",
                                 username, groupId);
@@ -245,7 +237,7 @@ public class SleepService {
 
                 // Per-step retry with bounded backoff
                 boolean stepSuccess = executeWithBoundedRetry(
-                        () -> playbackService.setVolume(deviceIds, targetVolume),
+                        () -> playbackService.setVolume(deviceIds, targetVolume, config),
                         step.delayMs(), username, prevVolume, targetVolume, i + 1, steps);
 
                 if (stepSuccess) {
@@ -281,7 +273,7 @@ public class SleepService {
 
             // Ramp complete — stop playback
             try {
-                playbackService.pause(deviceIds);
+                playbackService.pause(deviceIds, config);
             } catch (Exception e) {
                 log.warn("Sleep pause at ramp end failed — user={}: {}", username, e.getMessage());
             }
@@ -292,7 +284,7 @@ public class SleepService {
             // Unsubscribe from Sonos callbacks
             if (isSonos && groupId != null) {
                 sonosEventService.deregisterRamp(groupId);
-                sonosSubscriptionService.unsubscribeAll(groupId, username);
+                sonosSubscriptionService.unsubscribeAll(groupId, username, config.getSonosRefreshToken());
             }
 
         } catch (InterruptedException e) {
@@ -350,9 +342,9 @@ public class SleepService {
 
     private void verifyPlayback(Long userId, String username, String groupId,
                                  PlaybackService playbackService, PlaybackSource source,
-                                 List<String> deviceIds) {
+                                 List<String> deviceIds, PlaybackConfig config) {
         try {
-            HttpHeaders headers = sonosPlaybackService.authHeaders();
+            HttpHeaders headers = sonosPlaybackService.authHeaders(config.getSonosRefreshToken());
             HttpEntity<Void> request = new HttpEntity<>(headers);
             ResponseEntity<JsonNode> response = sonosPlaybackService.getRestTemplate().exchange(
                     "https://api.ws.sonos.com/control/api/v1/groups/{groupId}/playback",
@@ -370,7 +362,7 @@ public class SleepService {
                 sseEmitterService.sendToUser(userId, "playback:dropped",
                         Map.of("groupId", groupId, "detectedBy", "verification"));
 
-                playbackService.startPlayback(source, deviceIds);
+                playbackService.startPlayback(source, deviceIds, config);
                 log.info("Playback restarted after verification failure — user={}, groupId={}", username, groupId);
 
                 sseEmitterService.sendToUser(userId, "playback:recovered",

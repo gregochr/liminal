@@ -68,10 +68,8 @@ class AlarmJobTest {
 
         job.executeInternal(ctx);
 
-        verify(sonosPlaybackService).setRefreshToken("saved-refresh-token");
-        verify(sonosPlaybackService).setHouseholdId("hh-123");
         verify(schedulerService).markActive(eq(1L), any(WakeRampState.class));
-        verify(sonosPlaybackService).startPlayback(any(), any());
+        verify(sonosPlaybackService).startPlayback(any(), any(), any());
         verify(schedulerService).clearActive(1L);
     }
 
@@ -144,7 +142,7 @@ class AlarmJobTest {
         JobExecutionContext ctx = mockContext(1L);
         when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any());
+        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any(), any());
 
         job.executeInternal(ctx);
 
@@ -187,8 +185,8 @@ class AlarmJobTest {
 
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
-                eq(List.of("player-1", "player-2")));
-        verify(sonosPlaybackService).setVolume(List.of("player-1", "player-2"), 10);
+                eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(10), any());
     }
 
     @Test
@@ -204,8 +202,8 @@ class AlarmJobTest {
 
         verify(spotifyPlaybackService).startPlayback(
                 eq(new PlaybackSource.Playlist("playlist-123")),
-                eq(List.of("echo-1")));
-        verify(spotifyPlaybackService).setVolume(List.of("echo-1"), 15);
+                eq(List.of("echo-1")), any());
+        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(15), any());
     }
 
     // -- rampVolume --
@@ -220,7 +218,7 @@ class AlarmJobTest {
 
         job.rampVolume(alarm, config, 1L);
 
-        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
+        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
     }
 
     @Test
@@ -233,7 +231,7 @@ class AlarmJobTest {
 
         job.rampVolume(alarm, config, 1L);
 
-        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
+        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
     }
 
     @Test
@@ -249,8 +247,8 @@ class AlarmJobTest {
         job.rampVolume(alarm, config, 1L);
 
         // 3 steps: 11, 12, 13 (final step always hits target)
-        verify(sonosPlaybackService, times(3)).setVolume(eq(List.of("player-1")), anyInt());
-        verify(sonosPlaybackService).setVolume(List.of("player-1"), 13); // final target
+        verify(sonosPlaybackService, times(3)).setVolume(eq(List.of("player-1")), anyInt(), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(13), any()); // final target
     }
 
     @Test
@@ -267,7 +265,7 @@ class AlarmJobTest {
         job.rampVolume(alarm, config, 1L);
 
         // Should not set volume because isActive returns false
-        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt());
+        verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
     }
 
     @Test
