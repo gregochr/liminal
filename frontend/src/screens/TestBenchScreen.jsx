@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { config as configApi, health as healthApi } from '../api.js';
+import { config as configApi, health as healthApi, chaos as chaosApi } from '../api.js';
 import { SONOS_LOGO_SVG, SPOTIFY_LOGO_SVG } from '../constants.js';
 
 export default function TestBenchScreen({ currentUser }) {
@@ -12,6 +12,11 @@ export default function TestBenchScreen({ currentUser }) {
   const [healthStatus, setHealthStatus] = useState('checking');
   const [households, setHouseholds] = useState([]);
   const [selectedHousehold, setSelectedHousehold] = useState(null);
+  const [chaosStatus, setChaosStatus] = useState(null);
+  const [chaosFailureRate, setChaosFailureRate] = useState(0);
+  const [chaosFailNextN, setChaosFailNextN] = useState(5);
+  const [chaosBlackoutDuration, setChaosBlackoutDuration] = useState(30);
+  const [chaosCallbackBlockDuration, setChaosCallbackBlockDuration] = useState(300);
   const rampRef = useRef(null);
   const volumeDebounceRef = useRef(null);
 
@@ -22,10 +27,15 @@ export default function TestBenchScreen({ currentUser }) {
     setHealthStatus(await healthApi.check());
   };
 
+  const loadChaosStatus = async () => {
+    try { setChaosStatus(await chaosApi.status()); } catch { /* ignore */ }
+  };
+
   useEffect(() => {
     checkHealth();
     loadHouseholds();
     loadDevices();
+    loadChaosStatus();
     return () => { if (rampRef.current) clearInterval(rampRef.current); };
   }, []);
 
@@ -313,6 +323,144 @@ export default function TestBenchScreen({ currentUser }) {
               </button>
               <div className="btn-hint">Pause playback on device</div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Chaos Mode */}
+      <div className="config-section">
+        <div className="section-title" style={{marginBottom:12}}>
+          Chaos Mode
+          {chaosStatus?.anyActive && (
+            <span style={{marginLeft:8, fontSize:11, color:'#C53030', fontWeight:600}}>ACTIVE</span>
+          )}
+        </div>
+
+        {chaosStatus?.anyActive && (
+          <div style={{background:'rgba(229,62,62,0.08)', border:'1px solid rgba(229,62,62,0.2)', borderRadius:8, padding:'8px 12px', marginBottom:10, fontSize:11, color:'#C53030'}}>
+            Chaos mode active
+            {chaosStatus.failureRate > 0 && ` \u00B7 failure rate ${Math.round(chaosStatus.failureRate * 100)}%`}
+            {chaosStatus.failNextSteps > 0 && ` \u00B7 fail next ${chaosStatus.failNextSteps}`}
+            {chaosStatus.tokenKilled && ' \u00B7 token killed'}
+            {chaosStatus.networkBlackedOut && ' \u00B7 network blackout'}
+            {chaosStatus.callbacksBlocked && ' \u00B7 callbacks blocked'}
+          </div>
+        )}
+
+        <div className="config-card">
+          {/* Volume step failure rate */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <div style={{display:'flex', justifyContent:'space-between'}}>
+              <span className="config-name">Volume Step Failure Rate</span>
+              <span className="config-value" style={{fontWeight:600, color:'#C53030'}}>{Math.round(chaosFailureRate * 100)}%</span>
+            </div>
+            <div className="config-value" style={{fontSize:10}}>Randomly fails setVolume calls. Observe retry/backoff under sustained unreliability.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="range" min={0} max={100} value={Math.round(chaosFailureRate * 100)}
+                onChange={e => setChaosFailureRate(Number(e.target.value) / 100)}
+                style={{flex:1, accentColor:'#C53030'}} />
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.setFailureRate(chaosFailureRate); log(`Chaos: failure rate set to ${Math.round(chaosFailureRate * 100)}%`); loadChaosStatus(); }}>
+                Set
+              </button>
+            </div>
+          </div>
+
+          {/* Fail next N steps */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <span className="config-name">Fail Next N Steps</span>
+            <div className="config-value" style={{fontSize:10}}>Fails exactly N steps then stops. Set to 5 to trigger push notification, 3 for full retry sequence.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="number" min={1} max={50} value={chaosFailNextN}
+                onChange={e => setChaosFailNextN(Number(e.target.value))}
+                style={{width:60, padding:'4px 8px', borderRadius:6, border:'1px solid var(--border)', background:'var(--surface)', color:'var(--text)', fontSize:12}} />
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.failNext(chaosFailNextN); log(`Chaos: will fail next ${chaosFailNextN} steps`); loadChaosStatus(); }}>
+                Fail Next
+              </button>
+            </div>
+          </div>
+
+          {/* Drop playback */}
+          <div className="config-row" style={{justifyContent:'space-between'}}>
+            <div>
+              <div className="config-name">Drop Playback</div>
+              <div className="config-value" style={{fontSize:10}}>Pauses speaker mid-ramp. Tests callback detection and auto-restart.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              disabled={testDeviceIds.length === 0}
+              onClick={async () => { await chaosApi.dropPlayback(testDeviceIds, selectedDeviceType()); log('Chaos: playback dropped'); }}>
+              Drop
+            </button>
+          </div>
+
+          {/* Kill token */}
+          <div className="config-row" style={{justifyContent:'space-between'}}>
+            <div>
+              <div className="config-name">Kill Token</div>
+              <div className="config-value" style={{fontSize:10}}>Invalidates Sonos access token. Tests token refresh under pressure.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              onClick={async () => { await chaosApi.killToken(); log('Chaos: token killed'); loadChaosStatus(); }}>
+              Kill
+            </button>
+          </div>
+
+          {/* Network blackout */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <span className="config-name">Network Blackout</span>
+            <div className="config-value" style={{fontSize:10}}>Fails ALL API calls for N seconds. Tests survive-and-resume after total outage.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="number" min={5} max={600} value={chaosBlackoutDuration}
+                onChange={e => setChaosBlackoutDuration(Number(e.target.value))}
+                style={{width:60, padding:'4px 8px', borderRadius:6, border:'1px solid var(--border)', background:'var(--surface)', color:'var(--text)', fontSize:12}} />
+              <span className="config-value" style={{fontSize:11}}>seconds</span>
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.networkBlackout(chaosBlackoutDuration); log(`Chaos: network blackout for ${chaosBlackoutDuration}s`); loadChaosStatus(); }}>
+                Blackout
+              </button>
+            </div>
+          </div>
+
+          {/* Block callbacks */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <span className="config-name">Block Callbacks</span>
+            <div className="config-value" style={{fontSize:10}}>Rejects all Sonos callbacks. Tests periodic verification safety net and stale detection.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="number" min={10} max={600} value={chaosCallbackBlockDuration}
+                onChange={e => setChaosCallbackBlockDuration(Number(e.target.value))}
+                style={{width:60, padding:'4px 8px', borderRadius:6, border:'1px solid var(--border)', background:'var(--surface)', color:'var(--text)', fontSize:12}} />
+              <span className="config-value" style={{fontSize:11}}>seconds</span>
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.blockCallbacks(chaosCallbackBlockDuration); log(`Chaos: callbacks blocked for ${chaosCallbackBlockDuration}s`); loadChaosStatus(); }}>
+                Block
+              </button>
+            </div>
+          </div>
+
+          {/* V1 placeholders (disabled) */}
+          <div className="config-row" style={{justifyContent:'space-between', opacity:0.35, pointerEvents:'none'}}>
+            <div>
+              <div className="config-name">Kill Node</div>
+              <div className="config-value" style={{fontSize:10}}>Requires V1 — Quartz Clustering</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px'}} disabled>N/A</button>
+          </div>
+
+          <div className="config-row" style={{justifyContent:'space-between', opacity:0.35, pointerEvents:'none'}}>
+            <div>
+              <div className="config-name">Quartz Job Delay</div>
+              <div className="config-value" style={{fontSize:10}}>Requires V1 — Quartz Clustering</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px'}} disabled>N/A</button>
+          </div>
+
+          {/* Clear all */}
+          <div className="config-row" style={{justifyContent:'center', paddingTop:4}}>
+            <button className="btn btn-ghost" style={{fontSize:12, padding:'6px 16px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              onClick={async () => { await chaosApi.clearAll(); setChaosFailureRate(0); log('Chaos: all cleared'); loadChaosStatus(); }}>
+              Clear All Chaos
+            </button>
           </div>
         </div>
       </div>

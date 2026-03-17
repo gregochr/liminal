@@ -119,3 +119,15 @@ export const notifications = {
 export const health = {
   check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
 };
+
+// Chaos (Test Bench only)
+export const chaos = {
+  status: () => request('GET', '/api/test-bench/chaos'),
+  setFailureRate: (rate) => request('POST', '/api/test-bench/chaos/failure-rate', { rate }),
+  failNext: (steps) => request('POST', '/api/test-bench/chaos/fail-next', { steps }),
+  dropPlayback: (deviceIds, deviceType) => request('POST', '/api/test-bench/chaos/drop-playback', { deviceIds, deviceType }),
+  killToken: () => request('POST', '/api/test-bench/chaos/kill-token'),
+  networkBlackout: (durationSeconds) => request('POST', '/api/test-bench/chaos/network-blackout', { durationSeconds }),
+  blockCallbacks: (durationSeconds) => request('POST', '/api/test-bench/chaos/block-callbacks', { durationSeconds }),
+  clearAll: () => request('DELETE', '/api/test-bench/chaos'),
+};
