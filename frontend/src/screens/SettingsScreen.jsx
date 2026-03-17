@@ -312,36 +312,39 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
           </div>
           <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
             <div className="config-name">Fade Curve</div>
-            <div style={{display:'flex', gap:6}}>
+            <div style={{display:'flex', gap:6, alignItems:'flex-start'}}>
               {['LINEAR', 'LOGARITHMIC'].map(curve => (
-                <button key={curve}
-                  className={`btn ${sleepFadeCurve === curve ? 'btn-primary' : 'btn-ghost'}`}
-                  style={{flex:1, fontSize:11, padding:'6px 10px', display:'flex', alignItems:'center', justifyContent:'center', gap:5}}
-                  onClick={async () => {
-                    setSleepFadeCurve(curve);
-                    const newRamp = curve === 'LOGARITHMIC' ? 35 : (cfg.sleepRampMinutes || 25);
-                    setSleepRamp(newRamp);
-                    try {
-                      await configApi.update({ ...cfg, sleepFadeCurve: curve, sleepRampMinutes: newRamp });
-                      onConfigUpdate();
-                    } catch (e) { console.error('Save fade curve failed:', e); }
-                  }}>
-                  {curve === 'LINEAR' ? 'Linear' : 'Logarithmic'}
-                  {curve === 'LOGARITHMIC' && (
-                    <span
-                      title="Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease."
-                      style={{display:'inline-flex', alignItems:'center', opacity:0.7, cursor:'pointer'}}
-                      onClick={e => { e.stopPropagation(); setShowCurveInfo(v => !v); }}>
-                      <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="8"/><path d="M12 12v5"/></svg>
-                    </span>
-                  )}
-                </button>
+                <div key={curve} style={{flex:1, display:'flex', flexDirection:'column', gap:4}}>
+                  <button
+                    className={`btn ${sleepFadeCurve === curve ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{width:'100%', fontSize:11, padding:'6px 10px', position:'relative'}}
+                    onClick={async () => {
+                      if (curve === sleepFadeCurve) return;
+                      setSleepFadeCurve(curve);
+                      const newRamp = curve === 'LOGARITHMIC' ? 35 : (cfg.sleepRampMinutes || 25);
+                      setSleepRamp(newRamp);
+                      try {
+                        await configApi.update({ ...cfg, sleepFadeCurve: curve, sleepRampMinutes: newRamp });
+                        onConfigUpdate();
+                      } catch (e) { console.error('Save fade curve failed:', e); }
+                    }}>
+                    {curve === 'LINEAR' ? 'Linear' : 'Logarithmic'}
+                    {curve === 'LOGARITHMIC' && (
+                      <span
+                        title="Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease. A 35-minute default is applied when switching to this mode."
+                        style={{position:'absolute', right:7, top:'50%', transform:'translateY(-50%)', display:'inline-flex', alignItems:'center', opacity:0.7, cursor:'pointer'}}
+                        onClick={e => { e.stopPropagation(); setShowCurveInfo(v => !v); }}>
+                        <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="8"/><path d="M12 12v5"/></svg>
+                      </span>
+                    )}
+                  </button>
+                  <div className="config-value" style={{fontSize:10, paddingLeft:2}}>
+                    {curve === 'LOGARITHMIC'
+                      ? 'Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease. A 35-minute default is applied when switching to this mode.'
+                      : 'Constant 2% steps at uniform intervals.'}
+                  </div>
+                </div>
               ))}
-            </div>
-            <div className="config-value" style={{fontSize:10}}>
-              {sleepFadeCurve === 'LOGARITHMIC'
-                ? 'Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease.'
-                : 'Constant 2% steps at uniform intervals.'}
             </div>
             {showCurveInfo && <DuskCurveGraph />}
           </div>
