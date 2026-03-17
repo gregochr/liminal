@@ -264,7 +264,7 @@ export default function TestBenchScreen({ currentUser }) {
         <div className="config-card">
           <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
             <div style={{display:'flex', justifyContent:'space-between'}}>
-              <span className="config-name">Start Volume</span>
+              <span className="config-name">Current/Start Volume</span>
               <span className="config-value" style={{fontWeight:600, color:'var(--accent-dark)'}}>{testVolume}%</span>
             </div>
             <input type="range" min={0} max={100} value={testVolume}

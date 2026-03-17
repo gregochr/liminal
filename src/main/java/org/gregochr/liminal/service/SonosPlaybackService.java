@@ -12,6 +12,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @Slf4j
@@ -29,6 +30,7 @@ public class SonosPlaybackService implements PlaybackService {
     private String refreshToken;
     private String householdId;
     private String lastGroupId;
+    private final Map<String, String> deviceNameCache = new ConcurrentHashMap<>();
 
     public SonosPlaybackService(RestTemplate restTemplate, SonosProperties properties) {
         this.restTemplate = restTemplate;
@@ -44,7 +46,7 @@ public class SonosPlaybackService implements PlaybackService {
         String hhId = resolveHouseholdId();
         String groupId = ensureGrouped(deviceIds);
         this.lastGroupId = groupId;
-        log.info("Starting playback: stream={}, household={}, deviceIds={}, groupId={}", stream.url(), hhId, deviceIds, groupId);
+        log.info("Starting playback: stream={}, devices=[{}], groupId={}", stream.url(), describeDevices(deviceIds), groupId);
 
         executeWithRetry(() -> {
             // Step 1: Create a playback session
@@ -151,9 +153,12 @@ public class SonosPlaybackService implements PlaybackService {
         JsonNode body = response.getBody();
         if (body != null && body.has("players")) {
             for (JsonNode player : body.get("players")) {
+                String playerId = player.get("id").asText();
+                String playerName = player.get("name").asText();
+                deviceNameCache.put(playerId, playerName);
                 devices.add(PlaybackDevice.builder()
-                        .id(player.get("id").asText())
-                        .name(player.get("name").asText())
+                        .id(playerId)
+                        .name(playerName)
                         .room(player.path("roomName").asText(""))
                         .type("SONOS")
                         .active(false)
@@ -273,7 +278,7 @@ public class SonosPlaybackService implements PlaybackService {
         }
 
         String hhId = resolveHouseholdId();
-        log.info("Creating Sonos group from players: {}", playerIds);
+        log.info("Creating Sonos group from players: [{}]", describeDevices(playerIds));
 
         HttpHeaders headers = authHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -299,7 +304,7 @@ public class SonosPlaybackService implements PlaybackService {
             throw new IllegalStateException("Failed to create Sonos group — unexpected response");
         }
 
-        log.info("Created Sonos group: {} from players: {}", groupId, playerIds);
+        log.info("Created Sonos group: {} from players: [{}]", groupId, describeDevices(playerIds));
         return groupId;
     }
 
@@ -319,7 +324,7 @@ public class SonosPlaybackService implements PlaybackService {
         Set<String> targetPlayerIds = new HashSet<>(playerIds);
         Set<String> groupIds = new LinkedHashSet<>();
 
-        log.info("Resolving groups for player IDs: {}", targetPlayerIds);
+        log.info("Resolving groups for players: [{}]", describeDevices(new ArrayList<>(targetPlayerIds)));
 
         for (JsonNode group : body.get("groups")) {
             String groupId = group.get("id").asText();
@@ -334,7 +339,7 @@ public class SonosPlaybackService implements PlaybackService {
                 for (JsonNode pid : playerIdsNode) {
                     if (targetPlayerIds.contains(pid.asText())) {
                         groupIds.add(groupId);
-                        log.info("Matched player {} to group '{}'", pid.asText(), groupName);
+                        log.info("Matched player {} to group '{}'", describeSingleDevice(pid.asText()), groupName);
                         break;
                     }
                 }
@@ -342,10 +347,21 @@ public class SonosPlaybackService implements PlaybackService {
         }
 
         if (groupIds.isEmpty()) {
-            log.warn("No groups matched for player IDs: {} — playback will not start", targetPlayerIds);
+            log.warn("No groups matched for players: [{}] — playback will not start", describeDevices(new ArrayList<>(targetPlayerIds)));
         }
 
         return new ArrayList<>(groupIds);
+    }
+
+    private String describeDevices(List<String> deviceIds) {
+        return deviceIds.stream()
+                .map(this::describeSingleDevice)
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    private String describeSingleDevice(String deviceId) {
+        String name = deviceNameCache.get(deviceId);
+        return name != null ? name : deviceId;
     }
 
     void executeWithRetry(Runnable action) {
