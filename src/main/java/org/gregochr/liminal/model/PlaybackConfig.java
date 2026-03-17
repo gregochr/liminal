@@ -67,7 +67,10 @@ public class PlaybackConfig {
 
     // Sleep defaults
     @Builder.Default
-    private Integer sleepRampMinutes = 25;
+    private Integer sleepRampMinutes = 35;
+
+    @Builder.Default
+    private String sleepFadeCurve = "LOGARITHMIC";
 
     // Auth
     @JsonIgnore

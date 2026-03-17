@@ -3,6 +3,7 @@ import { config as configApi, health as healthApi, notifications as notification
 import { CLASSIC_FM_STREAMS, SONOS_LOGO_SVG, SPOTIFY_LOGO_SVG } from '../constants.js';
 import StreamPicker from '../components/StreamPicker.jsx';
 import DevicePicker from '../components/DevicePicker.jsx';
+import DuskCurveGraph from '../components/DuskCurveGraph.jsx';
 
 export default function SettingsScreen({ playbackConfig, onConfigUpdate, currentUser, onLogout }) {
   const [healthStatus, setHealthStatus] = useState('checking');
@@ -10,7 +11,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
   const [showWakeStreamPicker, setShowWakeStreamPicker] = useState(false);
   const [showSleepStreamPicker, setShowSleepStreamPicker] = useState(false);
   const [showSleepEdit, setShowSleepEdit] = useState(false);
-  const [sleepRamp, setSleepRamp] = useState(playbackConfig?.sleepRampMinutes || 25);
+  const [sleepRamp, setSleepRamp] = useState(playbackConfig?.sleepRampMinutes || 35);
+  const [sleepFadeCurve, setSleepFadeCurve] = useState(playbackConfig?.sleepFadeCurve || 'LOGARITHMIC');
+  const [showCurveInfo, setShowCurveInfo] = useState(false);
   const [devices, setDevices] = useState([]);
   const [playlists] = useState([]);
   const [failureAlertsEnabled, setFailureAlertsEnabled] = useState(true);
@@ -137,6 +140,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       await configApi.update({
         ...cfg,
         sleepRampMinutes: sleepRamp,
+        sleepFadeCurve,
       });
       setShowSleepEdit(false);
       onConfigUpdate();
@@ -301,9 +305,42 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             </div>
             <div className="config-label">
               <div className="config-name">Fade Duration</div>
-              <div className="config-value">{cfg.sleepRampMinutes || 25} minutes</div>
+              <div className="config-value">{cfg.sleepRampMinutes || 35} minutes</div>
             </div>
             <div className="config-chevron"><svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
+          </div>
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:8}}>
+            <div style={{display:'flex', justifyContent:'space-between', alignItems:'center'}}>
+              <div className="config-name">Fade Curve</div>
+              <button className="btn btn-ghost" style={{fontSize:10, padding:'2px 8px', opacity:0.6}}
+                onClick={() => setShowCurveInfo(!showCurveInfo)}>
+                {showCurveInfo ? 'Hide' : 'Info'}
+              </button>
+            </div>
+            <div style={{display:'flex', gap:6}}>
+              {['LINEAR', 'LOGARITHMIC'].map(curve => (
+                <button key={curve}
+                  className={`btn ${sleepFadeCurve === curve ? 'btn-primary' : 'btn-ghost'}`}
+                  style={{flex:1, fontSize:11, padding:'6px 10px'}}
+                  onClick={async () => {
+                    setSleepFadeCurve(curve);
+                    const newRamp = curve === 'LOGARITHMIC' ? 35 : (cfg.sleepRampMinutes || 25);
+                    setSleepRamp(newRamp);
+                    try {
+                      await configApi.update({ ...cfg, sleepFadeCurve: curve, sleepRampMinutes: newRamp });
+                      onConfigUpdate();
+                    } catch (e) { console.error('Save fade curve failed:', e); }
+                  }}>
+                  {curve === 'LINEAR' ? 'Linear' : 'Logarithmic'}
+                </button>
+              ))}
+            </div>
+            <div className="config-value" style={{fontSize:10}}>
+              {sleepFadeCurve === 'LOGARITHMIC'
+                ? 'Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease.'
+                : 'Constant 2% steps at uniform intervals.'}
+            </div>
+            {showCurveInfo && <DuskCurveGraph />}
           </div>
         </div>
       </div>

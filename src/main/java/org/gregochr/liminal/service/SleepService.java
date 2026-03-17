@@ -13,6 +13,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -196,32 +197,33 @@ public class SleepService {
             log.info("Sleep started — user={}, service={}, source={}, devices=[{}], volume={}%, fade={}min",
                     username, config.getSleepServiceType(), describeSource(source), deviceLabel, startVolume, rampMinutes);
 
-            // Ramp down in 2% increments
-            int steps = (startVolume + VOLUME_STEP - 1) / VOLUME_STEP; // ceiling division
-            if (steps <= 0) steps = 1;
-            long intervalMs = (long) rampMinutes * 60_000 / steps;
+            // Build ramp schedule from fade curve
+            FadeCurve curve = resolveFadeCurve(config.getSleepFadeCurve());
+            List<RampStep> rampSchedule = buildRampSchedule(curve, startVolume, rampMinutes);
+            int steps = rampSchedule.size();
 
             // Update state and notify UI with real volume
             activeSleepSessions.put(userId, new SleepRampState(startVolume, 0, steps, rampMinutes));
             sseEmitterService.sendToUser(userId, "sleep:progress",
                     Map.of("volume", startVolume, "step", 0, "totalSteps", steps));
 
-            log.info("Sleep ramp plan — user={}, from={}%, steps={}, interval={}s, increment={}%",
-                    username, startVolume, steps, intervalMs / 1000, VOLUME_STEP);
+            log.info("Sleep ramp plan — user={}, from={}%, steps={}, curve={}, fade={}min",
+                    username, startVolume, steps, curve.name(), rampMinutes);
 
             int consecutiveErrors = 0;
             boolean struggling = false;
 
-            for (int i = 1; i <= steps; i++) {
-                sleep(intervalMs);
+            for (int i = 0; i < steps; i++) {
+                RampStep step = rampSchedule.get(i);
+                sleep(step.delayMs());
 
                 if (!activeSleepSessions.containsKey(userId)) {
-                    log.info("Sleep stopped by user — user={}, was at step {}/{}", username, i, steps);
+                    log.info("Sleep stopped by user — user={}, was at step {}/{}", username, i + 1, steps);
                     return;
                 }
 
                 // Periodic playback verification (defence in depth)
-                if (isSonos && groupId != null && i % VERIFICATION_INTERVAL_STEPS == 0) {
+                if (isSonos && groupId != null && (i + 1) % VERIFICATION_INTERVAL_STEPS == 0) {
                     verifyPlayback(userId, username, groupId, playbackService, source, deviceIds);
                 }
 
@@ -238,12 +240,13 @@ public class SleepService {
                     }
                 }
 
-                int targetVolume = Math.max(startVolume - (VOLUME_STEP * i), 0);
+                int targetVolume = step.volume();
+                int prevVolume = i == 0 ? startVolume : rampSchedule.get(i - 1).volume();
 
                 // Per-step retry with bounded backoff
                 boolean stepSuccess = executeWithBoundedRetry(
                         () -> playbackService.setVolume(deviceIds, targetVolume),
-                        intervalMs, username, startVolume - VOLUME_STEP * (i - 1), targetVolume, i, steps);
+                        step.delayMs(), username, prevVolume, targetVolume, i + 1, steps);
 
                 if (stepSuccess) {
                     if (consecutiveErrors > 0) {
@@ -256,9 +259,9 @@ public class SleepService {
                     }
                     consecutiveErrors = 0;
 
-                    activeSleepSessions.put(userId, new SleepRampState(targetVolume, i, steps, rampMinutes));
+                    activeSleepSessions.put(userId, new SleepRampState(targetVolume, i + 1, steps, rampMinutes));
                     sseEmitterService.sendToUser(userId, "sleep:progress",
-                            Map.of("volume", targetVolume, "step", i, "totalSteps", steps));
+                            Map.of("volume", targetVolume, "step", i + 1, "totalSteps", steps));
                 } else {
                     consecutiveErrors++;
                     log.warn("Sleep ramp step exhausted retries — user={}, volume={}%→{}%, skipping step",
@@ -376,6 +379,66 @@ public class SleepService {
         } catch (Exception e) {
             log.warn("Playback verification error — user={}, groupId={}: {}", username, groupId, e.getMessage());
         }
+    }
+
+    record RampStep(int volume, long delayMs) {}
+
+    FadeCurve resolveFadeCurve(String curveType) {
+        if (curveType != null) {
+            try {
+                return FadeCurve.valueOf(curveType.toUpperCase());
+            } catch (IllegalArgumentException e) {
+                log.warn("Unknown fade curve '{}' — defaulting to LOGARITHMIC", curveType);
+            }
+        }
+        return FadeCurve.LOGARITHMIC;
+    }
+
+    /**
+     * Build a schedule of (volume, delay) steps for the ramp.
+     *
+     * LINEAR: 2% steps, uniform time intervals.
+     * LOGARITHMIC: 1% steps, variable time intervals derived from the curve.
+     *   Intervals are shorter at the start (steep curve) and longer at the end.
+     */
+    List<RampStep> buildRampSchedule(FadeCurve curve, int startVolume, int rampMinutes) {
+        long totalMs = (long) rampMinutes * 60_000;
+        List<RampStep> schedule = new ArrayList<>();
+
+        if (startVolume <= 0) {
+            return schedule;
+        }
+
+        int stepSize = curve == FadeCurve.LINEAR ? VOLUME_STEP : 1;
+
+        // Build target volumes: startVolume-stepSize, startVolume-2*stepSize, ..., 0
+        List<Integer> targetVolumes = new ArrayList<>();
+        for (int v = startVolume - stepSize; v > 0; v -= stepSize) {
+            targetVolumes.add(v);
+        }
+        targetVolumes.add(0); // always end at 0
+
+        if (curve == FadeCurve.LINEAR) {
+            // Uniform intervals
+            long intervalMs = totalMs / targetVolumes.size();
+            for (int v : targetVolumes) {
+                schedule.add(new RampStep(v, intervalMs));
+            }
+        } else {
+            // Variable intervals derived from curve
+            double prevProgress = 0.0;
+            for (int v : targetVolumes) {
+                double progress = curve.progressForVolume(startVolume, v);
+                // Clamp to 1.0 — the curve may not reach exactly 0
+                progress = Math.min(progress, 1.0);
+                long stepTimeMs = Math.round((progress - prevProgress) * totalMs);
+                stepTimeMs = Math.max(stepTimeMs, 500); // minimum 0.5s between steps
+                schedule.add(new RampStep(v, stepTimeMs));
+                prevProgress = progress;
+            }
+        }
+
+        return schedule;
     }
 
     private String describeSource(PlaybackSource source) {

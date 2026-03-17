@@ -65,6 +65,8 @@ public class PlaybackConfigService {
             changes.add("spotifyDevice " + existing.getSpotifyDeviceId() + "→" + updated.getSpotifyDeviceId());
         if (updated.getSleepRampMinutes() != null && changed(existing.getSleepRampMinutes(), updated.getSleepRampMinutes()))
             changes.add("sleepRampMinutes " + existing.getSleepRampMinutes() + "→" + updated.getSleepRampMinutes());
+        if (changed(existing.getSleepFadeCurve(), updated.getSleepFadeCurve()))
+            changes.add("sleepFadeCurve " + existing.getSleepFadeCurve() + "→" + updated.getSleepFadeCurve());
 
         existing.setWakeServiceType(updated.getWakeServiceType());
         existing.setWakeStreamId(updated.getWakeStreamId());
@@ -77,6 +79,9 @@ public class PlaybackConfigService {
         existing.setSpotifyDeviceId(updated.getSpotifyDeviceId());
         if (updated.getSleepRampMinutes() != null) {
             existing.setSleepRampMinutes(updated.getSleepRampMinutes());
+        }
+        if (updated.getSleepFadeCurve() != null) {
+            existing.setSleepFadeCurve(updated.getSleepFadeCurve());
         }
 
         PlaybackConfig saved = configRepository.save(existing);

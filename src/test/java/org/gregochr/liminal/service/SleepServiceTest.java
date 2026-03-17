@@ -477,6 +477,72 @@ class SleepServiceTest {
 
     // -- Helpers --
 
+    // -- buildRampSchedule --
+
+    @Test
+    void buildRampSchedule_linearProducesUniformSteps() {
+        var schedule = service.buildRampSchedule(FadeCurve.LINEAR, 10, 5);
+
+        // 10% at 2% steps = 5 steps
+        assertThat(schedule).hasSize(5);
+        assertThat(schedule.get(0).volume()).isEqualTo(8);
+        assertThat(schedule.get(4).volume()).isEqualTo(0);
+
+        // All intervals should be equal
+        long interval = schedule.get(0).delayMs();
+        for (var step : schedule) {
+            assertThat(step.delayMs()).isEqualTo(interval);
+        }
+    }
+
+    @Test
+    void buildRampSchedule_logarithmicProducesVariableIntervals() {
+        var schedule = service.buildRampSchedule(FadeCurve.LOGARITHMIC, 20, 5);
+
+        // 20% at 1% steps = 20 steps
+        assertThat(schedule).hasSize(20);
+        assertThat(schedule.get(0).volume()).isEqualTo(19);
+        assertThat(schedule.get(schedule.size() - 1).volume()).isEqualTo(0);
+
+        // Early intervals should be shorter than late intervals
+        long firstInterval = schedule.get(0).delayMs();
+        long lastInterval = schedule.get(schedule.size() - 2).delayMs(); // -2 because last step goes to 0
+        assertThat(firstInterval).isLessThan(lastInterval);
+    }
+
+    @Test
+    void buildRampSchedule_totalDurationMatchesRampMinutes() {
+        var schedule = service.buildRampSchedule(FadeCurve.LOGARITHMIC, 30, 10);
+        long totalMs = schedule.stream().mapToLong(SleepService.RampStep::delayMs).sum();
+        long expectedMs = 10L * 60_000;
+
+        // Allow some rounding tolerance (each step has min 500ms floor)
+        assertThat(totalMs).isBetween(expectedMs - 5000, expectedMs + 5000);
+    }
+
+    @Test
+    void buildRampSchedule_alwaysEndsAtZero() {
+        for (FadeCurve curve : FadeCurve.values()) {
+            var schedule = service.buildRampSchedule(curve, 40, 5);
+            assertThat(schedule.get(schedule.size() - 1).volume()).isEqualTo(0);
+        }
+    }
+
+    @Test
+    void resolveFadeCurve_defaultsToLogarithmic() {
+        assertThat(service.resolveFadeCurve(null)).isEqualTo(FadeCurve.LOGARITHMIC);
+        assertThat(service.resolveFadeCurve("UNKNOWN")).isEqualTo(FadeCurve.LOGARITHMIC);
+    }
+
+    @Test
+    void resolveFadeCurve_parsesValidValues() {
+        assertThat(service.resolveFadeCurve("LINEAR")).isEqualTo(FadeCurve.LINEAR);
+        assertThat(service.resolveFadeCurve("LOGARITHMIC")).isEqualTo(FadeCurve.LOGARITHMIC);
+        assertThat(service.resolveFadeCurve("linear")).isEqualTo(FadeCurve.LINEAR);
+    }
+
+    // -- Helpers --
+
     private PlaybackConfig buildSleepConfig(String serviceType, String streamId, String playlistId) {
         return PlaybackConfig.builder()
                 .id(1L)
