@@ -328,7 +328,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
                         onConfigUpdate();
                       } catch (e) { console.error('Save fade curve failed:', e); }
                     }}>
-                    {curve === 'LINEAR' ? 'Linear' : 'Logarithmic'}
+                    {curve === 'LINEAR' ? 'Simple' : 'Advanced'}
                     {curve === 'LOGARITHMIC' && (
                       <span
                         title="Research-backed: fast initial drop, gentle tail. Perceived as a steady even decrease. A 35-minute default is applied when switching to this mode."

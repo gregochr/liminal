@@ -163,7 +163,7 @@ export default function TransitionsScreen({ playbackConfig }) {
     ? `Configure ${!hasDevice ? 'playback device' : ''}${!hasDevice && !hasStream ? ' and ' : ''}${!hasStream ? 'sleep stream' : ''} in Settings`
     : sleepStarted && sleepProgress
       ? `${sleepLabel} · Vol ${sleepProgress.volume}% · Step ${sleepProgress.step}/${sleepProgress.totalSteps}`
-      : `${sleepLabel} · ${sleepRamp} min ramp down`;
+      : `${sleepLabel} · ${sleepRamp} min ramp down (${playbackConfig?.sleepFadeCurve === 'LINEAR' ? 'Simple' : 'Advanced'})`;
 
   // Build wake subtitle with progress
   const wakeSub = alarmActive && activeAlarm.totalSteps > 0
