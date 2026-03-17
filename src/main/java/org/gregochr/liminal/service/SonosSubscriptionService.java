@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.config.SonosProperties;
 import org.springframework.http.*;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -17,15 +18,27 @@ public class SonosSubscriptionService {
     private static final String API_BASE = "https://api.ws.sonos.com/control/api/v1";
 
     private final SonosPlaybackService sonosPlaybackService;
+    private final SonosProperties properties;
 
     // groupId:namespace -> subscription time
     private final Map<String, Instant> activeSubscriptions = new ConcurrentHashMap<>();
 
-    public SonosSubscriptionService(SonosPlaybackService sonosPlaybackService) {
+    public SonosSubscriptionService(SonosPlaybackService sonosPlaybackService,
+                                     SonosProperties properties) {
         this.sonosPlaybackService = sonosPlaybackService;
+        this.properties = properties;
+    }
+
+    private boolean isCallbackConfigured() {
+        String url = properties.getCallbackBaseUrl();
+        return url != null && !url.isBlank();
     }
 
     public boolean subscribe(String groupId, String namespace, String username) {
+        if (!isCallbackConfigured()) {
+            log.debug("Sonos subscription skipped — callbackBaseUrl not configured, using periodic verification only");
+            return false;
+        }
         try {
             sonosPlaybackService.executeWithRetry(() -> {
                 HttpHeaders headers = sonosPlaybackService.authHeaders();
