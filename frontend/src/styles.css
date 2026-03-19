@@ -73,7 +73,7 @@ body { background: var(--bg); font-family: 'DM Sans', sans-serif; color: var(--t
   overflow: hidden;
 }
 .sleep-card.sleep-active { background: #2D3748; box-shadow: 0 0 0 2px rgba(196,168,130,0.5), var(--shadow-lg); }
-.sleep-card-text { flex: 1; cursor: pointer; }
+.sleep-card-text { flex: 1; cursor: default; }
 .sleep-card-actions { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; }
 .sleep-label { font-size: 18px; font-weight: 500; color: #FFFFFF; letter-spacing: -0.2px; }
 .sleep-sub { font-size: 13px; color: rgba(255,255,255,0.6); margin-top: 2px; font-weight: 300; }
