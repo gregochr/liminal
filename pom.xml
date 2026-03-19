@@ -116,6 +116,13 @@
             <version>1.78.1</version>
         </dependency>
 
+        <!-- ==================== Sonos ==================== -->
+        <dependency>
+            <groupId>org.gregochr</groupId>
+            <artifactId>sonos-java-client</artifactId>
+            <version>0.1.0</version>
+        </dependency>
+
         <!-- ==================== Utilities ==================== -->
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -296,7 +303,6 @@
                                 <exclude>org/gregochr/liminal/config/SecurityConfig.class</exclude>
                                 <exclude>org/gregochr/liminal/config/RestTemplateConfig.class</exclude>
                                 <exclude>org/gregochr/liminal/config/VapidProperties.class</exclude>
-                                <exclude>org/gregochr/liminal/config/SonosProperties.class</exclude>
                                 <exclude>org/gregochr/liminal/config/SpotifyProperties.class</exclude>
                             </excludes>
                             <rules>

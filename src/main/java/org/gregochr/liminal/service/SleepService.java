@@ -1,16 +1,12 @@
 package org.gregochr.liminal.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.ResponseEntity;
+import org.gregochr.sonos.SonosSubscriptionClient;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -45,7 +41,7 @@ public class SleepService {
     private final SpotifyPlaybackService spotifyPlaybackService;
     private final SseEmitterService sseEmitterService;
     private final SonosEventService sonosEventService;
-    private final SonosSubscriptionService sonosSubscriptionService;
+    private final SonosSubscriptionClient sonosSubscriptionClient;
     private final NotificationService notificationService;
 
     private final Map<Long, SleepRampState> activeSleepSessions = new ConcurrentHashMap<>();
@@ -57,7 +53,7 @@ public class SleepService {
                         SpotifyPlaybackService spotifyPlaybackService,
                         SseEmitterService sseEmitterService,
                         SonosEventService sonosEventService,
-                        SonosSubscriptionService sonosSubscriptionService,
+                        SonosSubscriptionClient sonosSubscriptionClient,
                         NotificationService notificationService) {
         this.configRepository = configRepository;
         this.userRepository = userRepository;
@@ -65,7 +61,7 @@ public class SleepService {
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.sseEmitterService = sseEmitterService;
         this.sonosEventService = sonosEventService;
-        this.sonosSubscriptionService = sonosSubscriptionService;
+        this.sonosSubscriptionClient = sonosSubscriptionClient;
         this.notificationService = notificationService;
     }
 
@@ -172,7 +168,7 @@ public class SleepService {
             if (isSonos) {
                 groupId = sonosPlaybackService.getLastGroupId(config);
                 if (groupId != null) {
-                    sonosSubscriptionService.subscribeAll(groupId, username, config.getSonosRefreshToken());
+                    sonosSubscriptionClient.subscribeAll(groupId, config.getSonosRefreshToken());
                     sonosEventService.registerRamp(groupId,
                             new SonosEventService.ActiveRampContext(
                                     userId, username, null, config.getSleepServiceType(),
@@ -223,7 +219,7 @@ public class SleepService {
                 if (isSonos && groupId != null && sonosEventService.isCallbackStale(groupId)) {
                     log.warn("No Sonos callbacks received — user={}, groupId={}, 5min silence, re-subscribing",
                             username, groupId);
-                    boolean resubscribed = sonosSubscriptionService.subscribe(groupId, "playback", username, config.getSonosRefreshToken());
+                    boolean resubscribed = sonosSubscriptionClient.subscribe(groupId, "playback", config.getSonosRefreshToken());
                     if (!resubscribed) {
                         log.warn("Sonos callback channel dead — user={}, groupId={}, falling back to periodic verification only",
                                 username, groupId);
@@ -284,7 +280,7 @@ public class SleepService {
             // Unsubscribe from Sonos callbacks
             if (isSonos && groupId != null) {
                 sonosEventService.deregisterRamp(groupId);
-                sonosSubscriptionService.unsubscribeAll(groupId, username, config.getSonosRefreshToken());
+                sonosSubscriptionClient.unsubscribeAll(groupId, config.getSonosRefreshToken());
             }
 
         } catch (InterruptedException e) {
@@ -344,27 +340,16 @@ public class SleepService {
                                  PlaybackService playbackService, PlaybackSource source,
                                  List<String> deviceIds, PlaybackConfig config) {
         try {
-            HttpHeaders headers = sonosPlaybackService.authHeaders(config.getSonosRefreshToken());
-            HttpEntity<Void> request = new HttpEntity<>(headers);
-            ResponseEntity<JsonNode> response = sonosPlaybackService.getRestTemplate().exchange(
-                    "https://api.ws.sonos.com/control/api/v1/groups/{groupId}/playback",
-                    HttpMethod.GET, request, JsonNode.class, groupId);
-
-            JsonNode body = response.getBody();
-            String state = body != null ? body.path("playbackState").asText("UNKNOWN") : "UNKNOWN";
-
-            if ("PLAYBACK_STATE_PLAYING".equals(state) || "PLAYBACK_STATE_BUFFERING".equals(state)) {
-                log.info("Playback verification — user={}, groupId={}, state={}, ok", username, groupId, state);
+            boolean playing = playbackService.isPlaying(deviceIds, config);
+            if (playing) {
+                log.info("Playback verification — user={}, groupId={}, ok", username, groupId);
             } else {
-                log.warn("Playback verification failed — user={}, groupId={}, state={}, no callback received, attempting restart",
-                        username, groupId, state);
-
+                log.warn("Playback verification failed — user={}, groupId={}, not playing, attempting restart",
+                        username, groupId);
                 sseEmitterService.sendToUser(userId, "playback:dropped",
                         Map.of("groupId", groupId, "detectedBy", "verification"));
-
                 playbackService.startPlayback(source, deviceIds, config);
                 log.info("Playback restarted after verification failure — user={}, groupId={}", username, groupId);
-
                 sseEmitterService.sendToUser(userId, "playback:recovered",
                         Map.of("groupId", groupId));
             }

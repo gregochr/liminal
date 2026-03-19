@@ -2,9 +2,9 @@ package org.gregochr.liminal.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
-import org.gregochr.liminal.config.SonosProperties;
 import org.gregochr.liminal.service.SonosEventService;
-import org.gregochr.liminal.service.SonosSignatureVerifier;
+import org.gregochr.sonos.SonosSignatureVerifier;
+import org.gregochr.sonos.autoconfigure.SonosProperties;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

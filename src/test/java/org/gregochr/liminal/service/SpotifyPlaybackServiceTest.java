@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.config.SpotifyProperties;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +38,7 @@ class SpotifyPlaybackServiceTest {
 
     private SpotifyProperties properties;
     private SpotifyPlaybackService service;
+    private PlaybackConfig config;
 
     @BeforeEach
     void setUp() {
@@ -44,7 +46,9 @@ class SpotifyPlaybackServiceTest {
         properties.setClientId("test-client-id");
         properties.setClientSecret("test-client-secret");
         service = new SpotifyPlaybackService(restTemplate, properties, configRepository);
-        service.setRefreshToken("test-refresh-token");
+        config = PlaybackConfig.builder()
+                .spotifyRefreshToken("test-refresh-token")
+                .build();
     }
 
     // -- Token management --
@@ -53,7 +57,7 @@ class SpotifyPlaybackServiceTest {
     void ensureValidToken_refreshesWhenExpired() {
         stubTokenRefresh();
 
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         verify(restTemplate).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
     }
@@ -61,18 +65,16 @@ class SpotifyPlaybackServiceTest {
     @Test
     void ensureValidToken_skipsRefreshWhenValid() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         verify(restTemplate, times(1)).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
     }
 
     @Test
     void ensureValidToken_throwsWhenNoRefreshToken() {
-        SpotifyPlaybackService noTokenService = new SpotifyPlaybackService(restTemplate, properties, configRepository);
-
-        assertThatThrownBy(noTokenService::ensureValidToken)
+        assertThatThrownBy(() -> service.ensureValidToken(null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("refresh token not configured");
     }
@@ -82,7 +84,7 @@ class SpotifyPlaybackServiceTest {
         when(restTemplate.postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(null));
 
-        assertThatThrownBy(() -> service.refreshAccessToken())
+        assertThatThrownBy(() -> service.refreshAccessToken("test-refresh-token"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Empty response");
     }
@@ -92,9 +94,9 @@ class SpotifyPlaybackServiceTest {
     @Test
     void startPlayback_sendsPlaylistUri() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
-        service.startPlayback(new PlaybackSource.Playlist("abc123"), List.of("device-1"));
+        service.startPlayback(new PlaybackSource.Playlist("abc123"), List.of("device-1"), config);
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<HttpEntity<Map<String, Object>>> captor = ArgumentCaptor.forClass(HttpEntity.class);
@@ -109,7 +111,7 @@ class SpotifyPlaybackServiceTest {
     @Test
     void startPlayback_rejectsStreamSource() {
         assertThatThrownBy(() ->
-                service.startPlayback(new PlaybackSource.Stream("url"), List.of("device-1")))
+                service.startPlayback(new PlaybackSource.Stream("url"), List.of("device-1"), config))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Playlist sources");
     }
@@ -117,7 +119,7 @@ class SpotifyPlaybackServiceTest {
     @Test
     void startPlayback_rejectsEmptyDeviceList() {
         assertThatThrownBy(() ->
-                service.startPlayback(new PlaybackSource.Playlist("id"), List.of()))
+                service.startPlayback(new PlaybackSource.Playlist("id"), List.of(), config))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("exactly one device");
     }
@@ -127,9 +129,9 @@ class SpotifyPlaybackServiceTest {
     @Test
     void setVolume_sendsCorrectValue() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
-        service.setVolume(List.of("device-1"), 75);
+        service.setVolume(List.of("device-1"), 75, config);
 
         verify(restTemplate).exchange(
                 contains("/me/player/volume"),
@@ -138,7 +140,7 @@ class SpotifyPlaybackServiceTest {
 
     @Test
     void setVolume_noopWhenEmptyDeviceList() {
-        service.setVolume(List.of(), 50);
+        service.setVolume(List.of(), 50, config);
 
         verifyNoMoreInteractions(restTemplate);
     }
@@ -148,7 +150,7 @@ class SpotifyPlaybackServiceTest {
     @Test
     void getVolume_returnsCurrentVolume() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         ObjectNode playerBody = mapper.createObjectNode();
         ObjectNode device = playerBody.putObject("device");
@@ -159,7 +161,7 @@ class SpotifyPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(playerBody));
 
-        int volume = service.getVolume(List.of("device-1"));
+        int volume = service.getVolume(List.of("device-1"), config);
 
         assertThat(volume).isEqualTo(42);
     }
@@ -167,14 +169,14 @@ class SpotifyPlaybackServiceTest {
     @Test
     void getVolume_returnsZeroWhenNoDevice() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         when(restTemplate.exchange(
                 eq(API_BASE + "/me/player"),
                 eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
 
-        int volume = service.getVolume(List.of("device-1"));
+        int volume = service.getVolume(List.of("device-1"), config);
 
         assertThat(volume).isEqualTo(0);
     }
@@ -184,9 +186,9 @@ class SpotifyPlaybackServiceTest {
     @Test
     void pause_sendsRequest() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
-        service.pause(List.of("device-1"));
+        service.pause(List.of("device-1"), config);
 
         verify(restTemplate).exchange(
                 contains("/me/player/pause"),
@@ -195,7 +197,7 @@ class SpotifyPlaybackServiceTest {
 
     @Test
     void pause_noopWhenEmptyDeviceList() {
-        service.pause(List.of());
+        service.pause(List.of(), config);
 
         verifyNoMoreInteractions(restTemplate);
     }
@@ -205,7 +207,7 @@ class SpotifyPlaybackServiceTest {
     @Test
     void getAvailableDevices_parsesResponse() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         ObjectNode body = mapper.createObjectNode();
         var devices = body.putArray("devices");
@@ -220,7 +222,7 @@ class SpotifyPlaybackServiceTest {
                 eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(body));
 
-        List<PlaybackDevice> result = service.getAvailableDevices();
+        List<PlaybackDevice> result = service.getAvailableDevices(config);
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getId()).isEqualTo("device-1");
@@ -233,14 +235,14 @@ class SpotifyPlaybackServiceTest {
     @Test
     void getAvailableDevices_returnsEmptyOnNullBody() {
         stubTokenRefresh();
-        service.ensureValidToken();
+        service.ensureValidToken("test-refresh-token");
 
         when(restTemplate.exchange(
                 eq(API_BASE + "/me/player/devices"),
                 eq(HttpMethod.GET), any(), eq(JsonNode.class)))
                 .thenReturn(ResponseEntity.ok(null));
 
-        List<PlaybackDevice> result = service.getAvailableDevices();
+        List<PlaybackDevice> result = service.getAvailableDevices(config);
 
         assertThat(result).isEmpty();
     }

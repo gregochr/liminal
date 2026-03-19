@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
+import org.gregochr.sonos.SonosSubscriptionClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,7 +28,7 @@ class SleepServiceTest {
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
     @Mock private SseEmitterService sseEmitterService;
     @Mock private SonosEventService sonosEventService;
-    @Mock private SonosSubscriptionService sonosSubscriptionService;
+    @Mock private SonosSubscriptionClient sonosSubscriptionClient;
     @Mock private NotificationService notificationService;
 
     private SleepService service;
@@ -35,7 +36,7 @@ class SleepServiceTest {
     @BeforeEach
     void setUp() {
         service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService,
-                sseEmitterService, sonosEventService, sonosSubscriptionService, notificationService) {
+                sseEmitterService, sonosEventService, sonosSubscriptionClient, notificationService) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
@@ -171,7 +172,7 @@ class SleepServiceTest {
         // Override sleep() to remove active session on first call — simulates user stop
         SleepService stoppingService = new SleepService(configRepository, userRepository,
                 sonosPlaybackService, spotifyPlaybackService, sseEmitterService,
-                sonosEventService, sonosSubscriptionService, notificationService) {
+                sonosEventService, sonosSubscriptionClient, notificationService) {
             private boolean first = true;
             @Override
             void sleep(long millis) {
