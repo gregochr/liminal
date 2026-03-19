@@ -95,7 +95,7 @@ class PlaybackConfigControllerTest {
     void setHousehold_delegatesToService() {
         PlaybackConfig config = buildConfig();
         config.setSonosHouseholdId("hh-123");
-        when(configService.setHousehold(any(), eq("hh-123"))).thenReturn(config);
+        when(configService.setHousehold(any(), eq("hh-123"), any())).thenReturn(config);
 
         PlaybackConfig result = controller.setHousehold(Map.of("householdId", "hh-123"));
 

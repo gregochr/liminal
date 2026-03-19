@@ -72,7 +72,8 @@ public class PlaybackConfigController {
     @PatchMapping("/household")
     public PlaybackConfig setHousehold(@RequestBody Map<String, String> body) {
         String householdId = body.get("householdId");
-        return configService.setHousehold(resolveCurrentUserId(), householdId);
+        String householdName = body.get("householdName");
+        return configService.setHousehold(resolveCurrentUserId(), householdId, householdName);
     }
 
     @PostMapping("/test-playback")

@@ -114,10 +114,12 @@ public class PlaybackConfigService {
         return sonosPlaybackService.getHouseholds(config);
     }
 
-    public PlaybackConfig setHousehold(Long userId, String householdId) {
+    public PlaybackConfig setHousehold(Long userId, String householdId, String householdName) {
         PlaybackConfig config = getConfig(userId);
         config.setSonosHouseholdId(householdId);
-        log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), householdId);
+        config.setSonosHouseholdName(householdName);
+        String label = (householdName != null && !householdName.isBlank()) ? householdName : householdId;
+        log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), label);
         return configRepository.save(config);
     }
 

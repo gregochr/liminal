@@ -69,6 +69,10 @@ public class SonosPlaybackService implements PlaybackService {
         return sonosClient.getLastGroupId(toCredentials(config));
     }
 
+    public String describeGroup(String groupId) {
+        return sonosClient.describeGroup(groupId);
+    }
+
     private SonosCredentials toCredentials(PlaybackConfig config) {
         return new SonosCredentials(config.getSonosRefreshToken(), config.getSonosHouseholdId());
     }

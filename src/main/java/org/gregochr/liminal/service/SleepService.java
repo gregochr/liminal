@@ -217,12 +217,12 @@ public class SleepService {
 
                 // Stale callback detection
                 if (isSonos && groupId != null && sonosEventService.isCallbackStale(groupId)) {
-                    log.warn("No Sonos callbacks received — user={}, groupId={}, 5min silence, re-subscribing",
-                            username, groupId);
+                    log.warn("No Sonos callbacks received — user={}, group={}, 5min silence, re-subscribing",
+                            username, sonosPlaybackService.describeGroup(groupId));
                     boolean resubscribed = sonosSubscriptionClient.subscribe(groupId, "playback", config.getSonosRefreshToken());
                     if (!resubscribed) {
-                        log.warn("Sonos callback channel dead — user={}, groupId={}, falling back to periodic verification only",
-                                username, groupId);
+                        log.warn("Sonos callback channel dead — user={}, group={}, falling back to periodic verification only",
+                                username, sonosPlaybackService.describeGroup(groupId));
                         sseEmitterService.sendToUser(userId, "callbacks:degraded",
                                 Map.of("reason", "stale"));
                     }
@@ -342,19 +342,19 @@ public class SleepService {
         try {
             boolean playing = playbackService.isPlaying(deviceIds, config);
             if (playing) {
-                log.info("Playback verification — user={}, groupId={}, ok", username, groupId);
+                log.info("Playback verification ok — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
             } else {
-                log.warn("Playback verification failed — user={}, groupId={}, not playing, attempting restart",
-                        username, groupId);
+                log.warn("Playback verification failed — user={}, group={}, not playing, attempting restart",
+                        username, sonosPlaybackService.describeGroup(groupId));
                 sseEmitterService.sendToUser(userId, "playback:dropped",
                         Map.of("groupId", groupId, "detectedBy", "verification"));
                 playbackService.startPlayback(source, deviceIds, config);
-                log.info("Playback restarted after verification failure — user={}, groupId={}", username, groupId);
+                log.info("Playback restarted after verification failure — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
                 sseEmitterService.sendToUser(userId, "playback:recovered",
                         Map.of("groupId", groupId));
             }
         } catch (Exception e) {
-            log.warn("Playback verification error — user={}, groupId={}: {}", username, groupId, e.getMessage());
+            log.warn("Playback verification error — user={}, group={}: {}", username, sonosPlaybackService.describeGroup(groupId), e.getMessage());
         }
     }
 

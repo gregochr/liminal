@@ -61,6 +61,7 @@ public class PlaybackConfig {
 
     // Sonos household
     private String sonosHouseholdId;
+    private String sonosHouseholdName;
 
     // Spotify Connect — single device
     private String spotifyDeviceId;

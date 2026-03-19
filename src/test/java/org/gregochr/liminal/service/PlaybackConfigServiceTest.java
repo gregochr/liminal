@@ -257,7 +257,7 @@ class PlaybackConfigServiceTest {
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
         when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        PlaybackConfig result = service.setHousehold(1L, "hh-123");
+        PlaybackConfig result = service.setHousehold(1L, "hh-123", null);
 
         assertThat(result.getSonosHouseholdId()).isEqualTo("hh-123");
         verify(configRepository).save(config);
