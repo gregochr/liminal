@@ -11,6 +11,7 @@ FROM eclipse-temurin:17-jdk-alpine AS backend-build
 WORKDIR /app
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
+COPY local-repo/ local-repo/
 RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
 COPY src/ src/
 COPY --from=frontend-build /app/src/main/resources/static/ src/main/resources/static/
