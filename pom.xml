@@ -123,6 +123,13 @@
             <version>0.1.1</version>
         </dependency>
 
+        <!-- ==================== Philips Hue ==================== -->
+        <dependency>
+            <groupId>org.gregochr</groupId>
+            <artifactId>hue-java-client</artifactId>
+            <version>1.0.2</version>
+        </dependency>
+
         <!-- ==================== Utilities ==================== -->
         <dependency>
             <groupId>org.projectlombok</groupId>

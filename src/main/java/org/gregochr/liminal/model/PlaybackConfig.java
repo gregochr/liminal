@@ -66,6 +66,24 @@ public class PlaybackConfig {
     // Spotify Connect — single device
     private String spotifyDeviceId;
 
+    // Philips Hue
+    @Builder.Default
+    private boolean hueEnabled = false;
+
+    private String hueBridgeIp;
+
+    private String hueAppKey;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "playback_config_hue_rooms", joinColumns = @JoinColumn(name = "playback_config_id"))
+    @Column(name = "hue_room_id")
+    private List<String> hueRoomIds;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "playback_config_hue_room_names", joinColumns = @JoinColumn(name = "playback_config_id"))
+    @Column(name = "hue_room_name")
+    private List<String> hueRoomNames;
+
     // Sleep defaults
     @Builder.Default
     private Integer sleepRampMinutes = 35;

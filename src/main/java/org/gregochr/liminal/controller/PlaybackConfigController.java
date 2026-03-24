@@ -1,5 +1,6 @@
 package org.gregochr.liminal.controller;
 
+import org.gregochr.liminal.model.HueDevice;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.service.PlaybackConfigService;
@@ -46,6 +47,22 @@ public class PlaybackConfigController {
     public PlaybackConfig toggleSonos(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
         return configService.toggleSonos(resolveCurrentUserId(), enabled);
+    }
+
+    @PatchMapping("/services/hue")
+    public ResponseEntity<?> toggleHue(@RequestBody Map<String, Boolean> body) {
+        boolean enabled = body.getOrDefault("enabled", false);
+        try {
+            PlaybackConfig config = configService.toggleHue(resolveCurrentUserId(), enabled);
+            return ResponseEntity.ok(config);
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/devices/hue")
+    public List<HueDevice> getHueRooms() {
+        return configService.getHueRooms(resolveCurrentUserId());
     }
 
     @PatchMapping("/services/spotify")

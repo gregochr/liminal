@@ -44,6 +44,9 @@ public class AlarmJob extends QuartzJobBean {
     @Autowired @Setter
     private SseEmitterService sseEmitterService;
 
+    @Autowired @Setter
+    private HueService hueService;
+
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
         long alarmId = context.getMergedJobDataMap().getLong(ALARM_ID_KEY);
@@ -117,6 +120,16 @@ public class AlarmJob extends QuartzJobBean {
         playbackService.setVolume(deviceIds, alarm.getStartVolume(), config);
         log.info("Wake initial volume set — alarmId={}, volume={}%, devices=[{}]",
                 alarm.getId(), alarm.getStartVolume(), String.join(", ", deviceIds));
+
+        if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+            try {
+                hueService.setOn(config.getHueRoomIds(), true, config);
+                hueService.setBrightness(config.getHueRoomIds(), alarm.getStartVolume(), config);
+                log.info("Wake Hue lights on — alarmId={}, brightness={}%", alarm.getId(), alarm.getStartVolume());
+            } catch (Exception e) {
+                log.warn("Hue setup failed at wake start — alarmId={}: {}", alarm.getId(), e.getMessage());
+            }
+        }
     }
 
     void rampVolume(Alarm alarm, PlaybackConfig config, Long userId) {
@@ -161,6 +174,14 @@ public class AlarmJob extends QuartzJobBean {
 
             playbackService.setVolume(deviceIds, currentVolume, config);
             log.info("Wake ramp — alarmId={}, volume={}%, step={}/{}", alarm.getId(), currentVolume, i, steps);
+
+            if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+                try {
+                    hueService.setBrightness(config.getHueRoomIds(), currentVolume, config);
+                } catch (Exception e) {
+                    log.warn("Hue setBrightness failed — alarmId={}, step={}: {}", alarm.getId(), i, e.getMessage());
+                }
+            }
 
             // Update tracked state and emit progress
             WakeRampState state = new WakeRampState(alarm.getId(), userId, currentVolume, targetVol, i, steps, rampMinutes);

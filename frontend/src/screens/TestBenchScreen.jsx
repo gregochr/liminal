@@ -17,6 +17,9 @@ export default function TestBenchScreen({ currentUser }) {
   const [chaosFailNextN, setChaosFailNextN] = useState(5);
   const [chaosBlackoutDuration, setChaosBlackoutDuration] = useState(30);
   const [chaosCallbackBlockDuration, setChaosCallbackBlockDuration] = useState(300);
+  const [hueChaosFadeFailureRate, setHueChaosFadeFailureRate] = useState(0);
+  const [hueChaosFailNextN, setHueChaosFailNextN] = useState(5);
+  const [hueChaosUnreachableDuration, setHueChaosUnreachableDuration] = useState(60);
   const rampRef = useRef(null);
   const volumeDebounceRef = useRef(null);
 
@@ -453,11 +456,141 @@ export default function TestBenchScreen({ currentUser }) {
             </div>
             <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px'}} disabled>N/A</button>
           </div>
+        </div>
+      </div>
 
-          {/* Clear all */}
+      {/* Hue Chaos */}
+      <div className="config-section">
+        <div className="section-title" style={{marginBottom:12}}>
+          Hue
+          {chaosStatus?.hue?.anyActive && (
+            <span style={{marginLeft:8, fontSize:11, color:'#C53030', fontWeight:600}}>ACTIVE</span>
+          )}
+        </div>
+
+        {chaosStatus?.hue?.anyActive && (
+          <div style={{background:'rgba(229,62,62,0.08)', border:'1px solid rgba(229,62,62,0.2)', borderRadius:8, padding:'8px 12px', marginBottom:10, fontSize:11, color:'#C53030'}}>
+            Hue chaos active
+            {chaosStatus.hue.stepFailureRate > 0 && ` · failure rate ${Math.round(chaosStatus.hue.stepFailureRate * 100)}%`}
+            {chaosStatus.hue.failNextSteps > 0 && ` · fail next ${chaosStatus.hue.failNextSteps}`}
+            {chaosStatus.hue.bridgeUnreachable && ' · bridge unreachable'}
+            {chaosStatus.hue.authKilled && ' · auth killed'}
+            {chaosStatus.hue.ctRejected && ' · CT rejected'}
+          </div>
+        )}
+
+        <div className="config-card">
+          {/* Brightness step failure rate */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <div style={{display:'flex', justifyContent:'space-between'}}>
+              <span className="config-name">Brightness Step Failure Rate</span>
+              <span className="config-value" style={{fontWeight:600, color:'#C53030'}}>{Math.round(hueChaosFadeFailureRate * 100)}%</span>
+            </div>
+            <div className="config-value" style={{fontSize:10}}>Randomly fails Hue PUT calls. Each scheduled fade step rolls independently. Missed steps are visually masked by transition smoothing.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="range" min={0} max={100} value={Math.round(hueChaosFadeFailureRate * 100)}
+                onChange={e => setHueChaosFadeFailureRate(Number(e.target.value) / 100)}
+                style={{flex:1, accentColor:'#C53030'}} />
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.hue.setStepFailureRate(hueChaosFadeFailureRate); log(`Chaos Hue: step failure rate ${Math.round(hueChaosFadeFailureRate * 100)}%`); loadChaosStatus(); }}>
+                Set
+              </button>
+            </div>
+          </div>
+
+          {/* Fail next N steps */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <span className="config-name">Fail Next N Steps</span>
+            <div className="config-value" style={{fontSize:10}}>Fails exactly N consecutive Hue commands then stops. Simulates a brief bridge hiccup. Next successful step snaps to correct curve position.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="number" min={1} max={50} value={hueChaosFailNextN}
+                onChange={e => setHueChaosFailNextN(Number(e.target.value))}
+                style={{width:60, padding:'4px 8px', borderRadius:6, border:'1px solid var(--border)', background:'var(--surface)', color:'var(--text)', fontSize:12}} />
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.hue.failNext(hueChaosFailNextN); log(`Chaos Hue: fail next ${hueChaosFailNextN} steps`); loadChaosStatus(); }}>
+                Fail Next
+              </button>
+            </div>
+          </div>
+
+          {/* Bridge unreachable */}
+          <div className="config-row" style={{flexDirection:'column', alignItems:'stretch', gap:6}}>
+            <span className="config-name">Bridge Unreachable</span>
+            <div className="config-value" style={{fontSize:10}}>Fails all Hue calls for N seconds. Simulates bridge reboot or LAN blip. Fade scheduler keeps running — next step after recovery sends correct curve position.</div>
+            <div style={{display:'flex', gap:8, alignItems:'center'}}>
+              <input type="number" min={5} max={600} value={hueChaosUnreachableDuration}
+                onChange={e => setHueChaosUnreachableDuration(Number(e.target.value))}
+                style={{width:60, padding:'4px 8px', borderRadius:6, border:'1px solid var(--border)', background:'var(--surface)', color:'var(--text)', fontSize:12}} />
+              <span className="config-value" style={{fontSize:11}}>seconds</span>
+              <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+                onClick={async () => { await chaosApi.hue.bridgeUnreachable(hueChaosUnreachableDuration); log(`Chaos Hue: bridge unreachable for ${hueChaosUnreachableDuration}s`); loadChaosStatus(); }}>
+                Disconnect
+              </button>
+            </div>
+          </div>
+
+          {/* Kill auth */}
+          <div className="config-row" style={{justifyContent:'space-between'}}>
+            <div>
+              <div className="config-name">Kill Bridge Auth</div>
+              <div className="config-value" style={{fontSize:10}}>Simulates 401 Unauthorized — bridge reset or username corruption. Fade should degrade gracefully to music-only.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              onClick={async () => { await chaosApi.hue.killAuth(); log('Chaos Hue: auth killed'); loadChaosStatus(); }}>
+              Kill
+            </button>
+          </div>
+
+          {/* Bulb unresponsive — physical test only */}
+          <div className="config-row" style={{justifyContent:'space-between', opacity:0.35, pointerEvents:'none'}}>
+            <div>
+              <div className="config-name">Bulb Unresponsive</div>
+              <div className="config-value" style={{fontSize:10}}>Physical test only — Liminal uses group commands exclusively. Turn off one bulb's power and observe the others continue fading.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px'}} disabled>Physical</button>
+          </div>
+
+          {/* CT rejection */}
+          <div className="config-row" style={{justifyContent:'space-between'}}>
+            <div>
+              <div className="config-name">Colour Temp Rejection</div>
+              <div className="config-value" style={{fontSize:10}}>Strips CT from all Hue commands, sending brightness only. Tests that brightness fades correctly even if colour temperature fails.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)',
+                background: chaosStatus?.hue?.ctRejected ? 'rgba(229,62,62,0.12)' : undefined}}
+              onClick={async () => { await chaosApi.hue.rejectCt(); log(`Chaos Hue: CT rejection ${chaosStatus?.hue?.ctRejected ? 'off' : 'on'}`); loadChaosStatus(); }}>
+              {chaosStatus?.hue?.ctRejected ? 'Restore CT' : 'Reject CT'}
+            </button>
+          </div>
+
+          {/* External override */}
+          <div className="config-row" style={{justifyContent:'space-between'}}>
+            <div>
+              <div className="config-name">External Override</div>
+              <div className="config-value" style={{fontSize:10}}>Sends full-brightness cool-white to Hue group — simulates another app interfering mid-fade. Next fade step should reassert the curve position.</div>
+            </div>
+            <button className="btn btn-ghost" style={{fontSize:11, padding:'3px 10px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              onClick={async () => { await chaosApi.hue.externalOverride(1); log('Chaos Hue: external override sent'); }}>
+              Override
+            </button>
+          </div>
+
+          {/* Clear Hue chaos */}
           <div className="config-row" style={{justifyContent:'center', paddingTop:4}}>
             <button className="btn btn-ghost" style={{fontSize:12, padding:'6px 16px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
-              onClick={async () => { await chaosApi.clearAll(); setChaosFailureRate(0); log('Chaos: all cleared'); loadChaosStatus(); }}>
+              onClick={async () => { await chaosApi.hue.clearAll(); setHueChaosFadeFailureRate(0); log('Chaos Hue: cleared'); loadChaosStatus(); }}>
+              Clear Hue Chaos
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Clear all chaos */}
+      <div className="config-section">
+        <div className="config-card">
+          <div className="config-row" style={{justifyContent:'center', paddingTop:4}}>
+            <button className="btn btn-ghost" style={{fontSize:12, padding:'6px 16px', color:'#C53030', border:'1px solid rgba(229,62,62,0.3)'}}
+              onClick={async () => { await chaosApi.clearAll(); setChaosFailureRate(0); setHueChaosFadeFailureRate(0); log('Chaos: all cleared (Sonos + Hue)'); loadChaosStatus(); }}>
               Clear All Chaos
             </button>
           </div>

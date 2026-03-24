@@ -1,6 +1,9 @@
 package org.gregochr.liminal.controller;
 
+import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.service.ChaosConfig;
+import org.gregochr.liminal.service.HueChaosConfig;
+import org.gregochr.liminal.service.HueService;
 import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.liminal.service.SonosPlaybackService;
 import org.springframework.http.ResponseEntity;
@@ -14,16 +17,27 @@ import java.util.Map;
 public class ChaosController {
 
     private final ChaosConfig chaosConfig;
+    private final HueChaosConfig hueChaosConfig;
     private final SonosEventService sonosEventService;
     private final SonosPlaybackService sonosPlaybackService;
+    private final HueService hueService;
+    private final PlaybackConfigRepository configRepository;
 
     public ChaosController(ChaosConfig chaosConfig,
+                           HueChaosConfig hueChaosConfig,
                            SonosEventService sonosEventService,
-                           SonosPlaybackService sonosPlaybackService) {
+                           SonosPlaybackService sonosPlaybackService,
+                           HueService hueService,
+                           PlaybackConfigRepository configRepository) {
         this.chaosConfig = chaosConfig;
+        this.hueChaosConfig = hueChaosConfig;
         this.sonosEventService = sonosEventService;
         this.sonosPlaybackService = sonosPlaybackService;
+        this.hueService = hueService;
+        this.configRepository = configRepository;
     }
+
+    // -- Sonos chaos --
 
     @PostMapping("/failure-rate")
     public ResponseEntity<Void> setFailureRate(@RequestBody Map<String, Double> body) {
@@ -71,12 +85,66 @@ public class ChaosController {
         return ResponseEntity.ok().build();
     }
 
+    // -- Hue chaos --
+
+    @PostMapping("/hue/step-failure-rate")
+    public ResponseEntity<Void> hueSetStepFailureRate(@RequestBody Map<String, Double> body) {
+        hueChaosConfig.setStepFailureRate(body.getOrDefault("rate", 0.0));
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/hue/fail-next")
+    public ResponseEntity<Void> hueFailNext(@RequestBody Map<String, Integer> body) {
+        hueChaosConfig.setFailNextSteps(body.getOrDefault("steps", 0));
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/hue/bridge-unreachable")
+    public ResponseEntity<Void> hueBridgeUnreachable(@RequestBody Map<String, Integer> body) {
+        hueChaosConfig.setBridgeUnreachable(body.getOrDefault("seconds", 60));
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/hue/kill-auth")
+    public ResponseEntity<Void> hueKillAuth() {
+        hueChaosConfig.killAuth();
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/hue/reject-ct")
+    public ResponseEntity<Void> hueRejectCt() {
+        hueChaosConfig.setCTRejected(!hueChaosConfig.isCtRejected());
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/hue/external-override")
+    public ResponseEntity<Void> hueExternalOverride(@RequestBody Map<String, Long> body) {
+        Long userId = body.get("userId");
+        if (userId == null) {
+            return ResponseEntity.badRequest().build();
+        }
+        configRepository.findByUserId(userId).ifPresent(config ->
+                hueService.sendExternalOverride(config));
+        return ResponseEntity.ok().build();
+    }
+
+    @DeleteMapping("/hue")
+    public ResponseEntity<Void> clearHueChaos() {
+        hueChaosConfig.clearAll();
+        return ResponseEntity.ok().build();
+    }
+
+    // -- Clear all (Sonos + Hue) --
+
     @DeleteMapping
     public ResponseEntity<Void> clearAll() {
         chaosConfig.clearAll();
+        hueChaosConfig.clearAll();
         sonosEventService.clearChaos();
         return ResponseEntity.ok().build();
     }
+
+    // -- Status --
 
     @GetMapping
     public Map<String, Object> getStatus() {
@@ -87,6 +155,15 @@ public class ChaosController {
                 "networkBlackedOut", chaosConfig.isNetworkBlackedOut(),
                 "callbacksBlocked", sonosEventService.isCallbackBlocked(),
                 "anyActive", chaosConfig.isAnyActive() || sonosEventService.isCallbackBlocked()
+                        || hueChaosConfig.isAnyActive(),
+                "hue", Map.of(
+                        "stepFailureRate", hueChaosConfig.getStepFailureRate(),
+                        "failNextSteps", hueChaosConfig.getFailNextSteps(),
+                        "bridgeUnreachable", hueChaosConfig.isBridgeUnreachable(),
+                        "authKilled", hueChaosConfig.isAuthKilled(),
+                        "ctRejected", hueChaosConfig.isCtRejected(),
+                        "anyActive", hueChaosConfig.isAnyActive()
+                )
         );
     }
 }

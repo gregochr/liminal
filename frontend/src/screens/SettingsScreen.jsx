@@ -4,6 +4,7 @@ import { CLASSIC_FM_STREAMS, SONOS_LOGO_SVG, SPOTIFY_LOGO_SVG } from '../constan
 import StreamPicker from '../components/StreamPicker.jsx';
 import DevicePicker from '../components/DevicePicker.jsx';
 import DuskCurveGraph from '../components/DuskCurveGraph.jsx';
+import HueLightPicker from '../components/HueLightPicker.jsx';
 
 export default function SettingsScreen({ playbackConfig, onConfigUpdate, currentUser, onLogout }) {
   const [healthStatus, setHealthStatus] = useState('checking');
@@ -19,6 +20,11 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
   const [failureAlertsEnabled, setFailureAlertsEnabled] = useState(true);
   const [households, setHouseholds] = useState([]);
   const [showHouseholdPicker, setShowHouseholdPicker] = useState(false);
+  const [hueRooms, setHueRooms] = useState([]);
+  const [showHueLightPicker, setShowHueLightPicker] = useState(false);
+  const [showHueConfigure, setShowHueConfigure] = useState(false);
+  const [hueBridgeIpInput, setHueBridgeIpInput] = useState('');
+  const [hueAppKeyInput, setHueAppKeyInput] = useState('');
 
   const cfg = playbackConfig || {};
 
@@ -26,6 +32,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
     checkHealth();
     loadDevices();
     loadHouseholds();
+    if (cfg.hueEnabled) loadHueRooms();
   }, []);
 
   const checkHealth = async () => {
@@ -49,6 +56,52 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setHouseholds(h || []);
     } catch {
       setHouseholds([]);
+    }
+  };
+
+  const loadHueRooms = async () => {
+    try {
+      const r = await configApi.hueRooms();
+      setHueRooms(r || []);
+    } catch {
+      setHueRooms([]);
+    }
+  };
+
+  const toggleHue = async (enabled) => {
+    try {
+      await configApi.toggleHue(enabled);
+      onConfigUpdate();
+      if (enabled) loadHueRooms();
+    } catch (e) {
+      if (e.status === 409) alert('Configure Hue bridge IP and app key first.');
+      console.error('Toggle Hue failed:', e);
+    }
+  };
+
+  const configureHue = async () => {
+    try {
+      await configApi.update({
+        ...cfg,
+        hueBridgeIp: hueBridgeIpInput.trim(),
+        hueAppKey: hueAppKeyInput.trim(),
+        hueEnabled: true,
+      });
+      setShowHueConfigure(false);
+      onConfigUpdate();
+      loadHueRooms();
+    } catch (e) {
+      console.error('Configure Hue failed:', e);
+    }
+  };
+
+  const saveHueRooms = async (roomIds, roomNames) => {
+    try {
+      await configApi.update({ ...cfg, hueRoomIds: roomIds, hueRoomNames: roomNames });
+      setShowHueLightPicker(false);
+      onConfigUpdate();
+    } catch (e) {
+      console.error('Save Hue rooms failed:', e);
     }
   };
 
@@ -177,6 +230,14 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
     ? (CLASSIC_FM_STREAMS.find(s => s.id === cfg.sleepStreamId)?.name || 'Not configured')
     : (cfg.sleepPlaylistId || 'Not configured');
 
+  const hueConfigured = !!(cfg.hueBridgeIp);
+
+  const hueRoomLabel = () => {
+    if (!cfg.hueRoomNames?.length && !cfg.hueRoomIds?.length) return 'None selected';
+    const names = cfg.hueRoomNames?.length ? cfg.hueRoomNames : cfg.hueRoomIds;
+    return names.join(', ');
+  };
+
   const deviceLabel = () => {
     const parts = [];
     if (cfg.sonosDeviceIds?.length > 0) {
@@ -256,6 +317,44 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
               </label>
             )}
           </div>
+          <div className="config-row" style={{flexWrap:'wrap', gap:6}}>
+            <div className="config-icon amber">
+              <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/><circle cx="12" cy="12" r="4"/></svg>
+            </div>
+            <div className="config-label" style={{flex:1}}>
+              <div className="config-name">Philips Hue</div>
+              <div className="config-value">
+                {!hueConfigured ? 'Not configured' : cfg.hueEnabled ? 'Enabled' : 'Configured \u00B7 disabled'}
+              </div>
+            </div>
+            {!hueConfigured ? (
+              <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
+                <button
+                  className="btn btn-primary"
+                  style={{fontSize:12, padding:'4px 12px', marginLeft:'auto'}}
+                  onClick={() => { setHueBridgeIpInput(''); setHueAppKeyInput(''); setShowHueConfigure(true); }}
+                >Configure</button>
+                <div className="btn-hint">Bridge IP + key</div>
+              </div>
+            ) : (
+              <label className="alarm-toggle" onClick={e => e.stopPropagation()}>
+                <input type="checkbox" checked={cfg.hueEnabled || false} onChange={e => toggleHue(e.target.checked)} />
+                <span className="toggle-track" />
+              </label>
+            )}
+          </div>
+          {hueConfigured && (
+            <div className="config-row actionable" onClick={() => { setHueBridgeIpInput(cfg.hueBridgeIp || ''); setHueAppKeyInput(cfg.hueAppKey || ''); setShowHueConfigure(true); }}>
+              <div className="config-icon" style={{background:'var(--surface-raised)'}}>
+                <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 0 0 4.93 19.07M4.93 4.93A10 10 0 0 0 19.07 19.07"/></svg>
+              </div>
+              <div className="config-label">
+                <div className="config-name">Bridge</div>
+                <div className="config-value">{cfg.hueBridgeIp}</div>
+              </div>
+              <div className="config-chevron"><svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -293,6 +392,18 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             </div>
             <div className="config-chevron"><svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
           </div>
+          {cfg.hueEnabled && (
+            <div className="config-row actionable" onClick={() => { loadHueRooms(); setShowHueLightPicker(true); }}>
+              <div className="config-icon amber">
+                <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/><circle cx="12" cy="12" r="4"/></svg>
+              </div>
+              <div className="config-label">
+                <div className="config-name">Hue Rooms</div>
+                <div className="config-value">{hueRoomLabel()}</div>
+              </div>
+              <div className="config-chevron"><svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -457,6 +568,52 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             </div>
           </div>
         </div>
+      )}
+
+      {showHueConfigure && (
+        <div className="modal-overlay" onClick={() => setShowHueConfigure(false)}>
+          <div className="modal" onClick={e => e.stopPropagation()}>
+            <div className="modal-handle" />
+            <div className="modal-title">Philips Hue Bridge</div>
+            <div className="form-group">
+              <label className="form-label">Bridge IP Address</label>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="e.g. 192.168.1.100"
+                value={hueBridgeIpInput}
+                onChange={e => setHueBridgeIpInput(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Application Key</label>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="Hue CLIP v2 app key"
+                value={hueAppKeyInput}
+                onChange={e => setHueAppKeyInput(e.target.value)}
+              />
+            </div>
+            <div className="btn-row">
+              <button className="btn btn-ghost" onClick={() => setShowHueConfigure(false)}>Cancel</button>
+              <button
+                className="btn btn-primary"
+                disabled={!hueBridgeIpInput.trim() || !hueAppKeyInput.trim()}
+                onClick={configureHue}
+              >Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showHueLightPicker && (
+        <HueLightPicker
+          rooms={hueRooms}
+          initialRoomIds={cfg.hueRoomIds || []}
+          onSave={saveHueRooms}
+          onCancel={() => setShowHueLightPicker(false)}
+        />
       )}
 
       {showDevicePicker && (

@@ -43,6 +43,8 @@ public class SleepService {
     private final SonosEventService sonosEventService;
     private final SonosSubscriptionClient sonosSubscriptionClient;
     private final NotificationService notificationService;
+    private final HueService hueService;
+    private final DuskLightFadeScheduler duskLightFadeScheduler;
 
     private final Map<Long, SleepRampState> activeSleepSessions = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newCachedThreadPool();
@@ -54,7 +56,9 @@ public class SleepService {
                         SseEmitterService sseEmitterService,
                         SonosEventService sonosEventService,
                         SonosSubscriptionClient sonosSubscriptionClient,
-                        NotificationService notificationService) {
+                        NotificationService notificationService,
+                        HueService hueService,
+                        DuskLightFadeScheduler duskLightFadeScheduler) {
         this.configRepository = configRepository;
         this.userRepository = userRepository;
         this.sonosPlaybackService = sonosPlaybackService;
@@ -63,6 +67,8 @@ public class SleepService {
         this.sonosEventService = sonosEventService;
         this.sonosSubscriptionClient = sonosSubscriptionClient;
         this.notificationService = notificationService;
+        this.hueService = hueService;
+        this.duskLightFadeScheduler = duskLightFadeScheduler;
     }
 
     public void startSleep(Long userId) {
@@ -116,6 +122,16 @@ public class SleepService {
             } catch (Exception e) {
                 log.warn("Sleep pause failed — user={}, service={}, devices=[{}]: {}",
                         userId, config.getSleepServiceType(), stopDeviceLabel, e.getMessage());
+            }
+
+            if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+                try {
+                    duskLightFadeScheduler.cancelFade(userId);
+                    hueService.setOn(config.getHueRoomIds(), false, config);
+                    log.info("Sleep stopped — Dusk fade cancelled, Hue lights off — user={}", userId);
+                } catch (Exception e) {
+                    log.warn("Hue stop failed — user={}: {}", userId, e.getMessage());
+                }
             }
         }
     }
@@ -198,6 +214,17 @@ public class SleepService {
             log.info("Sleep ramp plan — user={}, from={}%, steps={}, curve={}, fade={}min",
                     username, startVolume, steps, curve.name(), rampMinutes);
 
+            // Kick off Dusk light fade — fires independently via Quartz, never blocks music ramp
+            if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+                try {
+                    // Convert speaker volume (0-100%) to Hue brightness (1-254)
+                    int startBri = Math.max(1, Math.round(startVolume * 254.0f / 100));
+                    duskLightFadeScheduler.startFade(userId, config, startBri, rampMinutes);
+                } catch (Exception e) {
+                    log.warn("Dusk fade schedule failed — user={}: {}", username, e.getMessage());
+                }
+            }
+
             int consecutiveErrors = 0;
             boolean struggling = false;
 
@@ -273,6 +300,12 @@ public class SleepService {
             } catch (Exception e) {
                 log.warn("Sleep pause at ramp end failed — user={}: {}", username, e.getMessage());
             }
+
+            // Dusk fade jobs handle Hue lights independently — cancel any remaining in case they are still queued
+            if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+                duskLightFadeScheduler.cancelFade(userId);
+            }
+
             log.info("Sleep complete — user={}, playback stopped after {}min fade", username, rampMinutes);
 
             sseEmitterService.sendToUser(userId, "sleep:stopped", Map.of("reason", "complete"));

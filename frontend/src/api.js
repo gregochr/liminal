@@ -92,7 +92,9 @@ export const config = {
   update: (cfg) => request('PUT', '/api/config', cfg),
   toggleSonos: (enabled) => request('PATCH', '/api/config/services/sonos', { enabled }),
   toggleSpotify: (enabled) => request('PATCH', '/api/config/services/spotify', { enabled }),
+  toggleHue: (enabled) => request('PATCH', '/api/config/services/hue', { enabled }),
   devices: () => request('GET', '/api/config/devices'),
+  hueRooms: () => request('GET', '/api/config/devices/hue'),
   households: () => request('GET', '/api/config/households'),
   setHousehold: (householdId) => request('PATCH', '/api/config/household', { householdId }),
   testPlayback: (deviceIds, type, streamId, volume) =>
@@ -130,4 +132,13 @@ export const chaos = {
   networkBlackout: (durationSeconds) => request('POST', '/api/test-bench/chaos/network-blackout', { durationSeconds }),
   blockCallbacks: (durationSeconds) => request('POST', '/api/test-bench/chaos/block-callbacks', { durationSeconds }),
   clearAll: () => request('DELETE', '/api/test-bench/chaos'),
+  hue: {
+    setStepFailureRate: (rate) => request('POST', '/api/test-bench/chaos/hue/step-failure-rate', { rate }),
+    failNext: (steps) => request('POST', '/api/test-bench/chaos/hue/fail-next', { steps }),
+    bridgeUnreachable: (seconds) => request('POST', '/api/test-bench/chaos/hue/bridge-unreachable', { seconds }),
+    killAuth: () => request('POST', '/api/test-bench/chaos/hue/kill-auth'),
+    rejectCt: () => request('POST', '/api/test-bench/chaos/hue/reject-ct'),
+    externalOverride: (userId) => request('POST', '/api/test-bench/chaos/hue/external-override', { userId }),
+    clearAll: () => request('DELETE', '/api/test-bench/chaos/hue'),
+  },
 };

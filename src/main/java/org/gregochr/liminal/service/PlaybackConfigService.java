@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.model.HueDevice;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.model.User;
@@ -23,15 +24,18 @@ public class PlaybackConfigService {
     private final UserRepository userRepository;
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
+    private final HueService hueService;
 
     public PlaybackConfigService(PlaybackConfigRepository configRepository,
                                  UserRepository userRepository,
                                  SonosPlaybackService sonosPlaybackService,
-                                 SpotifyPlaybackService spotifyPlaybackService) {
+                                 SpotifyPlaybackService spotifyPlaybackService,
+                                 HueService hueService) {
         this.configRepository = configRepository;
         this.userRepository = userRepository;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
+        this.hueService = hueService;
     }
 
     public PlaybackConfig getConfig(Long userId) {
@@ -67,6 +71,13 @@ public class PlaybackConfigService {
             changes.add("sleepRampMinutes " + existing.getSleepRampMinutes() + "→" + updated.getSleepRampMinutes());
         if (changed(existing.getSleepFadeCurve(), updated.getSleepFadeCurve()))
             changes.add("sleepFadeCurve " + existing.getSleepFadeCurve() + "→" + updated.getSleepFadeCurve());
+        if (changed(existing.getHueBridgeIp(), updated.getHueBridgeIp()))
+            changes.add("hueBridgeIp " + existing.getHueBridgeIp() + "→" + updated.getHueBridgeIp());
+        if (changed(existing.getHueRoomIds(), updated.getHueRoomIds())) {
+            String oldLabel = describeDevices(existing.getHueRoomNames(), existing.getHueRoomIds());
+            String newLabel = describeDevices(updated.getHueRoomNames(), updated.getHueRoomIds());
+            changes.add("hueRooms " + oldLabel + "→" + newLabel);
+        }
 
         existing.setWakeServiceType(updated.getWakeServiceType());
         existing.setWakeStreamId(updated.getWakeStreamId());
@@ -83,6 +94,12 @@ public class PlaybackConfigService {
         if (updated.getSleepFadeCurve() != null) {
             existing.setSleepFadeCurve(updated.getSleepFadeCurve());
         }
+        existing.setHueBridgeIp(updated.getHueBridgeIp());
+        if (updated.getHueAppKey() != null) {
+            existing.setHueAppKey(updated.getHueAppKey());
+        }
+        existing.setHueRoomIds(updated.getHueRoomIds());
+        existing.setHueRoomNames(updated.getHueRoomNames());
 
         PlaybackConfig saved = configRepository.save(existing);
         String diff = changes.length() > 0 ? changes.toString() : "no changes";
@@ -107,6 +124,20 @@ public class PlaybackConfigService {
         config.setSpotifyEnabled(enabled);
         log.info("Config updated — user={}, changed: spotifyEnabled→{}", resolveUsername(userId), enabled);
         return configRepository.save(config);
+    }
+
+    public PlaybackConfig toggleHue(Long userId, boolean enabled) {
+        PlaybackConfig config = getConfig(userId);
+        if (enabled && !hueService.isConfigured(config)) {
+            throw new IllegalStateException("Configure Hue bridge IP and app key first.");
+        }
+        config.setHueEnabled(enabled);
+        log.info("Config updated — user={}, changed: hueEnabled→{}", resolveUsername(userId), enabled);
+        return configRepository.save(config);
+    }
+
+    public List<HueDevice> getHueRooms(Long userId) {
+        return hueService.getAvailableRooms(getConfig(userId));
     }
 
     public List<Map<String, String>> getHouseholds(Long userId) {

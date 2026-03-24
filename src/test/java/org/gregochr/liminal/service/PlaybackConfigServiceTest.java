@@ -26,12 +26,13 @@ class PlaybackConfigServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private SonosPlaybackService sonosPlaybackService;
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
+    @Mock private HueService hueService;
 
     private PlaybackConfigService service;
 
     @BeforeEach
     void setUp() {
-        service = new PlaybackConfigService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService);
+        service = new PlaybackConfigService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService, hueService);
     }
 
     // -- getConfig --

@@ -30,13 +30,16 @@ class SleepServiceTest {
     @Mock private SonosEventService sonosEventService;
     @Mock private SonosSubscriptionClient sonosSubscriptionClient;
     @Mock private NotificationService notificationService;
+    @Mock private HueService hueService;
+    @Mock private DuskLightFadeScheduler duskLightFadeScheduler;
 
     private SleepService service;
 
     @BeforeEach
     void setUp() {
         service = new SleepService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService,
-                sseEmitterService, sonosEventService, sonosSubscriptionClient, notificationService) {
+                sseEmitterService, sonosEventService, sonosSubscriptionClient, notificationService,
+                hueService, duskLightFadeScheduler) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
@@ -172,7 +175,8 @@ class SleepServiceTest {
         // Override sleep() to remove active session on first call — simulates user stop
         SleepService stoppingService = new SleepService(configRepository, userRepository,
                 sonosPlaybackService, spotifyPlaybackService, sseEmitterService,
-                sonosEventService, sonosSubscriptionClient, notificationService) {
+                sonosEventService, sonosSubscriptionClient, notificationService,
+                hueService, duskLightFadeScheduler) {
             private boolean first = true;
             @Override
             void sleep(long millis) {
