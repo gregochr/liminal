@@ -35,3 +35,51 @@ vapid:
 
 jwt:
   secret: ${JWT_SECRET:default-dev-secret-that-is-at-least-32-bytes-long}
+
+# ---------------------------------------------------------------------------
+# Resilience4j
+# CB wraps Retry (order 1 < order 2) so retries are invisible to the circuit.
+# ---------------------------------------------------------------------------
+resilience4j:
+  circuitbreaker:
+    circuit-breaker-aspect-order: 1
+    instances:
+      sonos:
+        register-health-indicator: true
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+        slow-call-duration-threshold: 10s
+        slow-call-rate-threshold: 80
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
+      spotify:
+        register-health-indicator: true
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 3
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
+          - java.lang.IllegalStateException
+      hue:
+        register-health-indicator: true
+        sliding-window-size: 10
+        failure-rate-threshold: 60
+        wait-duration-in-open-state: 60s
+        permitted-number-of-calls-in-half-open-state: 2
+        slow-call-duration-threshold: 5s
+        slow-call-rate-threshold: 80
+  retry:
+    retry-aspect-order: 2
+    instances:
+      spotify:
+        max-attempts: 3
+        wait-duration: 500ms
+        exponential-backoff-multiplier: 2
+        randomized-wait-factor: 0.2
+        ignore-exceptions:
+          - java.lang.IllegalArgumentException
+          - java.lang.IllegalStateException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException

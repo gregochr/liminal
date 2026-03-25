@@ -247,31 +247,6 @@ class SpotifyPlaybackServiceTest {
         assertThat(result).isEmpty();
     }
 
-    // -- Retry --
-
-    @Test
-    void executeWithRetry_succeedsAfterTransientFailure() {
-        int[] count = {0};
-        service.executeWithRetry(() -> {
-            count[0]++;
-            if (count[0] < 2) {
-                throw new RuntimeException("Transient error");
-            }
-        });
-
-        assertThat(count[0]).isEqualTo(2);
-    }
-
-    @Test
-    void executeWithRetry_throwsAfterMaxRetries() {
-        assertThatThrownBy(() ->
-                service.executeWithRetry(() -> {
-                    throw new RuntimeException("Persistent error");
-                }))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessage("Persistent error");
-    }
-
     // -- Helpers --
 
     private void stubTokenRefresh() {

@@ -1,6 +1,9 @@
 package org.gregochr.liminal.service;
 
 import gregochr.hue.client.HueBridgeClient;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.JobDataMap;
@@ -35,6 +38,9 @@ public class HueFadeStepJob extends QuartzJobBean {
     @Autowired @Setter
     private HueChaosConfig hueChaosConfig;
 
+    @Autowired @Setter
+    private CircuitBreakerRegistry circuitBreakerRegistry;
+
     public static final String KEY_BRIDGE_IP         = "bridgeIp";
     public static final String KEY_APP_KEY           = "appKey";
     public static final String KEY_GROUPED_LIGHT_IDS = "groupedLightIds";
@@ -66,6 +72,9 @@ public class HueFadeStepJob extends QuartzJobBean {
 
         HueBridgeClient client = HueBridgeClient.create(bridgeIp, appKey);
         boolean rejectCt = hueChaosConfig != null && hueChaosConfig.isCtRejected();
+        CircuitBreaker cb = circuitBreakerRegistry != null
+                ? circuitBreakerRegistry.circuitBreaker("hue")
+                : CircuitBreaker.ofDefaults("hue-fallback");
 
         for (String glId : ids) {
             try {
@@ -74,19 +83,24 @@ public class HueFadeStepJob extends QuartzJobBean {
                     continue;
                 }
 
-                if (brightness == 0) {
-                    client.turnGroupLightOff(glId, transitionDs);
-                    log.debug("Hue fade — off, glId={}, transition={}ds", glId, transitionDs);
-                } else if (rejectCt) {
-                    // Chaos: strip colour temperature — send brightness only
-                    int brightnessPct = Math.round(brightness * 100f / 254);
-                    client.setBrightness(glId, brightnessPct);
-                    log.warn("[CHAOS] Hue CT rejected — glId={}, brightness-only={}%", glId, brightnessPct);
-                } else {
-                    client.setGroupLightState(glId, brightness, colorTempMireds, transitionDs);
-                    log.debug("Hue fade — bri={}, ct={}mir, glId={}, transition={}ds",
-                            brightness, colorTempMireds, glId, transitionDs);
-                }
+                final String glIdFinal = glId;
+                cb.executeRunnable(() -> {
+                    if (brightness == 0) {
+                        client.turnGroupLightOff(glIdFinal, transitionDs);
+                        log.debug("Hue fade — off, glId={}, transition={}ds", glIdFinal, transitionDs);
+                    } else if (rejectCt) {
+                        // Chaos: strip colour temperature — send brightness only
+                        int brightnessPct = Math.round(brightness * 100f / 254);
+                        client.setBrightness(glIdFinal, brightnessPct);
+                        log.warn("[CHAOS] Hue CT rejected — glId={}, brightness-only={}%", glIdFinal, brightnessPct);
+                    } else {
+                        client.setGroupLightState(glIdFinal, brightness, colorTempMireds, transitionDs);
+                        log.debug("Hue fade — bri={}, ct={}mir, glId={}, transition={}ds",
+                                brightness, colorTempMireds, glIdFinal, transitionDs);
+                    }
+                });
+            } catch (CallNotPermittedException e) {
+                log.warn("Hue CB open — glId={}, bri={}, skipping step", glId, brightness);
             } catch (Exception e) {
                 log.warn("Hue fade step failed — glId={}, bri={}: {}", glId, brightness, e.getMessage());
             }

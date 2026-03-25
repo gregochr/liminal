@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service;
 
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
@@ -344,6 +345,11 @@ public class SleepService {
                             username, toVolume, attempt + 1, MAX_RETRY_ATTEMPTS);
                 }
                 return true;
+            } catch (CallNotPermittedException e) {
+                // Circuit breaker open — no point retrying, fail immediately
+                log.warn("Sleep ramp step skipped — CB open — user={}, volume={}%→{}%, step {}/{}",
+                        username, fromVolume, toVolume, step, totalSteps);
+                return false;
             } catch (Exception e) {
                 long delay = (long) Math.pow(2, attempt) * 1000; // 1s, 2s, 4s
                 delay = Math.min(delay, budgetMs);

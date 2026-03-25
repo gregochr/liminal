@@ -2,6 +2,7 @@ package org.gregochr.liminal.service;
 
 import gregochr.hue.client.HueBridgeClient;
 import gregochr.hue.client.HueRoom;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.HueDevice;
 import org.gregochr.liminal.model.PlaybackConfig;
@@ -13,6 +14,7 @@ import java.util.List;
 @Slf4j
 public class HueService {
 
+    @CircuitBreaker(name = "hue")
     public List<HueDevice> getAvailableRooms(PlaybackConfig config) {
         if (!isConfigured(config)) {
             return List.of();
@@ -24,6 +26,7 @@ public class HueService {
                 .toList();
     }
 
+    @CircuitBreaker(name = "hue")
     public void setBrightness(List<String> groupedLightIds, int brightness, PlaybackConfig config) {
         if (!isConfigured(config) || !config.isHueEnabled() || groupedLightIds == null || groupedLightIds.isEmpty()) {
             return;
@@ -37,6 +40,7 @@ public class HueService {
         }
     }
 
+    @CircuitBreaker(name = "hue")
     public void setOn(List<String> groupedLightIds, boolean on, PlaybackConfig config) {
         if (!isConfigured(config) || !config.isHueEnabled() || groupedLightIds == null || groupedLightIds.isEmpty()) {
             return;

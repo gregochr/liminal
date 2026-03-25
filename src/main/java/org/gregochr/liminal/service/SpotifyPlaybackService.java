@@ -1,6 +1,8 @@
 package org.gregochr.liminal.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.config.SpotifyProperties;
 import org.gregochr.liminal.model.PlaybackConfig;
@@ -22,7 +24,6 @@ public class SpotifyPlaybackService implements PlaybackService {
 
     private static final String API_BASE = "https://api.spotify.com/v1";
     private static final String TOKEN_URL = "https://accounts.spotify.com/api/token";
-    private static final int MAX_RETRIES = 3;
 
     private final RestTemplate restTemplate;
     private final SpotifyProperties properties;
@@ -42,6 +43,8 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public void startPlayback(PlaybackSource source, List<String> deviceIds, PlaybackConfig config) {
         if (!(source instanceof PlaybackSource.Playlist playlist)) {
             throw new IllegalArgumentException("Spotify playback only supports Playlist sources");
@@ -51,38 +54,37 @@ public class SpotifyPlaybackService implements PlaybackService {
         }
 
         String deviceId = deviceIds.get(0);
+        HttpHeaders headers = authHeaders(config.getSpotifyRefreshToken());
+        headers.setContentType(MediaType.APPLICATION_JSON);
 
-        executeWithRetry(() -> {
-            HttpHeaders headers = authHeaders(config.getSpotifyRefreshToken());
-            headers.setContentType(MediaType.APPLICATION_JSON);
+        Map<String, Object> body = Map.of(
+                "context_uri", "spotify:playlist:" + playlist.id()
+        );
 
-            Map<String, Object> body = Map.of(
-                    "context_uri", "spotify:playlist:" + playlist.id()
-            );
-
-            HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
-            restTemplate.exchange(
-                    API_BASE + "/me/player/play?device_id={deviceId}",
-                    HttpMethod.PUT, request, Void.class, deviceId);
-        });
+        HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
+        restTemplate.exchange(
+                API_BASE + "/me/player/play?device_id={deviceId}",
+                HttpMethod.PUT, request, Void.class, deviceId);
     }
 
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public void setVolume(List<String> deviceIds, int volume, PlaybackConfig config) {
         if (deviceIds.isEmpty()) {
             return;
         }
         String deviceId = deviceIds.get(0);
 
-        executeWithRetry(() -> {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
-            restTemplate.exchange(
-                    API_BASE + "/me/player/volume?volume_percent={volume}&device_id={deviceId}",
-                    HttpMethod.PUT, request, Void.class, volume, deviceId);
-        });
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
+        restTemplate.exchange(
+                API_BASE + "/me/player/volume?volume_percent={volume}&device_id={deviceId}",
+                HttpMethod.PUT, request, Void.class, volume, deviceId);
     }
 
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public int getVolume(List<String> deviceIds, PlaybackConfig config) {
         HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
@@ -115,21 +117,23 @@ public class SpotifyPlaybackService implements PlaybackService {
     }
 
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public void pause(List<String> deviceIds, PlaybackConfig config) {
         if (deviceIds.isEmpty()) {
             return;
         }
         String deviceId = deviceIds.get(0);
 
-        executeWithRetry(() -> {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
-            restTemplate.exchange(
-                    API_BASE + "/me/player/pause?device_id={deviceId}",
-                    HttpMethod.PUT, request, Void.class, deviceId);
-        });
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
+        restTemplate.exchange(
+                API_BASE + "/me/player/pause?device_id={deviceId}",
+                HttpMethod.PUT, request, Void.class, deviceId);
     }
 
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public List<PlaybackDevice> getAvailableDevices(PlaybackConfig config) {
         HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
         ResponseEntity<JsonNode> response = restTemplate.exchange(
@@ -200,27 +204,4 @@ public class SpotifyPlaybackService implements PlaybackService {
         return headers;
     }
 
-    void executeWithRetry(Runnable action) {
-        int attempt = 0;
-        while (true) {
-            try {
-                action.run();
-                return;
-            } catch (Exception e) {
-                attempt++;
-                if (attempt >= MAX_RETRIES) {
-                    throw e;
-                }
-                long delay = (long) Math.pow(2, attempt) * 500;
-                log.warn("Spotify API call failed (attempt {}/{}), retrying in {}ms: {}",
-                        attempt, MAX_RETRIES, delay, e.getMessage());
-                try {
-                    Thread.sleep(delay);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    throw new RuntimeException("Retry interrupted", ie);
-                }
-            }
-        }
-    }
 }

@@ -259,8 +259,53 @@ All endpoints require JWT. Alarm and config endpoints are scoped to the authenti
 
 Silent failures at alarm time are unacceptable given the health context.
 
+### Resilience4j
+
+Resilience4j (`resilience4j-spring-boot3` 2.2.0) provides circuit breakers and retry with jitter across all external service calls.
+
+**Dependency:**
+```xml
+<dependency>
+    <groupId>io.github.resilience4j</groupId>
+    <artifactId>resilience4j-spring-boot3</artifactId>
+    <version>2.2.0</version>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-aop</artifactId>
+</dependency>
+```
+
+**Aspect ordering** — Circuit breaker wraps retry (CB order=1, Retry order=2). This means:
+- Retries happen _inside_ the circuit breaker — each user-level call is one CB record
+- If the CB is open, the call never reaches the retry loop — fail fast
+
+**Circuit breakers:**
+
+| Name | Annotated on | Window | Failure threshold | Open wait |
+|------|-------------|--------|-------------------|-----------|
+| `sonos` | All `SonosPlaybackService` public methods | 10 calls | 50% | 30s |
+| `spotify` | All `SpotifyPlaybackService` public methods | 10 calls | 50% | 30s |
+| `hue` | All `HueService` public methods | 10 calls | 60% | 60s |
+
+`SonosPlaybackService` and `SpotifyPlaybackService` are annotated with `@CircuitBreaker(name="...")` on every public method. `HueService` likewise.
+
+**Spotify retry** — `@Retry(name="spotify")` applied to `startPlayback`, `setVolume`, `pause`, `getVolume`, `getAvailableDevices`. Config: max 3 attempts, 500ms base wait, exponential×2, ±20% jitter. Replaces the hand-rolled `executeWithRetry` method (removed). `IllegalArgumentException` and `IllegalStateException` are not retried (coding errors, not transient failures).
+
+**Hue programmatic CB** (`HueFadeStepJob`) — Quartz jobs run outside Spring AOP proxy, so annotations don't apply. `CircuitBreakerRegistry` is injected via `@Autowired`, and each bridge call is wrapped in `cb.executeRunnable(...)`. `CallNotPermittedException` is caught and logged separately — a skipped step is logged at WARN; the loop continues to the next grouped-light ID.
+
+**`SleepService.executeWithBoundedRetry`** — catches `CallNotPermittedException` before the generic `Exception` handler. When the CB is open, returns `false` immediately (no retry delay wasted, no budget consumed).
+
+**What Resilience4j does NOT replace:**
+- `SleepService.executeWithBoundedRetry` — budget-ratio retry (retry time bounded to 75% of step interval) — unique timing constraint, kept hand-rolled
+- Consecutive-error counter + push notification threshold — application-level logic, not an R4j concept
+- Playback verification polling — intentional health check, not a retry
+- Sonos token cache (`ConcurrentHashMap<String, CachedToken>`) — R4j has no token-cache concept
+- Dusk fade step error swallowing — Hue steps must never block the sleep flow regardless of CB state
+
 ### Retry & Verification
-- Retry failed API calls with exponential backoff (3 attempts)
+- Retry failed Spotify API calls: Resilience4j `@Retry(name="spotify")` — exponential backoff with jitter, max 3 attempts
+- Retry failed Sonos/Hue ramp steps: `SleepService.executeWithBoundedRetry` — budget-capped at 75% of step interval
 - After starting playback, poll to confirm active
 - If confirmation fails, retry starting playback once
 - During ramp, poll every 30 seconds to verify playback is still active
