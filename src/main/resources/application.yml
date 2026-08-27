@@ -18,6 +18,26 @@ spring:
     console:
       enabled: true
 
+  # Quartz persistence.
+  #
+  # Without this Quartz uses the in-memory RAMJobStore, and since nothing re-registered
+  # alarms on startup, every restart silently cancelled them all: the rows stayed in
+  # Postgres, the UI kept listing them as enabled, and the scheduler held nothing.
+  # AlarmReconciler re-registers on boot; this makes the triggers survive in the first place.
+  #
+  # initialize-schema: always is only safe because the scripts below are ours and are
+  # idempotent. Quartz's own bundled DDL starts by dropping all 11 tables, so pointing this
+  # at the stock script would wipe every persisted trigger on each boot.
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: always
+      schema: classpath:quartz/tables_@@platform@@.sql
+    properties:
+      org.quartz.jobStore.isClustered: false   # V1 work — needs a shared DB and node config
+      org.quartz.jobStore.misfireThreshold: 60000
+      org.quartz.scheduler.instanceId: AUTO
+
 sonos:
   client-id: ${SONOS_CLIENT_ID:}
   client-secret: ${SONOS_CLIENT_SECRET:}

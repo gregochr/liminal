@@ -106,6 +106,10 @@ public class SchedulerService {
         Trigger trigger = TriggerBuilder.newTrigger()
                 .withIdentity("snooze-trigger-" + alarmId, SNOOZE_GROUP)
                 .startAt(Date.from(restartTime))
+                // A snooze that was due while the app was down must not fire on restart —
+                // waking someone at 11:00 for a snooze they set at 07:09 is worse than not
+                // waking them at all. AlarmReconciler also sweeps stale snoozes on boot.
+                .withSchedule(oneShotNeverFireLate())
                 .build();
 
         scheduler.scheduleJob(job, trigger);
@@ -272,6 +276,7 @@ public class SchedulerService {
         return TriggerBuilder.newTrigger()
                 .withIdentity("trigger-" + alarm.getId(), ALARM_GROUP)
                 .startAt(Date.from(fireTime))
+                .withSchedule(oneShotNeverFireLate())
                 .build();
     }
 
@@ -284,8 +289,27 @@ public class SchedulerService {
 
         return TriggerBuilder.newTrigger()
                 .withIdentity("trigger-" + alarm.getId(), ALARM_GROUP)
-                .withSchedule(CronScheduleBuilder.cronSchedule(cronExpression))
+                .withSchedule(CronScheduleBuilder.cronSchedule(cronExpression)
+                        // Never fire a missed alarm late. Quartz's default (SMART_POLICY →
+                        // FIRE_ONCE_NOW) would blast a 07:00 alarm the moment the app came
+                        // back at 09:00. Harmless while the job store was in memory, because
+                        // a restart discarded the trigger entirely; a live hazard now that
+                        // triggers persist. Skip the missed firing, keep the schedule.
+                        .withMisfireHandlingInstructionDoNothing())
                 .build();
+    }
+
+    /**
+     * Misfire policy for one-shot triggers (one-off alarms and snoozes).
+     *
+     * <p>With no repeat count, "reschedule next with existing count" leaves the trigger with
+     * no remaining fire times, so a missed firing is dropped rather than executed late. That
+     * is the behaviour we want: a one-off alarm for 07:00 on Tuesday, or a snooze due nine
+     * minutes ago, must not go off when the app restarts hours later.
+     */
+    private static SimpleScheduleBuilder oneShotNeverFireLate() {
+        return SimpleScheduleBuilder.simpleSchedule()
+                .withMisfireHandlingInstructionNextWithExistingCount();
     }
 
     String toCronDays(List<DayOfWeek> days) {

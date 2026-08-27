@@ -1,0 +1,34 @@
+# Integration-test profile.
+#
+# Mirrors the real Quartz setup — a JDBC job store with the same idempotent schema scripts —
+# because the whole point of AlarmPersistenceIT is to exercise persistence. Running these
+# tests against RAMJobStore would pass while proving nothing.
+#
+# H2 rather than Testcontainers/Postgres deliberately for this suite: the property under test
+# is "Quartz persists and the schema step does not wipe it", which is dialect-independent, and
+# an in-memory database keeps the check fast. A Postgres Testcontainers IT is worth adding
+# when something dialect-specific needs covering.
+spring:
+  datasource:
+    url: jdbc:h2:mem:liminal-it;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: always
+      schema: classpath:quartz/tables_@@platform@@.sql
+    properties:
+      org.quartz.jobStore.isClustered: false
+      org.quartz.scheduler.instanceId: AUTO
+
+jwt:
+  secret: integration-test-secret-that-is-at-least-32-bytes-long
