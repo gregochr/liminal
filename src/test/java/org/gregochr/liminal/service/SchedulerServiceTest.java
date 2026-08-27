@@ -160,6 +160,65 @@ class SchedulerServiceTest {
         assertThat(service.hasPendingSnooze(7L)).isTrue();
     }
 
+    // -- Snooze actually silences the ramp --
+
+    @Test
+    void snooze_pausesPlaybackAndEndsTheRunningRamp() throws SchedulerException {
+        // The defect: snooze scheduled the restart and left the music playing and climbing,
+        // so nine minutes later a second AlarmJob ran against the same alarm.
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+        service.markActive(7L, new WakeRampState(7L, 42L, 30, 60, 5, 30, 30));
+        when(configRepository.findByUserId(42L)).thenReturn(Optional.of(config));
+
+        service.snooze(7L);
+
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), eq(config));
+        assertThat(service.isActive(7L))
+                .as("the ramp loop exits on isActive, so the alarm must no longer be active")
+                .isFalse();
+    }
+
+    @Test
+    void snooze_keepsTheRestartTimeItJustRecorded() throws SchedulerException {
+        // clearActive() also wipes snoozeRestartTimes, so silencing must not use it —
+        // otherwise the UI loses the "restarting at hh:mm" it is about to show.
+        service.markActive(7L, new WakeRampState(7L, 42L, 30, 60, 5, 30, 30));
+
+        Instant restartTime = service.snooze(7L);
+
+        // Looked up by USER (42), not alarm (7) — this is what SseController sends to the UI.
+        assertThat(service.getSnoozeInfo(42L))
+                .as("the UI must still be able to show 'restarting at hh:mm' after silencing")
+                .isEqualTo(Map.of("alarmId", 7L, "restartTime", restartTime.toString()));
+        assertThat(service.hasPendingSnooze(7L)).isTrue();
+    }
+
+    @Test
+    void snooze_stillSchedulesWhenThereIsNoActiveRampToSilence() throws SchedulerException {
+        // No ramp state in this JVM — nothing to pause, but the restart still matters.
+        service.snooze(7L);
+
+        verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
+        verify(sonosPlaybackService, never()).pause(any(), any());
+    }
+
+    @Test
+    void clearPendingSnooze_allowsASecondSnoozeAfterTheFirstHasFired() throws SchedulerException {
+        service.snooze(7L);
+        assertThat(service.hasPendingSnooze(7L)).isTrue();
+
+        // AlarmJob calls this when the snoozed alarm actually fires.
+        service.clearPendingSnooze(7L);
+
+        assertThat(service.hasPendingSnooze(7L)).isFalse();
+        assertThatCode(() -> service.snooze(7L))
+                .as("a second snooze must be accepted once the first has come due")
+                .doesNotThrowAnyException();
+    }
+
     @Test
     void snooze_throwsWhenAlreadyPending() throws SchedulerException {
         service.snooze(7L);
