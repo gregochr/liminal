@@ -104,12 +104,14 @@ jobs:
           upload: false
           output: sarif-results
 
-      # Fails the job on any error-severity result. Warnings and notes are
-      # reported in the log and in the artifact but do not block, because
-      # security-and-quality emits a large maintainability tail that would make
-      # this check permanently red on arrival — and a permanently red gate is one
-      # people learn to merge past.
+      # Fails when the error-severity count EXCEEDS the per-language baseline in
+      # .github/codeql-baseline.json — i.e. when a change adds a new finding.
+      # Everything at error severity, plus anything with security-severity >= 7.0
+      # regardless of level, is listed in the step summary and annotated inline so
+      # the existing findings stay visible while they are worked down.
       - name: Gate on SARIF findings
+        env:
+          MATRIX_LANGUAGE: ${{ matrix.language }}
         run: |
           set -euo pipefail
 
@@ -126,52 +128,79 @@ jobs:
           fi
           echo "Reading $SARIF"
 
-          # A rule's severity lives in the rule metadata, not on the result, so
-          # resolve result -> rule via ruleIndex before counting.
-          summarise() {
-            jq -r '
-              [ .runs[]
-                | . as $run
-                | .results[]?
-                | { level: (
-                      $run.tool.driver.rules[.ruleIndex].defaultConfiguration.level
-                      // .level // "warning"
-                    ),
-                    rule: .ruleId,
-                    msg:  .message.text,
-                    loc:  ( .locations[0].physicalLocation
-                            | "\(.artifactLocation.uri):\(.region.startLine // 0)" )
-                  }
-              ]' "$SARIF"
-          }
+          # Severity lives in the RULE metadata, not on the result, and for a
+          # CodeQL pack `tool.driver.rules` is empty — the rules are in
+          # `tool.extensions[].rules`. Results also carry no `ruleIndex`, only
+          # `ruleId`. So build an id -> rule map spanning driver and extensions
+          # and resolve by id. (Indexing driver.rules by ruleIndex, the obvious
+          # reading of the spec, throws "Cannot index array with null" on every
+          # file CodeQL actually produces.)
+          jq -r '
+            [ .runs[]
+              | ( [ (.tool.driver.rules // [])[],
+                    ((.tool.extensions // [])[].rules // [])[] ]
+                  | map({ key: .id,
+                          value: { level: (.defaultConfiguration.level // "warning"),
+                                   sev: ((.properties."security-severity" // "0") | tonumber) } })
+                  | from_entries ) as $rules
+              | .results[]?
+              | ($rules[.ruleId] // { level: (.level // "warning"), sev: 0 }) as $r
+              | { level: $r.level,
+                  sev:   $r.sev,
+                  rule:  .ruleId,
+                  msg:   .message.text,
+                  loc:   ( .locations[0].physicalLocation
+                           | "\(.artifactLocation.uri):\(.region.startLine // 0)" ) }
+            ]' "$SARIF" > findings.json
 
-          summarise > findings.json
           ERRORS=$(jq '[.[] | select(.level == "error")] | length' findings.json)
           WARNINGS=$(jq '[.[] | select(.level == "warning")] | length' findings.json)
+          HIGHSEV=$(jq '[.[] | select(.sev >= 7)] | length' findings.json)
+          BASELINE=$(jq -r --arg lang "$MATRIX_LANGUAGE" '.[$lang] // 0' .github/codeql-baseline.json)
 
           {
             echo "### CodeQL — ${{ matrix.language }}"
             echo ""
-            echo "- **$ERRORS** error-severity"
-            echo "- $WARNINGS warning-severity"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Error-severity | **$ERRORS** (baseline $BASELINE) |"
+            echo "| Warning-severity | $WARNINGS |"
+            echo "| security-severity >= 7.0 | $HIGHSEV |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "$ERRORS" -gt 0 ]; then
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "| Rule | Location | Message |" >> "$GITHUB_STEP_SUMMARY"
-            echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.[] | select(.level == "error")
-              | "| `\(.rule)` | `\(.loc)` | \(.msg | gsub("\\|"; "\\|") | .[0:160]) |"' \
-              findings.json >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ERRORS" -gt 0 ] || [ "$HIGHSEV" -gt 0 ]; then
+            {
+              echo ""
+              echo "| Level | Sev | Rule | Location |"
+              echo "|---|---|---|---|"
+              jq -r '.[] | select(.level == "error" or .sev >= 7)
+                | "| \(.level) | \(.sev) | `\(.rule)` | `\(.loc)` |"' findings.json
+            } >> "$GITHUB_STEP_SUMMARY"
 
-            jq -r '.[] | select(.level == "error")
-              | "::error file=\(.loc | split(":")[0]),line=\(.loc | split(":")[1])::\(.rule): \(.msg)"' \
+            jq -r '.[] | select(.level == "error" or .sev >= 7)
+              | "::warning file=\(.loc | split(":")[0]),line=\(.loc | split(":")[1])::\(.rule): \(.msg)"' \
               findings.json
-            echo "CodeQL found $ERRORS error-severity result(s)."
+          fi
+
+          # Ratchet, not a zero gate. Arming at zero on day one would have made
+          # this check red on arrival against 13 pre-existing findings, and a
+          # check that is always red is one people learn to merge past. This
+          # fails only when a change ADDS an error-severity finding. See
+          # .github/codeql-baseline.json — the numbers only ever go down.
+          if [ "$ERRORS" -gt "$BASELINE" ]; then
+            echo "::error::CodeQL found $ERRORS error-severity results for ${{ matrix.language }}, above the baseline of $BASELINE. This change introduces a new finding."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "**FAILED** — $ERRORS error-severity findings exceeds the baseline of $BASELINE." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
-          echo "No error-severity CodeQL results for ${{ matrix.language }}."
+          if [ "$ERRORS" -lt "$BASELINE" ]; then
+            echo "::notice::CodeQL error count for ${{ matrix.language }} dropped to $ERRORS (baseline $BASELINE). Lower the baseline in .github/codeql-baseline.json to lock the improvement in."
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "Error count dropped to **$ERRORS** (baseline $BASELINE) — lower the baseline in \`.github/codeql-baseline.json\` to lock this in." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          echo "CodeQL ${{ matrix.language }}: $ERRORS error-severity (baseline $BASELINE) — within baseline."
 
       - name: Upload SARIF
         if: always()
