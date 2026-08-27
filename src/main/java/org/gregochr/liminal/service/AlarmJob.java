@@ -55,6 +55,12 @@ public class AlarmJob extends QuartzJobBean {
         long alarmId = context.getMergedJobDataMap().getLong(ALARM_ID_KEY);
         log.info("Alarm fired — alarmId={}", alarmId);
 
+        // Whatever scheduled this run — the original trigger or a snooze — any snooze for
+        // this alarm has now come due, so it is no longer pending. Without this the entry
+        // outlived the job it scheduled and the next snooze was rejected with a 409 while
+        // the alarm was ringing, leaving Stop as the only way out.
+        schedulerService.clearPendingSnooze(alarmId);
+
         Alarm alarm = alarmRepository.findById(alarmId).orElse(null);
         if (alarm == null || !alarm.getEnabled()) {
             log.warn("Alarm {} not found or disabled — skipping", alarmId);

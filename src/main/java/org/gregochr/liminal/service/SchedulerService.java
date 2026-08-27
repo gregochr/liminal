@@ -34,7 +34,21 @@ public class SchedulerService {
 
     private final Map<Long, WakeRampState> activeAlarms = new ConcurrentHashMap<>();
     private final Map<Long, JobKey> pendingSnoozes = new ConcurrentHashMap<>();
-    private final Map<Long, Instant> snoozeRestartTimes = new ConcurrentHashMap<>();
+    private final Map<Long, PendingSnooze> snoozeRestartTimes = new ConcurrentHashMap<>();
+
+    /**
+     * A scheduled snooze restart, and who it belongs to.
+     *
+     * <p>The owner is stored rather than looked up because {@link #getSnoozeInfo} used to find
+     * it by walking {@code activeAlarms} — which stopped working the moment snooze began
+     * clearing the active ramp, silently breaking the UI's "restarting at hh:mm". The user is
+     * a property of the snooze, so it belongs on the snooze.
+     *
+     * <p>{@code userId} is null only when a snooze is scheduled with no ramp state in this
+     * JVM, in which case there is no user to report it to anyway.
+     */
+    private record PendingSnooze(Long userId, Instant restartTime) {
+    }
 
     public SchedulerService(Scheduler scheduler,
                             SonosPlaybackService sonosPlaybackService,
@@ -114,10 +128,18 @@ public class SchedulerService {
 
         scheduler.scheduleJob(job, trigger);
         pendingSnoozes.put(alarmId, snoozeKey);
-        snoozeRestartTimes.put(alarmId, restartTime);
 
-        // Emit snooze event to the alarm owner
+        // Captured BEFORE silencing, because silencing removes it.
         WakeRampState state = activeAlarms.get(alarmId);
+        snoozeRestartTimes.put(alarmId, new PendingSnooze(
+                state != null ? state.userId() : null, restartTime));
+
+        // Actually snooze. Previously this scheduled the restart and did nothing else: the
+        // current ramp kept playing and kept climbing, so nine minutes later a second
+        // AlarmJob started on the same alarm — playback restarted, volume snapped back to
+        // startVolume, and two ramp loops wrote to the same map key and the same speaker.
+        // "Snooze" that does not stop the music is not a snooze.
+        silenceActiveRamp(alarmId, state);
         if (state != null) {
             log.info("Snooze activated — alarmId={}, userId={}, restartAt={}, observers={}",
                     alarmId, state.userId(), restartTime, sseEmitterService.getEmitterCount(state.userId()));
@@ -128,6 +150,48 @@ public class SchedulerService {
         }
 
         return restartTime;
+    }
+
+    /**
+     * Stops the ramp that is currently playing, without touching the pending snooze.
+     *
+     * <p>Deliberately not {@code clearActive}, which also removes {@code snoozeRestartTimes} —
+     * calling it here would wipe the restart time the caller has just recorded and the UI is
+     * about to display. Only the active-ramp entry is removed, which is what
+     * {@code AlarmJob}'s loop checks to exit.
+     */
+    private void silenceActiveRamp(Long alarmId, WakeRampState state) {
+        activeAlarms.remove(alarmId);
+
+        if (state == null) {
+            return;   // nothing playing in this JVM; nothing to pause
+        }
+        try {
+            PlaybackConfig config = configRepository.findByUserId(state.userId()).orElse(null);
+            if (config != null) {
+                pausePlayback(config);
+                log.info("Snooze silenced ramp — alarmId={}, userId={}, wasAtVolume={}%",
+                        alarmId, state.userId(), state.currentVolume());
+            }
+        } catch (Exception e) {
+            // Best effort, matching stop(). A failed pause must not stop the snooze being
+            // scheduled — the restart is the more important half.
+            log.warn("Snooze pause failed — alarmId={}: {}", alarmId, e.getMessage());
+        }
+    }
+
+    /**
+     * Marks a snooze as no longer pending, called by {@link AlarmJob} when it starts.
+     *
+     * <p>Without this the entry set by {@link #snooze} outlived the job it scheduled, so the
+     * second snooze of a morning was rejected with a 409 while the alarm was ringing and the
+     * only way out was Stop. {@code cancelSnooze} was the sole remover, and that only runs
+     * when the user explicitly cancels.
+     */
+    public void clearPendingSnooze(Long alarmId) {
+        if (pendingSnoozes.remove(alarmId) != null) {
+            log.debug("Pending snooze cleared — alarmId={}", alarmId);
+        }
     }
 
     public void cancelSnooze(Long alarmId) throws SchedulerException {
@@ -226,14 +290,14 @@ public class SchedulerService {
     }
 
     public Map<String, Object> getSnoozeInfo(Long userId) {
-        // Find if any alarm belonging to this user has a pending snooze
-        for (Map.Entry<Long, WakeRampState> entry : activeAlarms.entrySet()) {
-            if (entry.getValue().userId() == userId) {
-                Long alarmId = entry.getKey();
-                Instant restartTime = snoozeRestartTimes.get(alarmId);
-                if (restartTime != null) {
-                    return Map.of("alarmId", alarmId, "restartTime", restartTime.toString());
-                }
+        // Reads the snooze records directly. It used to walk activeAlarms to find the user's
+        // alarm and then look up its restart time, which only worked while the ramp was still
+        // active — and snooze now ends the ramp, which is the whole point of it.
+        for (Map.Entry<Long, PendingSnooze> entry : snoozeRestartTimes.entrySet()) {
+            PendingSnooze snooze = entry.getValue();
+            if (snooze.userId() != null && snooze.userId().equals(userId)) {
+                return Map.of("alarmId", entry.getKey(),
+                        "restartTime", snooze.restartTime().toString());
             }
         }
         return null;
