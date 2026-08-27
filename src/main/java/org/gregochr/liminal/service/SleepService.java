@@ -47,7 +47,39 @@ public class SleepService {
     private final HueService hueService;
     private final DuskLightFadeScheduler duskLightFadeScheduler;
 
-    private final Map<Long, SleepRampState> activeSleepSessions = new ConcurrentHashMap<>();
+    private final Map<Long, SleepSession> activeSleepSessions = new ConcurrentHashMap<>();
+
+    /**
+     * One sleep run, with an explicit cancellation flag.
+     *
+     * <p>Cancellation used to be signalled by removing the map entry, and the ramp thread
+     * re-inserted that entry unconditionally as it progressed. A Stop issued while the opening
+     * network calls were still in flight was therefore undone: the key came back, the loop's
+     * {@code containsKey} check passed, and the ramp ran to completion — after which the
+     * verification poll would notice playback had stopped and restart it. The user pressed
+     * Stop and the music came back.
+     *
+     * <p>The flag fixes that by construction. Once set it is never unset, so no later write
+     * from the ramp thread can resurrect a cancelled session; the ramp only ever updates
+     * {@code state} on a session it already holds, and never re-creates the map entry.
+     */
+    private static final class SleepSession {
+        private final java.util.concurrent.atomic.AtomicBoolean cancelled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        private volatile SleepRampState state;
+
+        SleepSession(SleepRampState initial) {
+            this.state = initial;
+        }
+
+        boolean isCancelled() {
+            return cancelled.get();
+        }
+
+        void cancel() {
+            cancelled.set(true);
+        }
+    }
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     public SleepService(PlaybackConfigRepository configRepository,
@@ -73,6 +105,7 @@ public class SleepService {
     }
 
     public void startSleep(Long userId) {
+        // putIfAbsent below is the real guard; this is only for the early, cheap rejection.
         if (activeSleepSessions.containsKey(userId)) {
             throw new IllegalStateException("Sleep session already active");
         }
@@ -92,9 +125,13 @@ public class SleepService {
                 username, config.getSleepServiceType(), deviceLabel,
                 rampMinutes, sseEmitterService.getEmitterCount(userId));
 
-        // Mark active with placeholder state — real volume set once playback starts
-        SleepRampState initialState = new SleepRampState(0, 0, 1, rampMinutes);
-        activeSleepSessions.put(userId, initialState);
+        // Mark active with placeholder state — real volume set once playback starts.
+        // putIfAbsent, not put: two rapid taps both passed the containsKey check above and
+        // spawned competing ramp threads.
+        SleepSession session = new SleepSession(new SleepRampState(0, 0, 1, rampMinutes));
+        if (activeSleepSessions.putIfAbsent(userId, session) != null) {
+            throw new IllegalStateException("Sleep session already active");
+        }
 
         sseEmitterService.sendToUser(userId, "sleep:started",
                 Map.of("rampMinutes", rampMinutes));
@@ -103,10 +140,14 @@ public class SleepService {
     }
 
     public void stopSleep(Long userId) {
-        SleepRampState removed = activeSleepSessions.remove(userId);
+        SleepSession removed = activeSleepSessions.remove(userId);
         if (removed != null) {
+            // Cancel before anything else. The ramp thread may be mid-flight in its opening
+            // network calls; the flag is what stops it proceeding once they return.
+            removed.cancel();
+            SleepRampState last = removed.state;
             log.info("Sleep stop requested — user={}, wasAtVolume={}%, step={}/{}, observers={}",
-                    userId, removed.currentVolume(), removed.step(), removed.totalSteps(),
+                    userId, last.currentVolume(), last.step(), last.totalSteps(),
                     sseEmitterService.getEmitterCount(userId));
             sseEmitterService.sendToUser(userId, "sleep:stopped", Map.of("reason", "user"));
         }
@@ -142,7 +183,8 @@ public class SleepService {
     }
 
     public SleepRampState getSleepState(Long userId) {
-        return activeSleepSessions.get(userId);
+        SleepSession session = activeSleepSessions.get(userId);
+        return session != null ? session.state : null;
     }
 
     @PreDestroy
@@ -163,6 +205,17 @@ public class SleepService {
     }
 
     void runSleepRamp(Long userId, String username, PlaybackConfig config) {
+        SleepSession session = activeSleepSessions.get(userId);
+        if (session == null) {
+            log.info("Sleep ramp abandoned before it began — user={} (stopped already)", userId);
+            return;
+        }
+
+        // Declared outside the try so the finally can always clean up the Sonos subscription,
+        // whichever way this method exits.
+        String groupId = null;
+        boolean isSonos = "CLASSIC_FM".equalsIgnoreCase(config.getSleepServiceType());
+
         try {
             PlaybackService playbackService = resolvePlaybackService(config.getSleepServiceType());
             PlaybackSource source = resolveSource(config);
@@ -180,8 +233,6 @@ public class SleepService {
             }
 
             // Subscribe to Sonos callbacks for this group (if Sonos)
-            String groupId = null;
-            boolean isSonos = "CLASSIC_FM".equalsIgnoreCase(config.getSleepServiceType());
             if (isSonos) {
                 groupId = sonosPlaybackService.getLastGroupId(config);
                 if (groupId != null) {
@@ -208,7 +259,13 @@ public class SleepService {
             int steps = rampSchedule.size();
 
             // Update state and notify UI with real volume
-            activeSleepSessions.put(userId, new SleepRampState(startVolume, 0, steps, rampMinutes));
+            // Update the session we already hold. Re-inserting into the map here is what
+            // used to undo a Stop issued during the opening network calls above.
+            session.state = new SleepRampState(startVolume, 0, steps, rampMinutes);
+            if (session.isCancelled()) {
+                log.info("Sleep stopped during startup — user={}, abandoning ramp before it starts", username);
+                return;
+            }
             sseEmitterService.sendToUser(userId, "sleep:progress",
                     Map.of("volume", startVolume, "step", 0, "totalSteps", steps));
 
@@ -233,7 +290,7 @@ public class SleepService {
                 RampStep step = rampSchedule.get(i);
                 sleep(step.delayMs());
 
-                if (!activeSleepSessions.containsKey(userId)) {
+                if (session.isCancelled()) {
                     log.info("Sleep stopped by user — user={}, was at step {}/{}", username, i + 1, steps);
                     return;
                 }
@@ -275,7 +332,7 @@ public class SleepService {
                     }
                     consecutiveErrors = 0;
 
-                    activeSleepSessions.put(userId, new SleepRampState(targetVolume, i + 1, steps, rampMinutes));
+                    session.state = new SleepRampState(targetVolume, i + 1, steps, rampMinutes);
                     sseEmitterService.sendToUser(userId, "sleep:progress",
                             Map.of("volume", targetVolume, "step", i + 1, "totalSteps", steps));
                 } else {
@@ -311,12 +368,6 @@ public class SleepService {
 
             sseEmitterService.sendToUser(userId, "sleep:stopped", Map.of("reason", "complete"));
 
-            // Unsubscribe from Sonos callbacks
-            if (isSonos && groupId != null) {
-                sonosEventService.deregisterRamp(groupId);
-                sonosSubscriptionClient.unsubscribeAll(groupId, config.getSonosRefreshToken());
-            }
-
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.info("Sleep interrupted — user={}", username);
@@ -325,6 +376,19 @@ public class SleepService {
             sseEmitterService.sendToUser(userId, "sleep:failed",
                     Map.of("error", String.valueOf(e.getMessage())));
         } finally {
+            // Every exit path, not just normal completion. This used to sit at the end of the
+            // happy path only, so a user-stop returned early and left the ramp context
+            // registered with SonosEventService — after which a stale "paused" callback for
+            // that group could restart playback the user had just stopped.
+            if (isSonos && groupId != null) {
+                try {
+                    sonosEventService.deregisterRamp(groupId);
+                    sonosSubscriptionClient.unsubscribeAll(groupId, config.getSonosRefreshToken());
+                } catch (Exception e) {
+                    log.warn("Sonos ramp cleanup failed — user={}, group={}: {}",
+                            userId, groupId, e.getMessage());
+                }
+            }
             activeSleepSessions.remove(userId);
         }
     }
@@ -465,7 +529,8 @@ public class SleepService {
 
     // Package-private for testing
     void markActive(Long userId) {
-        activeSleepSessions.put(userId, new SleepRampState(DEFAULT_START_VOLUME, 0, 1, DEFAULT_RAMP_MINUTES));
+        activeSleepSessions.put(userId,
+                new SleepSession(new SleepRampState(DEFAULT_START_VOLUME, 0, 1, DEFAULT_RAMP_MINUTES)));
     }
 
     void sleep(long millis) throws InterruptedException {

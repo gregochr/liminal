@@ -213,6 +213,11 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
         config.setSleepRampMinutes(5);
 
+        // runSleepRamp now returns immediately when there is no session — in production it is
+        // only ever reached via startSleep, which creates one. Without this the method exits
+        // before startPlayback and the stub below is never used.
+        service.markActive(1L);
+
         // any() throughout: this test is about surviving ANY exception from startPlayback,
         // not about which device/config triggered it.
         doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any(), any());
@@ -449,12 +454,12 @@ class SleepServiceTest {
     // -- Characterised defects (see PR description — not fixed in this phase) --
 
     @Test
-    void stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState() {
-        // TODO: known defect — stopSleep() removes the activeSleepSessions entry, but
-        // runSleepRamp() unconditionally re-inserts it once the opening network calls
-        // (isPlaying/startPlayback/getVolume) return, with no check that a stop happened
-        // in the meantime. A Stop issued while those calls are in flight is silently undone
-        // and the ramp runs to completion. This test characterises today's behaviour.
+    void stopSleep_duringOpeningNetworkCallsEndsTheRamp() {
+        // Regression test for a fixed defect. stopSleep() used to signal cancellation by
+        // removing the map entry, and runSleepRamp() re-inserted it once the opening network
+        // calls (isPlaying/startPlayback/getVolume) returned — silently undoing the Stop, and
+        // then restarting playback when the verification poll noticed it was paused.
+        // Cancellation is now a flag on the session, which no later write can clear.
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
@@ -478,20 +483,19 @@ class SleepServiceTest {
         raceService.markActive(1L);
         raceService.runSleepRamp(1L, "testuser", config);
 
-        // "sleep:stopped"/"complete" is only ever sent by the normal end-of-ramp path,
-        // never by stopSleep() itself (which sends "reason":"user"). Seeing it here proves
-        // the ramp ran all the way through instead of exiting at the loop's stop check —
-        // i.e. the user's Stop was overwritten by the re-insert.
-        // Expected (post-fix) behaviour: the ramp should exit early instead.
-        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "complete")));
+        // "sleep:stopped"/"complete" is only ever sent by the normal end-of-ramp path;
+        // stopSleep() sends "reason":"user". Its absence is what proves the ramp abandoned
+        // itself rather than running to completion over the top of the user's Stop.
+        verify(sseEmitterService, never())
+                .sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "complete")));
     }
 
     @Test
-    void runSleepRamp_userStopLeaksSonosRampContextInsteadOfDeregistering() {
-        // TODO: known defect — deregisterRamp() is only called on the normal-completion
-        // path. When the user stops mid-ramp, the method returns early and the Sonos ramp
-        // context registered with SonosEventService is never deregistered, so a stale
-        // "paused" callback for this group can restart playback after the user stopped it.
+    void runSleepRamp_deregistersSonosRampContextOnUserStop() {
+        // Regression test for a fixed defect. deregisterRamp() used to run only on the
+        // normal-completion path, so a user-stop returned early and left the ramp context
+        // registered — after which a stale "paused" callback for that group could restart
+        // the playback the user had just stopped. Cleanup now lives in a finally block.
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(30);
 
@@ -515,11 +519,12 @@ class SleepServiceTest {
         stoppingService.runSleepRamp(1L, "testuser", config);
 
         // registerRamp happened at the start of the run — group id pinned, the context
-        // object itself left any() since this test's point is the missing deregister,
-        // not the context's contents (covered by the other runSleepRamp Sonos tests).
+        // object itself left any() since this test's point is the cleanup, not the
+        // context's contents (covered by the other runSleepRamp Sonos tests).
         verify(sonosEventService).registerRamp(eq("group-1"), any());
-        // ...but the user-stop path never calls deregisterRamp to clean it up.
-        verify(sonosEventService, never()).deregisterRamp(any());
+        // ...and the user-stop path now cleans it up too, not just normal completion.
+        verify(sonosEventService).deregisterRamp("group-1");
+        verify(sonosSubscriptionClient).unsubscribeAll(eq("group-1"), any());
     }
 
     // -- startSleep --
