@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { alarms as alarmsApi } from '../api.js';
-import { DAYS, DAYS_FULL, CLASSIC_FM_STREAMS } from '../constants.js';
+import { DAYS, CLASSIC_FM_STREAMS, dayShort, dayFull } from '../constants.js';
 
 function groupByDay(alarmList) {
   const grouped = {};
@@ -63,7 +63,12 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
     setFormDays(prev => prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]);
   };
 
+  // A RECURRING alarm with no days maps to cron "*" server-side, i.e. it fires every
+  // morning. Until the API validates this, don't let the UI submit it.
+  const formValid = formType === 'RECURRING' ? formDays.length > 0 : !!formDate;
+
   const saveAlarm = async () => {
+    if (!formValid) return;
     setSaving(true);
     const body = {
       alarmType: formType,
@@ -150,7 +155,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
 
         {sortedKeys.map(key => (
           <div className="day-group" key={key}>
-            <div className="day-label">{DAYS_FULL[DAYS.indexOf(key)] || key}</div>
+            <div className="day-label">{dayFull(key)}</div>
             {grouped[key].map(alarm => (
               <div key={alarm.id} className={`alarm-card${!alarm.enabled ? ' disabled' : ''}`}>
                 <div className="alarm-time">{alarm.wakeTime}</div>
@@ -163,12 +168,12 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
                   <div className="alarm-ramp">{alarm.rampDurationMinutes} min ramp up</div>
                   <div className="alarm-recur">
                     {alarm.alarmType === 'RECURRING' ? (
-                      <span className="recur-icon" title={`Every ${(alarm.days||[]).map(d => DAYS_FULL[DAYS.indexOf(d)]).join(', ')}`}>
+                      <span className="recur-icon" title={`Every ${(alarm.days||[]).map(dayFull).join(', ')}`}>
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
                           <path d="M3 3v5h5"/>
                         </svg>
-                        <span>{(alarm.days||[]).join(', ')}</span>
+                        <span>{(alarm.days||[]).map(dayShort).join(', ')}</span>
                       </span>
                     ) : (
                       <span className="alarm-badge">One-off</span>
@@ -219,7 +224,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
                 <label className="form-label">Days</label>
                 <div className="day-picker">
                   {DAYS.map(d => (
-                    <button key={d} className={`day-pill${formDays.includes(d) ? ' selected' : ''}`} onClick={() => toggleDay(d)}>{d}</button>
+                    <button key={d} className={`day-pill${formDays.includes(d) ? ' selected' : ''}`} onClick={() => toggleDay(d)}>{dayShort(d)}</button>
                   ))}
                 </div>
               </div>
@@ -293,7 +298,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
             <div className="btn-row">
               {editAlarm && <button className="btn btn-danger" onClick={deleteAlarm} disabled={saving}>Delete</button>}
               <button className="btn btn-ghost" onClick={() => setShowAddModal(false)}>Cancel</button>
-              <button className="btn btn-primary" onClick={saveAlarm} disabled={saving}>Save</button>
+              <button className="btn btn-primary" onClick={saveAlarm} disabled={saving || !formValid}>Save</button>
             </div>
           </div>
         </div>

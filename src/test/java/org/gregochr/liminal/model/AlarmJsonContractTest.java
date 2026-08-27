@@ -1,0 +1,129 @@
+package org.gregochr.liminal.model;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.*;
+
+/**
+ * Wire-contract tests for the Alarm request body.
+ *
+ * <p>These exist because every other Alarm test builds the entity in Java —
+ * {@code Alarm.builder().days(List.of(DayOfWeek.MONDAY))} — and so never crosses the
+ * JSON boundary the browser actually posts across. That blind spot hid a total
+ * outage of recurring alarms: the frontend sent {@code ["Mon","Tue"]}, Jackson
+ * could not map those onto {@code List<DayOfWeek>}, every save 400'd, and the UI
+ * discarded the error into {@code console.error}.
+ *
+ * <p>The day strings asserted here are the literal contents of
+ * {@code frontend/src/constants.js}. If that file changes, this test must change
+ * with it — that coupling is the point.
+ */
+class AlarmJsonContractTest {
+
+    private ObjectMapper mapper;
+
+    @BeforeEach
+    void setUp() {
+        // Mirrors Spring Boot's auto-configured mapper for the types Alarm uses.
+        mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+    }
+
+    @Test
+    void deserialisesTheDayNamesTheFrontendSends() throws Exception {
+        String body = """
+                {
+                  "alarmType": "RECURRING",
+                  "days": ["MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY"],
+                  "date": null,
+                  "wakeTime": "07:30",
+                  "startVolume": 10,
+                  "targetVolume": 60,
+                  "rampDurationMinutes": 20,
+                  "enabled": true
+                }
+                """;
+
+        Alarm alarm = mapper.readValue(body, Alarm.class);
+
+        assertThat(alarm.getDays()).containsExactly(
+                DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+                DayOfWeek.THURSDAY, DayOfWeek.FRIDAY);
+        assertThat(alarm.getAlarmType()).isEqualTo(AlarmType.RECURRING);
+        assertThat(alarm.getWakeTime()).isEqualTo(LocalTime.of(7, 30));
+        assertThat(alarm.getStartVolume()).isEqualTo(10);
+        assertThat(alarm.getTargetVolume()).isEqualTo(60);
+        assertThat(alarm.getRampDurationMinutes()).isEqualTo(20);
+        assertThat(alarm.getEnabled()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"
+    })
+    void everyDayInTheFrontendConstantIsAValidDayOfWeek(String day) throws Exception {
+        Alarm alarm = mapper.readValue(
+                "{\"days\":[\"" + day + "\"],\"wakeTime\":\"07:00\"}", Alarm.class);
+
+        assertThat(alarm.getDays()).containsExactly(DayOfWeek.valueOf(day));
+    }
+
+    @Test
+    void abbreviatedDayNamesAreRejected() {
+        // The exact payload that was silently failing in production. Guards against
+        // anyone "tidying" constants.js back to short labels.
+        assertThatThrownBy(() ->
+                mapper.readValue("{\"days\":[\"Mon\"],\"wakeTime\":\"07:00\"}", Alarm.class))
+                .hasMessageContaining("not one of the values accepted for Enum class");
+    }
+
+    @Test
+    void serialisedDaysRoundTripBackToTheSameNames() throws Exception {
+        Alarm alarm = Alarm.builder()
+                .alarmType(AlarmType.RECURRING)
+                .days(List.of(DayOfWeek.MONDAY, DayOfWeek.SATURDAY))
+                .wakeTime(LocalTime.of(7, 30))
+                .startVolume(10)
+                .targetVolume(60)
+                .rampDurationMinutes(20)
+                .build();
+
+        String json = mapper.writeValueAsString(alarm);
+
+        // The read path matters as much as the write path: the edit modal matches
+        // the days the server returns against the same constant it posts.
+        assertThat(json).contains("\"MONDAY\"").contains("\"SATURDAY\"");
+        assertThat(mapper.readValue(json, Alarm.class).getDays())
+                .containsExactly(DayOfWeek.MONDAY, DayOfWeek.SATURDAY);
+    }
+
+    @Test
+    void oneOffAlarmCarriesADateAndNoDays() throws Exception {
+        String body = """
+                {
+                  "alarmType": "ONE_OFF",
+                  "days": [],
+                  "date": "2026-09-01",
+                  "wakeTime": "06:15",
+                  "startVolume": 5,
+                  "targetVolume": 40,
+                  "rampDurationMinutes": 15,
+                  "enabled": true
+                }
+                """;
+
+        Alarm alarm = mapper.readValue(body, Alarm.class);
+
+        assertThat(alarm.getAlarmType()).isEqualTo(AlarmType.ONE_OFF);
+        assertThat(alarm.getDays()).isEmpty();
+        assertThat(alarm.getDate()).isEqualTo("2026-09-01");
+    }
+}
