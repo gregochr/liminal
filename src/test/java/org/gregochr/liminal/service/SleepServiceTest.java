@@ -5,6 +5,8 @@ import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.sonos.SonosSubscriptionClient;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,7 +15,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -54,23 +58,23 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), any())).thenReturn(30);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
-                eq(List.of("player-1", "player-2")), any());
+                eq(List.of("player-1", "player-2")), eq(config));
 
         // Should NOT force volume to 40 — reads current volume instead
-        verify(sonosPlaybackService, never()).setVolume(any(), eq(40), any());
+        verify(sonosPlaybackService, never()).setVolume(eq(List.of("player-1", "player-2")), eq(40), eq(config));
 
         // Final step should set volume to 0
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), eq(config));
 
         // Should pause at the end
-        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -78,18 +82,18 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), any())).thenReturn(true);
-        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), any())).thenReturn(20);
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(true);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
-        // Should NOT call startPlayback — already playing
+        // Should NOT call startPlayback at all — already playing
         verify(sonosPlaybackService, never()).startPlayback(any(), any(), any());
 
         // Should still ramp and pause
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), any());
-        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -97,14 +101,16 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(0);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(0);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         // Should fall back to DEFAULT_START_VOLUME (40) for ramp calculation
-        verify(sonosPlaybackService).startPlayback(any(), any(), any());
-        verify(sonosPlaybackService).pause(any(), any());
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -112,16 +118,16 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("SPOTIFY", null, "sleep-playlist-1");
         config.setSleepRampMinutes(5);
 
-        when(spotifyPlaybackService.getVolume(eq(List.of("echo-1")), any())).thenReturn(50);
+        when(spotifyPlaybackService.getVolume(eq(List.of("echo-1")), eq(config))).thenReturn(50);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         verify(spotifyPlaybackService).startPlayback(
                 eq(new PlaybackSource.Playlist("sleep-playlist-1")),
-                eq(List.of("echo-1")), any());
-        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(0), any());
-        verify(spotifyPlaybackService).pause(eq(List.of("echo-1")), any());
+                eq(List.of("echo-1")), eq(config));
+        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(0), eq(config));
+        verify(spotifyPlaybackService).pause(eq(List.of("echo-1")), eq(config));
     }
 
     @Test
@@ -129,14 +135,16 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
         config.setSleepRampMinutes(null);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(30);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         // Should still complete without error using default 25 min ramp
-        verify(sonosPlaybackService).startPlayback(any(), any(), any());
-        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -144,14 +152,15 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(100); // More minutes than volume steps
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(30);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         // Capture all setVolume calls
         ArgumentCaptor<Integer> volumeCaptor = ArgumentCaptor.forClass(Integer.class);
-        verify(sonosPlaybackService, atLeastOnce()).setVolume(any(), volumeCaptor.capture(), any());
+        verify(sonosPlaybackService, atLeastOnce())
+                .setVolume(eq(List.of("player-1", "player-2")), volumeCaptor.capture(), eq(config));
 
         // No volume should be negative
         for (int vol : volumeCaptor.getAllValues()) {
@@ -159,7 +168,7 @@ class SleepServiceTest {
         }
 
         // Final call should be pause
-        verify(sonosPlaybackService).pause(any(), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -167,7 +176,7 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(30);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(30);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
 
         // Mark active, then simulate user stopping mid-ramp
         service.markActive(1L);
@@ -189,8 +198,12 @@ class SleepServiceTest {
         stoppingService.markActive(1L);
         stoppingService.runSleepRamp(1L, "testuser", config);
 
-        // Playback starts but ramp exits after session removed
-        verify(sonosPlaybackService).startPlayback(any(), any(), any());
+        // Playback starts but ramp exits after session removed. The assertion is that
+        // these calls never happen at all, so any() on every argument is the strongest
+        // check available — pinning args would only narrow which "never" we're proving.
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
         verify(sonosPlaybackService, never()).setVolume(any(), eq(0), any());
         verify(sonosPlaybackService, never()).pause(any(), any());
     }
@@ -200,6 +213,8 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm", null);
         config.setSleepRampMinutes(5);
 
+        // any() throughout: this test is about surviving ANY exception from startPlayback,
+        // not about which device/config triggered it.
         doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any(), any());
 
         // Should not throw — error is logged
@@ -211,15 +226,16 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(30);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
-        // Should emit sleep:progress for each step (including initial state)
+        // Should emit sleep:progress for each step (including initial state) — payload
+        // varies per step, so the map itself is not pinned here
         verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("sleep:progress"), any());
-        // Should emit sleep:stopped when complete
-        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
+        // Should emit sleep:stopped with the completion reason when complete
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "complete")));
     }
 
     // -- Ramp resilience --
@@ -229,18 +245,18 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(10);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(10);
 
-        // Fail the first setVolume call, succeed the rest
+        // Fail the first setVolume call regardless of which step it lands on, succeed the rest
         doThrow(new RuntimeException("transient"))
                 .doNothing()
-                .when(sonosPlaybackService).setVolume(any(), anyInt(), any());
+                .when(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), anyInt(), eq(config));
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         // Ramp should complete — pause called at end
-        verify(sonosPlaybackService).pause(any(), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -248,19 +264,19 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(4); // 2 steps
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(4); // 2 steps
 
         // Fail first attempt, succeed second
         doThrow(new RuntimeException("fail"))
                 .doNothing()
-                .when(sonosPlaybackService).setVolume(any(), eq(2), any());
+                .when(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(2), eq(config));
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
 
         // Should have retried and succeeded
-        verify(sonosPlaybackService, atLeast(2)).setVolume(any(), eq(2), any());
-        verify(sonosPlaybackService).pause(any(), any());
+        verify(sonosPlaybackService, atLeast(2)).setVolume(eq(List.of("player-1", "player-2")), eq(2), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -268,10 +284,11 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(any(), any())).thenReturn(20); // 10 steps
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20); // 10 steps
 
-        // Fail all setVolume calls
-        doThrow(new RuntimeException("always fail")).when(sonosPlaybackService).setVolume(any(), anyInt(), any());
+        // Fail all setVolume calls regardless of the target volume
+        doThrow(new RuntimeException("always fail"))
+                .when(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), anyInt(), eq(config));
 
         service.markActive(1L);
         service.runSleepRamp(1L, "testuser", config);
@@ -279,11 +296,12 @@ class SleepServiceTest {
         // Should send push notification after 5 consecutive failures
         verify(notificationService).sendToUser(eq(1L), eq("Sleep Ramp Struggling"), anyString());
 
-        // Should send ramp:struggling SSE event
-        verify(sseEmitterService).sendToUser(eq(1L), eq("ramp:struggling"), any());
+        // Should send ramp:struggling SSE event with the exact failure count
+        verify(sseEmitterService).sendToUser(eq(1L), eq("ramp:struggling"),
+                eq(Map.of("consecutiveErrors", 5, "notificationSent", true)));
 
         // Ramp should still complete (not abort)
-        verify(sonosPlaybackService).pause(any(), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -300,6 +318,208 @@ class SleepServiceTest {
         assertThat(result).isFalse();
         // Budget is 75% of 5000 = 3750ms. With no-op sleep, elapsed should be well under.
         assertThat(elapsed).isLessThan((long) (intervalMs * 0.75) + 500); // 500ms tolerance
+    }
+
+    @Test
+    void executeWithBoundedRetry_succeedsOnFirstAttemptWithoutRetrying() {
+        AtomicInteger calls = new AtomicInteger();
+        Runnable action = calls::incrementAndGet;
+
+        boolean result = service.executeWithBoundedRetry(action, 5000, "test", 10, 8, 1, 5);
+
+        assertThat(result).isTrue();
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void executeWithBoundedRetry_succeedsAfterOneRetryWithinBudget() {
+        AtomicInteger calls = new AtomicInteger();
+        Runnable action = () -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new RuntimeException("transient");
+            }
+        };
+
+        // Generous interval — plenty of budget for one retry
+        boolean result = service.executeWithBoundedRetry(action, 10_000, "test", 10, 8, 1, 5);
+
+        assertThat(result).isTrue();
+        assertThat(calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void executeWithBoundedRetry_exhaustsMaxRetryAttemptsThenReturnsFalse() {
+        AtomicInteger calls = new AtomicInteger();
+        Runnable alwaysFails = () -> {
+            calls.incrementAndGet();
+            throw new RuntimeException("fail");
+        };
+
+        // Generous interval so the budget itself never cuts a retry short —
+        // this isolates the MAX_RETRY_ATTEMPTS=3 cap as the reason it stops.
+        boolean result = service.executeWithBoundedRetry(alwaysFails, 100_000, "test", 10, 8, 1, 5);
+
+        assertThat(result).isFalse();
+        assertThat(calls.get()).isEqualTo(3);
+    }
+
+    @Test
+    void executeWithBoundedRetry_budgetSmallerThanFirstDelayStopsAfterOneAttempt() {
+        AtomicInteger calls = new AtomicInteger();
+        Runnable alwaysFails = () -> {
+            calls.incrementAndGet();
+            throw new RuntimeException("fail");
+        };
+
+        // Budget = 75% of 1000ms = 750ms, which is less than the first backoff delay
+        // (1000ms), so the capped delay consumes the entire budget on attempt 1.
+        boolean result = service.executeWithBoundedRetry(alwaysFails, 1000, "test", 10, 8, 1, 5);
+
+        assertThat(result).isFalse();
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void executeWithBoundedRetry_returnsFalseImmediatelyWhenCircuitBreakerOpen() {
+        CircuitBreaker openCircuitBreaker = CircuitBreaker.ofDefaults("sleep-test");
+        openCircuitBreaker.transitionToOpenState();
+        CallNotPermittedException cbOpen =
+                CallNotPermittedException.createCallNotPermittedException(openCircuitBreaker);
+
+        AtomicInteger calls = new AtomicInteger();
+        Runnable action = () -> {
+            calls.incrementAndGet();
+            throw cbOpen;
+        };
+
+        // Generous interval — if this retried like a normal failure it would have budget to.
+        boolean result = service.executeWithBoundedRetry(action, 100_000, "test", 10, 8, 1, 5);
+
+        assertThat(result).isFalse();
+        assertThat(calls.get()).isEqualTo(1);
+    }
+
+    // -- Periodic playback verification (Sonos) --
+
+    @Test
+    void runSleepRamp_periodicVerificationRestartsDroppedPlayback() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        // Never playing — 20% start volume gives 20 LOGARITHMIC steps, so verification
+        // (every 5th step) fires 4 times, each finding playback still dropped.
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(false);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        PlaybackSource.Stream expectedSource =
+                new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3");
+
+        // Initial start (not-playing at entry) plus at least one verification-triggered restart
+        verify(sonosPlaybackService, atLeast(2))
+                .startPlayback(eq(expectedSource), eq(List.of("player-1", "player-2")), eq(config));
+
+        verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("playback:dropped"),
+                eq(Map.of("groupId", "group-1", "detectedBy", "verification")));
+        verify(sseEmitterService, atLeastOnce()).sendToUser(eq(1L), eq("playback:recovered"),
+                eq(Map.of("groupId", "group-1")));
+    }
+
+    @Test
+    void runSleepRamp_periodicVerificationSkipsRestartWhenStillPlaying() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(true);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Already playing at entry, and every periodic check confirms it's still playing
+        verify(sonosPlaybackService, never()).startPlayback(any(), any(), any());
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:dropped"), any());
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:recovered"), any());
+    }
+
+    // -- Characterised defects (see PR description — not fixed in this phase) --
+
+    @Test
+    void stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState() {
+        // TODO: known defect — stopSleep() removes the activeSleepSessions entry, but
+        // runSleepRamp() unconditionally re-inserts it once the opening network calls
+        // (isPlaying/startPlayback/getVolume) return, with no check that a stop happened
+        // in the meantime. A Stop issued while those calls are in flight is silently undone
+        // and the ramp runs to completion. This test characterises today's behaviour.
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        SleepService raceService = new SleepService(configRepository, userRepository,
+                sonosPlaybackService, spotifyPlaybackService, sseEmitterService,
+                sonosEventService, sonosSubscriptionClient, notificationService,
+                hueService, duskLightFadeScheduler) {
+            @Override
+            void sleep(long millis) {
+                // no-op — the ramp loop's per-step sleep
+            }
+        };
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        // User calls Stop while getVolume() (an "opening network call") is still in flight.
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config)))
+                .thenAnswer(invocation -> {
+                    raceService.stopSleep(1L);
+                    return 30;
+                });
+
+        raceService.markActive(1L);
+        raceService.runSleepRamp(1L, "testuser", config);
+
+        // "sleep:stopped"/"complete" is only ever sent by the normal end-of-ramp path,
+        // never by stopSleep() itself (which sends "reason":"user"). Seeing it here proves
+        // the ramp ran all the way through instead of exiting at the loop's stop check —
+        // i.e. the user's Stop was overwritten by the re-insert.
+        // Expected (post-fix) behaviour: the ramp should exit early instead.
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "complete")));
+    }
+
+    @Test
+    void runSleepRamp_userStopLeaksSonosRampContextInsteadOfDeregistering() {
+        // TODO: known defect — deregisterRamp() is only called on the normal-completion
+        // path. When the user stops mid-ramp, the method returns early and the Sonos ramp
+        // context registered with SonosEventService is never deregistered, so a stale
+        // "paused" callback for this group can restart playback after the user stopped it.
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(30);
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(30);
+
+        SleepService stoppingService = new SleepService(configRepository, userRepository,
+                sonosPlaybackService, spotifyPlaybackService, sseEmitterService,
+                sonosEventService, sonosSubscriptionClient, notificationService,
+                hueService, duskLightFadeScheduler) {
+            private boolean first = true;
+            @Override
+            void sleep(long millis) {
+                if (first) {
+                    first = false;
+                    this.stopSleep(1L);
+                }
+            }
+        };
+        stoppingService.markActive(1L);
+        stoppingService.runSleepRamp(1L, "testuser", config);
+
+        // registerRamp happened at the start of the run — group id pinned, the context
+        // object itself left any() since this test's point is the missing deregister,
+        // not the context's contents (covered by the other runSleepRamp Sonos tests).
+        verify(sonosEventService).registerRamp(eq("group-1"), any());
+        // ...but the user-stop path never calls deregisterRamp to clean it up.
+        verify(sonosEventService, never()).deregisterRamp(any());
     }
 
     // -- startSleep --
@@ -330,7 +550,7 @@ class SleepServiceTest {
 
         service.startSleep(1L);
 
-        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:started"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:started"), eq(Map.of("rampMinutes", 25)));
     }
 
     // -- stopSleep --
@@ -342,7 +562,7 @@ class SleepServiceTest {
 
         service.stopSleep(1L);
 
-        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     @Test
@@ -361,7 +581,7 @@ class SleepServiceTest {
         service.markActive(1L);
         service.stopSleep(1L);
 
-        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "user")));
     }
 
     // -- isActive --
@@ -535,8 +755,11 @@ class SleepServiceTest {
     // -- Helpers --
 
     private PlaybackConfig buildSleepConfig(String serviceType, String streamId, String playlistId) {
+        // Config PK (501) intentionally differs from the owning user's id (1, used
+        // throughout as the acting userId) — SleepService never reads config.getId(),
+        // but a fixture should not give two distinct entities the same id anyway.
         return PlaybackConfig.builder()
-                .id(1L)
+                .id(501L)
                 .user(User.builder().id(1L).build())
                 .sonosEnabled(true)
                 .sleepServiceType(serviceType)
