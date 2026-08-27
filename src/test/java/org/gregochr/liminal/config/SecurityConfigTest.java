@@ -18,7 +18,7 @@ class SecurityConfigTest {
 
     @Test
     void passwordEncoder_returnsBCrypt() {
-        SecurityConfig config = new SecurityConfig(jwtAuthenticationFilter);
+        SecurityConfig config = new SecurityConfig(jwtAuthenticationFilter, new org.springframework.mock.env.MockEnvironment());
         PasswordEncoder encoder = config.passwordEncoder();
 
         assertThat(encoder).isInstanceOf(BCryptPasswordEncoder.class);
