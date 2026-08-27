@@ -63,7 +63,13 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
 
   // Declared after the loaders it calls: referencing them above their `const`
   // declarations trips react-hooks/immutability, which CI gates on.
+  //
+  // checkHealth() sets 'checking' synchronously before it awaits, which
+  // react-hooks/set-state-in-effect flags. That set is what drives the amber
+  // pulse on the health indicator, and the same function backs the manual
+  // re-check, so it cannot simply move into the useState initialiser.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkHealth();
     loadDevices();
     loadHouseholds();
