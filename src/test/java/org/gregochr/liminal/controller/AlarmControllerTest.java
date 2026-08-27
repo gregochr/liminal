@@ -39,7 +39,7 @@ class AlarmControllerTest {
     void createAlarm_returns201() throws Exception {
         Alarm alarm = buildAlarm(null);
         Alarm created = buildAlarm(1L);
-        when(alarmService.createAlarm(any())).thenReturn(created);
+        when(alarmService.createAlarm(same(alarm))).thenReturn(created);
 
         ResponseEntity<Alarm> response = controller.createAlarm(alarm);
 
@@ -50,7 +50,7 @@ class AlarmControllerTest {
     @Test
     void updateAlarm_returnsUpdated() throws Exception {
         Alarm updated = buildAlarm(1L);
-        when(alarmService.updateAlarm(eq(1L), any())).thenReturn(updated);
+        when(alarmService.updateAlarm(eq(1L), same(updated))).thenReturn(updated);
 
         Alarm result = controller.updateAlarm(1L, updated);
 
@@ -138,7 +138,7 @@ class AlarmControllerTest {
     private Alarm buildAlarm(Long id) {
         return Alarm.builder()
                 .id(id)
-                .user(User.builder().id(1L).build())
+                .user(User.builder().id(42L).build())
                 .alarmType(AlarmType.RECURRING)
                 .days(List.of(DayOfWeek.MONDAY))
                 .wakeTime(LocalTime.of(7, 30))
