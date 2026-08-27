@@ -1,0 +1,26 @@
+{
+  "_comment": [
+    "Error-severity CodeQL findings that already existed when the scan was introduced.",
+    "",
+    "The gate in .github/workflows/codeql.yml fails when a run exceeds these counts, so",
+    "a PR cannot ADD an error-severity finding. It does not fail on the existing ones —",
+    "arming the gate at zero on day one would have made the check red on arrival with 13",
+    "pre-existing findings, and a check that is always red is one people learn to merge",
+    "past. These numbers only ever go DOWN: when a run comes in under baseline the job",
+    "says so and asks you to lower it here.",
+    "",
+    "Current java-kotlin findings, for triage:",
+    "  11x java/log-injection            — request-derived values reaching log statements",
+    "   1x java/error-message-exposure   — exception detail returned to the client",
+    "   1x java/spring-disabled-csrf-protection",
+    "        Deliberate: this is a stateless bearer-token API with no cookie auth, so",
+    "        CSRF does not apply. Prefer suppressing this one specifically over leaving",
+    "        it in the count.",
+    "",
+    "Current javascript-typescript findings:",
+    "   0 error-severity. One warning worth a look:",
+    "     js/empty-password-in-configuration-file (security-severity 7.5)"
+  ],
+  "java-kotlin": 13,
+  "javascript-typescript": 0
+}
