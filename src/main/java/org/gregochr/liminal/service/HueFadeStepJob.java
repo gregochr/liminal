@@ -5,6 +5,8 @@ import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import lombok.Setter;
+import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
@@ -18,15 +20,20 @@ import java.util.List;
 /**
  * Quartz job that executes a single step of a Dusk light fade.
  *
- * <p>Job data keys (all strings stored in the {@link JobDataMap}):
+ * <p>Job data keys (stored in the {@link JobDataMap}):
  * <ul>
- *   <li>{@code bridgeIp}         — Hue bridge IP address</li>
- *   <li>{@code appKey}           — hue-application-key</li>
+ *   <li>{@code userId}           — owner; the bridge IP and app key are resolved from their
+ *                                  {@code PlaybackConfig} at execution time</li>
  *   <li>{@code groupedLightIds}  — comma-separated list of grouped_light resource IDs</li>
  *   <li>{@code brightness}       — target brightness 1–254 (0 signals the "off" step)</li>
  *   <li>{@code colorTempMireds}  — target colour temperature in mireds</li>
  *   <li>{@code transitionDs}     — transition duration in deciseconds</li>
  * </ul>
+ *
+ * <p>The Hue credential is deliberately absent from the job data. Quartz serialises the
+ * {@link JobDataMap} into {@code QRTZ_JOB_DETAILS.JOB_DATA} under a JDBC job store, so
+ * storing the app key here would put it in the database in plaintext. Resolving it per
+ * execution also means a bridge IP or key changed mid-fade takes effect on the next step.
  *
  * <p>When {@code brightness} is 0 the job calls {@link HueBridgeClient#turnGroupLightOff}
  * instead of {@link HueBridgeClient#setGroupLightState}.
@@ -41,8 +48,10 @@ public class HueFadeStepJob extends QuartzJobBean {
     @Autowired @Setter
     private CircuitBreakerRegistry circuitBreakerRegistry;
 
-    public static final String KEY_BRIDGE_IP         = "bridgeIp";
-    public static final String KEY_APP_KEY           = "appKey";
+    @Autowired @Setter
+    private PlaybackConfigRepository configRepository;
+
+    public static final String KEY_USER_ID           = "userId";
     public static final String KEY_GROUPED_LIGHT_IDS = "groupedLightIds";
     public static final String KEY_BRIGHTNESS        = "brightness";
     public static final String KEY_COLOR_TEMP_MIREDS = "colorTempMireds";
@@ -52,16 +61,22 @@ public class HueFadeStepJob extends QuartzJobBean {
     protected void executeInternal(JobExecutionContext ctx) throws JobExecutionException {
         JobDataMap data = ctx.getMergedJobDataMap();
 
-        String bridgeIp        = data.getString(KEY_BRIDGE_IP);
-        String appKey          = data.getString(KEY_APP_KEY);
+        Long userId            = data.containsKey(KEY_USER_ID) ? data.getLong(KEY_USER_ID) : null;
         String groupedLightIds = data.getString(KEY_GROUPED_LIGHT_IDS);
         int brightness         = data.getIntValue(KEY_BRIGHTNESS);
         int colorTempMireds    = data.getIntValue(KEY_COLOR_TEMP_MIREDS);
         int transitionDs       = data.getIntValue(KEY_TRANSITION_DS);
 
+        // Resolved per execution rather than carried in job data — see the class javadoc.
+        PlaybackConfig config = (userId != null && configRepository != null)
+                ? configRepository.findByUserId(userId).orElse(null)
+                : null;
+        String bridgeIp = config != null ? config.getHueBridgeIp() : null;
+        String appKey   = config != null ? config.getHueAppKey()   : null;
+
         if (bridgeIp == null || appKey == null || groupedLightIds == null) {
-            log.warn("HueFadeStepJob skipped — missing job data (bridgeIp={}, appKey={}, groupedLightIds={})",
-                    bridgeIp, appKey != null ? "***" : null, groupedLightIds);
+            log.warn("HueFadeStepJob skipped — missing Hue config (userId={}, bridgeIp={}, appKey={}, groupedLightIds={})",
+                    userId, bridgeIp, appKey != null ? "***" : null, groupedLightIds);
             return;
         }
 

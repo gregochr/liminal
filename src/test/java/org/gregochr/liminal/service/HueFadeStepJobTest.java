@@ -9,6 +9,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.gregochr.liminal.model.PlaybackConfig;
+import java.util.Optional;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 
@@ -19,6 +21,9 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.STRICT_STUBS)
 class HueFadeStepJobTest {
+
+    @Mock
+    private org.gregochr.liminal.repository.PlaybackConfigRepository configRepository;
 
     @Mock
     private JobExecutionContext context;
@@ -41,20 +46,41 @@ class HueFadeStepJobTest {
         lenient().doReturn(client).when(job).createClient(any(), any());
         job.setCircuitBreakerRegistry(registry);
         job.setHueChaosConfig(chaosConfig);
+        job.setConfigRepository(configRepository);
+        // The credential is resolved per execution now; most tests want it to resolve.
+        lenient().when(configRepository.findByUserId(1L))
+                .thenReturn(Optional.of(hueConfig("192.168.1.50", "app-key")));
     }
 
     // -- Job data validation --
 
     @Test
     void execute_skipsWhenBridgeIpMissing() throws Exception {
-        run(dataWithout(HueFadeStepJob.KEY_BRIDGE_IP));
+        // The credential now comes from PlaybackConfig, not job data, so "missing" means
+        // the stored config has no bridge IP.
+        when(configRepository.findByUserId(1L))
+                .thenReturn(Optional.of(hueConfig(null, "app-key")));
+
+        run(data("gl-1", 200, 350, 20));
 
         verify(job, never()).createClient(any(), any());
     }
 
     @Test
     void execute_skipsWhenAppKeyMissing() throws Exception {
-        run(dataWithout(HueFadeStepJob.KEY_APP_KEY));
+        when(configRepository.findByUserId(1L))
+                .thenReturn(Optional.of(hueConfig("192.168.1.50", null)));
+
+        run(data("gl-1", 200, 350, 20));
+
+        verify(job, never()).createClient(any(), any());
+    }
+
+    @Test
+    void execute_skipsWhenNoConfigExistsForTheUser() throws Exception {
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.empty());
+
+        run(data("gl-1", 200, 350, 20));
 
         verify(job, never()).createClient(any(), any());
     }
@@ -209,8 +235,7 @@ class HueFadeStepJobTest {
 
     private JobDataMap data(String groupedLightIds, int brightness, int ct, int transitionDs) {
         JobDataMap data = new JobDataMap();
-        data.put(HueFadeStepJob.KEY_BRIDGE_IP, "192.168.1.50");
-        data.put(HueFadeStepJob.KEY_APP_KEY, "app-key");
+        data.put(HueFadeStepJob.KEY_USER_ID, 1L);
         data.put(HueFadeStepJob.KEY_GROUPED_LIGHT_IDS, groupedLightIds);
         data.put(HueFadeStepJob.KEY_BRIGHTNESS, brightness);
         data.put(HueFadeStepJob.KEY_COLOR_TEMP_MIREDS, ct);
@@ -218,9 +243,14 @@ class HueFadeStepJobTest {
         return data;
     }
 
+    /** groupedLightIds is still carried in job data, unlike the credential. */
     private JobDataMap dataWithout(String key) {
         JobDataMap data = data("gl-1", 200, 350, 20);
         data.remove(key);
         return data;
+    }
+
+    private static PlaybackConfig hueConfig(String bridgeIp, String appKey) {
+        return PlaybackConfig.builder().hueBridgeIp(bridgeIp).hueAppKey(appKey).build();
     }
 }

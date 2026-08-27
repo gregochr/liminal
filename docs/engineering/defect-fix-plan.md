@@ -27,6 +27,8 @@ So for each defect below, the plan names the test and states what it must *becom
 | `AlarmJobTest.rampVolume_rangeExceedsDurationDistributesStepsAcrossMinutes` | step 29 = 39%, step 30 jumps to 60% | a smooth distribution with no single step larger than the others by more than 1% |
 | `SleepServiceTest.stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState` | `sleep:stopped` with `reason=complete` — the ramp ran to completion despite the Stop | the ramp exits early; **no** `reason=complete` event is emitted |
 | `SleepServiceTest.runSleepRamp_userStopLeaksSonosRampContextInsteadOfDeregistering` | `deregisterRamp` is **never** called on the user-stop path | `deregisterRamp("group-1")` **is** called |
+| `PlaybackConfigServiceTest.updateConfig_wipesHueBridgeIpWhenOmitted` | a partial save nulls `hueBridgeIp` | an omitted `hueBridgeIp` leaves the stored value intact |
+| `PlaybackConfigServiceTest.updateConfig_wipesWakeStreamIdWhenOmitted` | a partial save nulls `wakeStreamId` | an omitted `wakeStreamId` leaves the stored value intact |
 
 Rename each test when you invert it — the current names describe the bug
 (`...IsUndoneByRampReinsertingState`) and would be actively misleading once fixed.
@@ -153,6 +155,24 @@ by the `AlarmJobTest` test above.
 - Distribute the remainder across steps rather than saving it for last.
 - Lowest of the six on ordering only because the alarm *does* still reach target volume — it
   is a bad experience, not a silent failure. Worth fixing when touching `AlarmJob` for #2.
+
+---
+
+### 7. Partial config saves silently wipe fields
+
+`PlaybackConfigService.updateConfig` overwrites `hueBridgeIp` and `wakeStreamId`
+unconditionally, unlike the null-guarded fields beside them. A save that omits either — a
+stale Settings screen, or a screen that only edits Hue rooms — clears the stored value with
+no warning. Clearing `wakeStreamId` removes the wake-up stream selection, so this is a
+reliability defect, not only a data one.
+
+Found during Phase 4 test hardening, not in the original review, and characterised by the two
+tests above.
+
+- Null-guard both fields to match their neighbours, or move the endpoint to a partial-update
+  DTO so "absent" and "explicitly null" stop being the same thing. The DTO route is the real
+  fix and is the same root cause as the structural item below — entities used as the wire
+  format.
 
 ---
 
