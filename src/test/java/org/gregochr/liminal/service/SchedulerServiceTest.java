@@ -254,7 +254,7 @@ class SchedulerServiceTest {
         service.markActive(7L, state);
 
         assertThat(service.isActive(7L)).isTrue();
-        assertThat(service.getActiveAlarmId()).contains(7L);
+        assertThat(service.getActiveAlarmIdForUser(42L)).contains(7L);
     }
 
     @Test
@@ -264,7 +264,7 @@ class SchedulerServiceTest {
         service.clearActive(7L);
 
         assertThat(service.isActive(7L)).isFalse();
-        assertThat(service.getActiveAlarmId()).isEmpty();
+        assertThat(service.getActiveAlarmIdForUser(42L)).isEmpty();
     }
 
     @Test

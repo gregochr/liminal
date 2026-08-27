@@ -5,10 +5,22 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface AlarmRepository extends JpaRepository<Alarm, Long> {
 
     List<Alarm> findByUserId(Long userId);
+
+    /**
+     * An alarm, but only if it belongs to this user.
+     *
+     * <p>Ownership is enforced in the query rather than by a check the caller must remember.
+     * Every id-based alarm operation previously used {@code findById}, so any account could
+     * disable, delete, retime or stop any other account's alarms by walking the id space —
+     * and the one helper that did resolve the principal was called by a single read endpoint.
+     * A lookup that cannot return someone else's row removes the chance to forget.
+     */
+    Optional<Alarm> findByIdAndUserId(Long id, Long userId);
 
     List<Alarm> findByUserIdAndEnabledTrue(Long userId);
 
