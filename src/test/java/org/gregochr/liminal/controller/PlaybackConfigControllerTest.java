@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.PlaybackConfigService;
+import org.gregochr.liminal.service.PlaybackSource;
 import org.gregochr.liminal.service.SonosPlaybackService;
 import org.gregochr.liminal.service.SpotifyPlaybackService;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +44,7 @@ class PlaybackConfigControllerTest {
     @Test
     void toggleSonos_delegatesToService() {
         PlaybackConfig config = buildConfig();
-        when(configService.toggleSonos(any(), eq(false))).thenReturn(config);
+        when(configService.toggleSonos(eq(1L), eq(false))).thenReturn(config);
 
         PlaybackConfig result = controller.toggleSonos(Map.of("enabled", false));
 
@@ -53,7 +54,7 @@ class PlaybackConfigControllerTest {
     @Test
     void toggleSpotify_returns200OnSuccess() {
         PlaybackConfig config = buildConfig();
-        when(configService.toggleSpotify(any(), eq(true))).thenReturn(config);
+        when(configService.toggleSpotify(eq(1L), eq(true))).thenReturn(config);
 
         ResponseEntity<?> response = controller.toggleSpotify(Map.of("enabled", true));
 
@@ -62,7 +63,7 @@ class PlaybackConfigControllerTest {
 
     @Test
     void toggleSpotify_returns409WhenNotConnected() {
-        when(configService.toggleSpotify(any(), eq(true)))
+        when(configService.toggleSpotify(eq(1L), eq(true)))
                 .thenThrow(new IllegalStateException("OAuth not completed"));
 
         ResponseEntity<?> response = controller.toggleSpotify(Map.of("enabled", true));
@@ -74,7 +75,7 @@ class PlaybackConfigControllerTest {
     void getDevices_returnsDeviceList() {
         List<PlaybackDevice> devices = List.of(
                 PlaybackDevice.builder().id("s1").name("Sonos").type("SONOS").build());
-        when(configService.getAvailableDevices(any())).thenReturn(devices);
+        when(configService.getAvailableDevices(eq(1L))).thenReturn(devices);
 
         List<PlaybackDevice> result = controller.getDevices();
 
@@ -95,7 +96,7 @@ class PlaybackConfigControllerTest {
     void setHousehold_delegatesToService() {
         PlaybackConfig config = buildConfig();
         config.setSonosHouseholdId("hh-123");
-        when(configService.setHousehold(any(), eq("hh-123"), any())).thenReturn(config);
+        when(configService.setHousehold(eq(1L), eq("hh-123"), isNull())).thenReturn(config);
 
         PlaybackConfig result = controller.setHousehold(Map.of("householdId", "hh-123"));
 
@@ -126,8 +127,10 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1")), any());
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(25), any());
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
+                eq(List.of("player-1")), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(25), eq(config));
     }
 
     @Test
@@ -141,8 +144,9 @@ class PlaybackConfigControllerTest {
                 "volume", 50
         ));
 
-        verify(spotifyPlaybackService).startPlayback(any(), eq(List.of("echo-1")), any());
-        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(50), any());
+        // No playlistId in the body, so the resolved source carries a null playlist id
+        verify(spotifyPlaybackService).startPlayback(eq(new PlaybackSource.Playlist(null)), eq(List.of("echo-1")), eq(config));
+        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(50), eq(config));
     }
 
     @Test
@@ -164,7 +168,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(60), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(60), eq(config));
     }
 
     @Test
@@ -185,7 +189,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), eq(config));
     }
 
     // -- Multi-device (deviceIds array) --
@@ -204,8 +208,10 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).startPlayback(any(), eq(List.of("player-1", "player-2")), any());
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(20), any());
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(20), eq(config));
     }
 
     @Test
@@ -220,7 +226,7 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(40), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(40), eq(config));
     }
 
     @Test
@@ -234,14 +240,14 @@ class PlaybackConfigControllerTest {
         ));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
     }
 
     // -- Helpers --
 
     private PlaybackConfig buildConfig() {
         return PlaybackConfig.builder()
-                .id(1L)
+                .id(21L)
                 .user(User.builder().id(1L).build())
                 .sonosEnabled(true)
                 .build();
