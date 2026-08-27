@@ -48,7 +48,13 @@ public class NotificationService {
                 pushService.setSubject("mailto:noreply@liminal.chrisjgregory.dev");
                 log.info("Web Push service initialized with VAPID keys");
             } else {
-                log.warn("VAPID keys not configured — push notifications disabled");
+                // ERROR, not WARN. Push is the only way a failed alarm reaches the user —
+                // nobody reads a log at 07:00. Running without VAPID keys means the safety
+                // net is off and every wake failure is silent, so this deserves to look like
+                // the problem it is on startup.
+                log.error("VAPID keys not configured — push notifications DISABLED. "
+                        + "Wake and sleep failures will not reach the user. "
+                        + "Set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY.");
             }
         } catch (GeneralSecurityException e) {
             log.error("Failed to initialize Web Push service: {}", e.getMessage());

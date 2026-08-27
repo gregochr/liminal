@@ -47,6 +47,9 @@ public class AlarmJob extends QuartzJobBean {
     @Autowired @Setter
     private HueService hueService;
 
+    @Autowired @Setter
+    private NotificationService notificationService;
+
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
         long alarmId = context.getMergedJobDataMap().getLong(ALARM_ID_KEY);
@@ -96,7 +99,9 @@ public class AlarmJob extends QuartzJobBean {
                     Map.of("alarmId", alarmId, "reason", "complete"));
         } catch (Exception e) {
             log.error("Wake failed — alarmId={}, userId={}: {}", alarmId, userId, e.getMessage(), e);
-            // TODO: send push notification via NotificationService
+            notifyWakeFailure(userId, alarmId, e);
+            sseEmitterService.sendToUser(userId, "wake:failed",
+                    Map.of("alarmId", alarmId, "reason", describeFailure(e)));
         } finally {
             schedulerService.clearActive(alarmId);
             if (alarm.getAlarmType() == AlarmType.ONE_OFF) {
@@ -105,6 +110,38 @@ public class AlarmJob extends QuartzJobBean {
                 log.info("One-off alarm {} disabled after firing", alarmId);
             }
         }
+    }
+
+    /**
+     * Sends the wake-failure push notification.
+     *
+     * <p>This is the app's entire safety net for a failed alarm: nobody is watching a log at
+     * 07:00, and the UI shows nothing useful if the wake never started. It was a {@code TODO}
+     * from the initial release until 2026-08-27.
+     *
+     * <p>Wrapped in its own try/catch on purpose. A push that fails — VAPID keys unset, APNs
+     * unreachable, a malformed subscription — must not replace the wake failure with a
+     * notification failure in the logs. The original error is already logged by the caller;
+     * this only adds a line saying the alert could not be delivered, which is itself
+     * diagnostic: it means the user was told nothing at all.
+     */
+    private void notifyWakeFailure(Long userId, Long alarmId, Exception cause) {
+        if (notificationService == null) {
+            log.error("Wake failure NOT notified — alarmId={}, userId={}: no NotificationService wired",
+                    alarmId, userId);
+            return;
+        }
+        try {
+            notificationService.notifyAlarmFailure(userId, alarmId, describeFailure(cause));
+        } catch (Exception e) {
+            log.error("Wake failure NOT notified — alarmId={}, userId={}: push failed: {}",
+                    alarmId, userId, e.getMessage(), e);
+        }
+    }
+
+    private static String describeFailure(Exception e) {
+        String msg = e.getMessage();
+        return (msg == null || msg.isBlank()) ? e.getClass().getSimpleName() : msg;
     }
 
     void startPlaybackForAlarm(Alarm alarm, PlaybackConfig config) {
