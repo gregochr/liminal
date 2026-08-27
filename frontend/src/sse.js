@@ -1,10 +1,22 @@
-import { getToken } from './api.js';
+import { getToken, events } from './api.js';
 
-export function createEventSource(handlers) {
+// The JWT is never put in a URL. It lives 7 days, and query strings end up in proxy and
+// access logs, browser history and Referer headers — none of which we control. Instead we
+// exchange it (over a normal authenticated request) for a ticket worth 60 seconds that
+// grants only the event stream.
+export async function createEventSource(handlers) {
   const token = getToken();
   if (!token) return null;
 
-  const url = `/api/events?token=${encodeURIComponent(token)}`;
+  let ticket;
+  try {
+    ({ ticket } = await events.ticket());
+  } catch (e) {
+    console.error('SSE ticket request failed:', e);
+    return null;
+  }
+
+  const url = `/api/events?ticket=${encodeURIComponent(ticket)}`;
   const es = new EventSource(url);
 
   es.addEventListener('state', (e) => {
