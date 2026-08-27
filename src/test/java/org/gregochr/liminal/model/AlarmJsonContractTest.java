@@ -1,7 +1,6 @@
 package org.gregochr.liminal.model;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,8 +32,9 @@ class AlarmJsonContractTest {
 
     @BeforeEach
     void setUp() {
-        // Mirrors Spring Boot's auto-configured mapper for the types Alarm uses.
-        mapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        // Mirrors Spring Boot's auto-configured mapper. Jackson 3's databind
+        // bundles java.time support natively — no JavaTimeModule to register.
+        mapper = new ObjectMapper();
     }
 
     @Test
