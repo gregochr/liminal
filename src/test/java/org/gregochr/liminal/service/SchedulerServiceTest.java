@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,13 +41,17 @@ class SchedulerServiceTest {
     private PlaybackConfigRepository configRepository;
 
     @Mock
+    private AlarmRepository alarmRepository;
+
+    @Mock
     private SseEmitterService sseEmitterService;
 
     private SchedulerService service;
 
     @BeforeEach
     void setUp() {
-        service = new SchedulerService(scheduler, sonosPlaybackService, spotifyPlaybackService, configRepository, sseEmitterService);
+        service = new SchedulerService(scheduler, sonosPlaybackService, spotifyPlaybackService, configRepository,
+                alarmRepository, sseEmitterService);
     }
 
     // -- Scheduling --
@@ -218,26 +223,29 @@ class SchedulerServiceTest {
 
     @Test
     void stop_pausesSonosPlayback() throws SchedulerException {
+        // alarmId 7 belongs to user 42 — the config must be resolved by user, not alarm
+        service.markActive(7L, new WakeRampState(7L, 42L, 10, 60, 5, 30, 30));
         PlaybackConfig config = PlaybackConfig.builder()
                 .wakeServiceType("CLASSIC_FM")
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.findByUserId(42L)).thenReturn(Optional.of(config));
 
-        service.stop(1L);
+        service.stop(7L);
 
         verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
     }
 
     @Test
     void stop_pausesSpotifyPlayback() throws SchedulerException {
+        service.markActive(7L, new WakeRampState(7L, 42L, 10, 60, 5, 30, 30));
         PlaybackConfig config = PlaybackConfig.builder()
                 .wakeServiceType("SPOTIFY")
                 .spotifyDeviceId("echo-1")
                 .build();
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(configRepository.findByUserId(42L)).thenReturn(Optional.of(config));
 
-        service.stop(1L);
+        service.stop(7L);
 
         verify(spotifyPlaybackService).pause(eq(List.of("echo-1")), any());
     }
@@ -250,6 +258,34 @@ class SchedulerServiceTest {
         service.stop(1L);
 
         verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), any());
+    }
+
+    @Test
+    void stop_withNoActiveRamp_resolvesOwnerFromAlarm() throws SchedulerException {
+        // Ramp already finished (state cleared) but the speakers are still playing
+        Alarm alarm = buildRecurringAlarm(7L, LocalTime.of(7, 30), List.of(DayOfWeek.MONDAY));
+        alarm.setUser(User.builder().id(42L).username("chris").build());
+        when(alarmRepository.findById(7L)).thenReturn(Optional.of(alarm));
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+        when(configRepository.findByUserId(42L)).thenReturn(Optional.of(config));
+
+        service.stop(7L);
+
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
+        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), any());
+    }
+
+    @Test
+    void stop_withUnknownAlarm_doesNotPauseAnything() throws SchedulerException {
+        when(alarmRepository.findById(99L)).thenReturn(Optional.empty());
+
+        service.stop(99L);
+
+        verifyNoInteractions(sonosPlaybackService, spotifyPlaybackService);
+        verify(configRepository, never()).findByUserId(any());
     }
 
     // -- Cron day mapping --

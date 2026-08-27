@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.quartz.*;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,7 @@ public class SchedulerService {
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
     private final PlaybackConfigRepository configRepository;
+    private final AlarmRepository alarmRepository;
     private final SseEmitterService sseEmitterService;
 
     private final Map<Long, WakeRampState> activeAlarms = new ConcurrentHashMap<>();
@@ -38,11 +40,13 @@ public class SchedulerService {
                             SonosPlaybackService sonosPlaybackService,
                             SpotifyPlaybackService spotifyPlaybackService,
                             PlaybackConfigRepository configRepository,
+                            AlarmRepository alarmRepository,
                             SseEmitterService sseEmitterService) {
         this.scheduler = scheduler;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.configRepository = configRepository;
+        this.alarmRepository = alarmRepository;
         this.sseEmitterService = sseEmitterService;
     }
 
@@ -139,12 +143,18 @@ public class SchedulerService {
 
     public void stop(Long alarmId) throws SchedulerException {
         WakeRampState state = activeAlarms.get(alarmId);
+        // The ramp is cleared once it completes, but playback keeps going — fall back
+        // to the alarm's owner so a late Stop still pauses the speakers.
+        // Long.valueOf keeps the ternary boxed — a bare state.userId() would make it
+        // primitive and NPE when unboxing a null fallback.
+        Long userId = state != null ? Long.valueOf(state.userId()) : resolveOwnerId(alarmId);
+
         if (state != null) {
             log.info("Wake stop requested — alarmId={}, userId={}, wasAtVolume={}%, step={}/{}, observers={}",
                     alarmId, state.userId(), state.currentVolume(), state.step(), state.totalSteps(),
                     sseEmitterService.getEmitterCount(state.userId()));
         } else {
-            log.info("Wake stop requested — alarmId={} (no active ramp state)", alarmId);
+            log.info("Wake stop requested — alarmId={}, userId={} (no active ramp state)", alarmId, userId);
         }
 
         clearActive(alarmId);
@@ -152,20 +162,33 @@ public class SchedulerService {
 
         // Pause playback — best effort
         try {
-            PlaybackConfig config = configRepository.findByUserId(alarmId).orElse(null);
+            PlaybackConfig config = userId != null
+                    ? configRepository.findByUserId(userId).orElse(null)
+                    : null;
             if (config != null) {
                 pausePlayback(config);
-                log.info("Wake playback paused — alarmId={}, service={}", alarmId, config.getWakeServiceType());
+                log.info("Wake playback paused — alarmId={}, userId={}, service={}",
+                        alarmId, userId, config.getWakeServiceType());
+            } else {
+                log.warn("Wake stop — no PlaybackConfig resolved for alarmId={}, userId={}, playback not paused",
+                        alarmId, userId);
             }
         } catch (Exception e) {
-            log.warn("Wake pause failed — alarmId={}: {}", alarmId, e.getMessage());
+            log.warn("Wake pause failed — alarmId={}, userId={}: {}", alarmId, userId, e.getMessage());
         }
 
         // Emit stop event
-        if (state != null) {
-            sseEmitterService.sendToUser(state.userId(), "wake:stopped",
+        if (userId != null) {
+            sseEmitterService.sendToUser(userId, "wake:stopped",
                     Map.of("alarmId", alarmId, "reason", "user"));
         }
+    }
+
+    /** Resolves the owning user of an alarm, or null if the alarm no longer exists. */
+    private Long resolveOwnerId(Long alarmId) {
+        return alarmRepository.findById(alarmId)
+                .map(alarm -> alarm.getUser().getId())
+                .orElse(null);
     }
 
     // -- Active tracking --
