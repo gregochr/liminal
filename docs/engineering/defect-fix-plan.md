@@ -24,7 +24,7 @@ So for each defect below, the plan names the test and states what it must *becom
 
 | Test | Currently asserts | After the fix it must assert |
 |---|---|---|
-| `AlarmJobTest.rampVolume_rangeExceedsDurationDistributesStepsAcrossMinutes` | step 29 = 39%, step 30 jumps to 60% | a smooth distribution with no single step larger than the others by more than 1% |
+| ~~`AlarmJobTest.rampVolume_rangeExceedsDuration…`~~ | ✅ **fixed** — inverted and renamed to `…spreadsTheRemainderInsteadOfDumpingItOnTheFinalStep` | |
 | `SleepServiceTest.stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState` | `sleep:stopped` with `reason=complete` — the ramp ran to completion despite the Stop | the ramp exits early; **no** `reason=complete` event is emitted |
 | ~~`SleepServiceTest.runSleepRamp_userStopLeaks…`~~ | ✅ **fixed** — inverted and renamed to `…deregistersSonosRampContextOnUserStop` | |
 | `PlaybackConfigServiceTest.updateConfig_wipesHueBridgeIpWhenOmitted` | a partial save nulls `hueBridgeIp` | an omitted `hueBridgeIp` leaves the stored value intact |

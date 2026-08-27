@@ -6,6 +6,7 @@ import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.JobDataMap;
@@ -360,9 +361,13 @@ class AlarmJobTest {
     }
 
     @Test
-    void rampVolume_rangeExceedsDurationDistributesStepsAcrossMinutes() {
-        // 10% -> 60% over 30 minutes: volumeRange (50) exceeds rampMinutes (30), so
-        // steps is capped at rampMinutes and volumePerStep floors (50/30 = 1).
+    void rampVolume_spreadsTheRemainderInsteadOfDumpingItOnTheFinalStep() {
+        // 10% -> 60% over 30 minutes: volumeRange (50) exceeds rampMinutes (30), so steps is
+        // capped at 30 and the per-step increment does not divide evenly.
+        //
+        // Regression test for a fixed defect. The old arithmetic floored the increment to 1
+        // and forced the last step to target, so the ramp crept to 39% by minute 29 and then
+        // jumped 21 points in a single command.
         Alarm alarm = buildAlarm(10, 60, 30);
         PlaybackConfig config = PlaybackConfig.builder()
                 .wakeServiceType("CLASSIC_FM")
@@ -373,13 +378,43 @@ class AlarmJobTest {
 
         job.rampVolume(alarm, config, USER_ID);
 
-        verify(sonosPlaybackService, times(30)).setVolume(any(), anyInt(), any());
-        // TODO: AlarmJob.rampVolume floors volumePerStep (50/30 == 1) and dumps the
-        // whole remainder on the final step, so the ramp sits at 39% at minute 29 and
-        // then jumps 21 points to 60% in one command instead of ramping smoothly.
-        // Suspected production defect, characterised here per phase-2 scope — not fixed.
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(39), eq(config)); // step 29/30
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(60), eq(config)); // step 30/30 (forced target)
+        ArgumentCaptor<Integer> volumes = ArgumentCaptor.forClass(Integer.class);
+        verify(sonosPlaybackService, times(30))
+                .setVolume(eq(List.of("player-1")), volumes.capture(), eq(config));
+        List<Integer> seen = volumes.getAllValues();
+
+        assertThat(seen).hasSize(30);
+        assertThat(seen.get(seen.size() - 1))
+                .as("must still finish exactly on target")
+                .isEqualTo(60);
+        assertThat(seen).isSorted();
+
+        // The actual fix: no single jump carries the slack. With a range of 50 over 30 steps
+        // the average is 1.67, so steps of 1 and 2 are expected and anything larger is the
+        // old bug returning.
+        int previous = 10;
+        for (int volume : seen) {
+            assertThat(volume - previous)
+                    .as("step from %d%% to %d%% is a jolt, not a ramp", previous, volume)
+                    .isBetween(1, 2);
+            previous = volume;
+        }
+    }
+
+    @Test
+    void volumeAtStep_landsExactlyOnTargetForAwkwardRanges() {
+        // Property check across ratios that do not divide evenly, including range < steps.
+        int[][] cases = {{10, 60, 30}, {0, 100, 7}, {5, 6, 1}, {20, 41, 13}, {1, 99, 98}};
+        for (int[] c : cases) {
+            int start = c[0], target = c[1], steps = c[2];
+            int range = target - start;
+            assertThat(AlarmJob.volumeAtStep(start, range, steps, steps))
+                    .as("%d%%->%d%% over %d steps must end on target", start, target, steps)
+                    .isEqualTo(target);
+            assertThat(AlarmJob.volumeAtStep(start, range, steps, 1))
+                    .as("first step must move, and must not overshoot")
+                    .isBetween(start, target);
+        }
     }
 
     @Test
