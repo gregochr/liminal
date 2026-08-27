@@ -19,14 +19,6 @@ export default function App() {
     setAuthErrorHandler(() => setAuthenticated(false));
   }, []);
 
-  useEffect(() => {
-    if (authenticated) {
-      loadData();
-    } else {
-      setLoading(false);
-    }
-  }, [authenticated]);
-
   const loadData = async () => {
     setLoading(true);
     try {
@@ -44,6 +36,23 @@ export default function App() {
       setLoading(false);
     }
   };
+
+  // Declared after loadData: referencing it above its `const` trips
+  // react-hooks/immutability.
+  //
+  // loadData() sets the spinner synchronously before it awaits, which
+  // react-hooks/set-state-in-effect flags as a cascading render. That is the
+  // point of it — the spinner has to appear on the render that starts the fetch.
+  // Avoiding it would mean deriving `loading` from auth state, a bigger change
+  // to the auth flow than the rule is worth here.
+  useEffect(() => {
+    if (authenticated) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      loadData();
+    } else {
+      setLoading(false);
+    }
+  }, [authenticated]);
 
   const refreshAlarms = useCallback(async () => {
     try {
