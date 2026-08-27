@@ -9,6 +9,7 @@ import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.quartz.*;
@@ -17,6 +18,7 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,6 +29,10 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class SchedulerServiceTest {
+
+    // Alarm fixtures default the owning user to this id — deliberately distinct from
+    // every alarmId used below so a mixed-up id argument cannot pass by coincidence.
+    private static final long DEFAULT_OWNER_ID = 999L;
 
     @Mock
     private Scheduler scheduler;
@@ -58,61 +64,77 @@ class SchedulerServiceTest {
 
     @Test
     void scheduleAlarm_registersRecurringCronJob() throws SchedulerException {
-        Alarm alarm = buildRecurringAlarm(1L, LocalTime.of(7, 30), List.of(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(false);
+        Alarm alarm = buildRecurringAlarm(3L, LocalTime.of(7, 30), List.of(DayOfWeek.MONDAY, DayOfWeek.FRIDAY));
+        when(scheduler.checkExists(eq(new JobKey("alarm-3", "alarms")))).thenReturn(false);
 
         service.scheduleAlarm(alarm);
 
-        verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
+        ArgumentCaptor<JobDetail> jobCaptor = ArgumentCaptor.forClass(JobDetail.class);
+        ArgumentCaptor<Trigger> triggerCaptor = ArgumentCaptor.forClass(Trigger.class);
+        verify(scheduler).scheduleJob(jobCaptor.capture(), triggerCaptor.capture());
+
+        JobDetail jobDetail = jobCaptor.getValue();
+        assertThat(jobDetail.getKey()).isEqualTo(new JobKey("alarm-3", "alarms"));
+        assertThat(jobDetail.getJobDataMap().getLong(AlarmJob.ALARM_ID_KEY)).isEqualTo(3L);
+
+        Trigger trigger = triggerCaptor.getValue();
+        assertThat(trigger).isInstanceOf(CronTrigger.class);
+        assertThat(((CronTrigger) trigger).getCronExpression()).isEqualTo("0 30 7 ? * MON,FRI");
     }
 
     @Test
     void scheduleAlarm_registersOneOffJob() throws SchedulerException {
-        Alarm alarm = buildOneOffAlarm(2L, LocalTime.of(8, 0), LocalDate.of(2026, 3, 15));
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(false);
+        Alarm alarm = buildOneOffAlarm(4L, LocalTime.of(8, 0), LocalDate.of(2026, 3, 15));
+        when(scheduler.checkExists(eq(new JobKey("alarm-4", "alarms")))).thenReturn(false);
 
         service.scheduleAlarm(alarm);
 
-        verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
+        ArgumentCaptor<JobDetail> jobCaptor = ArgumentCaptor.forClass(JobDetail.class);
+        ArgumentCaptor<Trigger> triggerCaptor = ArgumentCaptor.forClass(Trigger.class);
+        verify(scheduler).scheduleJob(jobCaptor.capture(), triggerCaptor.capture());
+
+        assertThat(jobCaptor.getValue().getKey()).isEqualTo(new JobKey("alarm-4", "alarms"));
+        assertThat(jobCaptor.getValue().getJobDataMap().getLong(AlarmJob.ALARM_ID_KEY)).isEqualTo(4L);
+        assertThat(triggerCaptor.getValue()).isNotInstanceOf(CronTrigger.class);
     }
 
     @Test
     void scheduleAlarm_replacesExistingJob() throws SchedulerException {
-        Alarm alarm = buildRecurringAlarm(1L, LocalTime.of(7, 0), List.of(DayOfWeek.MONDAY));
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
+        Alarm alarm = buildRecurringAlarm(5L, LocalTime.of(7, 0), List.of(DayOfWeek.MONDAY));
+        when(scheduler.checkExists(eq(new JobKey("alarm-5", "alarms")))).thenReturn(true);
 
         service.scheduleAlarm(alarm);
 
-        verify(scheduler).deleteJob(any(JobKey.class));
+        verify(scheduler).deleteJob(eq(new JobKey("alarm-5", "alarms")));
         verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
     }
 
     @Test
     void scheduleAlarm_unschedulesWhenDisabled() throws SchedulerException {
-        Alarm alarm = buildRecurringAlarm(1L, LocalTime.of(7, 0), List.of(DayOfWeek.MONDAY));
+        Alarm alarm = buildRecurringAlarm(6L, LocalTime.of(7, 0), List.of(DayOfWeek.MONDAY));
         alarm.setEnabled(false);
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
+        when(scheduler.checkExists(eq(new JobKey("alarm-6", "alarms")))).thenReturn(true);
 
         service.scheduleAlarm(alarm);
 
-        verify(scheduler).deleteJob(any(JobKey.class));
+        verify(scheduler).deleteJob(eq(new JobKey("alarm-6", "alarms")));
         verify(scheduler, never()).scheduleJob(any(JobDetail.class), any(Trigger.class));
     }
 
     @Test
     void unscheduleAlarm_deletesExistingJob() throws SchedulerException {
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
+        when(scheduler.checkExists(eq(new JobKey("alarm-8", "alarms")))).thenReturn(true);
 
-        service.unscheduleAlarm(1L);
+        service.unscheduleAlarm(8L);
 
-        verify(scheduler).deleteJob(any(JobKey.class));
+        verify(scheduler).deleteJob(eq(new JobKey("alarm-8", "alarms")));
     }
 
     @Test
     void unscheduleAlarm_noopWhenNotExists() throws SchedulerException {
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(false);
+        when(scheduler.checkExists(eq(new JobKey("alarm-9", "alarms")))).thenReturn(false);
 
-        service.unscheduleAlarm(1L);
+        service.unscheduleAlarm(9L);
 
         verify(scheduler, never()).deleteJob(any(JobKey.class));
     }
@@ -123,32 +145,39 @@ class SchedulerServiceTest {
     void snooze_schedulesOneOffJobAndReturnsRestartTime() throws SchedulerException {
         Instant before = Instant.now();
 
-        Instant restartTime = service.snooze(1L);
+        Instant restartTime = service.snooze(7L);
 
-        verify(scheduler).scheduleJob(any(JobDetail.class), any(Trigger.class));
+        ArgumentCaptor<JobDetail> jobCaptor = ArgumentCaptor.forClass(JobDetail.class);
+        ArgumentCaptor<Trigger> triggerCaptor = ArgumentCaptor.forClass(Trigger.class);
+        verify(scheduler).scheduleJob(jobCaptor.capture(), triggerCaptor.capture());
+
+        assertThat(jobCaptor.getValue().getKey()).isEqualTo(new JobKey("snooze-7", "snooze"));
+        assertThat(jobCaptor.getValue().getJobDataMap().getLong(AlarmJob.ALARM_ID_KEY)).isEqualTo(7L);
+        // Trigger.getStartTime() is a java.util.Date — millisecond precision only
+        assertThat(triggerCaptor.getValue().getStartTime().toInstant())
+                .isEqualTo(restartTime.truncatedTo(ChronoUnit.MILLIS));
         assertThat(restartTime).isAfter(before);
-        assertThat(service.hasPendingSnooze(1L)).isTrue();
+        assertThat(service.hasPendingSnooze(7L)).isTrue();
     }
 
     @Test
     void snooze_throwsWhenAlreadyPending() throws SchedulerException {
-        service.snooze(1L);
+        service.snooze(7L);
 
-        assertThatThrownBy(() -> service.snooze(1L))
+        assertThatThrownBy(() -> service.snooze(7L))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already pending");
     }
 
     @Test
     void cancelSnooze_removesJob() throws SchedulerException {
-        service.snooze(1L);
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
+        service.snooze(7L);
+        when(scheduler.checkExists(eq(new JobKey("snooze-7", "snooze")))).thenReturn(true);
 
-        service.cancelSnooze(1L);
+        service.cancelSnooze(7L);
 
-        assertThat(service.hasPendingSnooze(1L)).isFalse();
-        // deleteJob called for the snooze job
-        verify(scheduler).deleteJob(any(JobKey.class));
+        assertThat(service.hasPendingSnooze(7L)).isFalse();
+        verify(scheduler).deleteJob(eq(new JobKey("snooze-7", "snooze")));
     }
 
     @Test
@@ -162,20 +191,20 @@ class SchedulerServiceTest {
 
     @Test
     void markActive_tracksAlarm() {
-        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
-        service.markActive(1L, state);
+        WakeRampState state = new WakeRampState(7L, 42L, 10, 60, 0, 30, 30);
+        service.markActive(7L, state);
 
-        assertThat(service.isActive(1L)).isTrue();
-        assertThat(service.getActiveAlarmId()).contains(1L);
+        assertThat(service.isActive(7L)).isTrue();
+        assertThat(service.getActiveAlarmId()).contains(7L);
     }
 
     @Test
     void clearActive_removesTracking() {
-        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
-        service.markActive(1L, state);
-        service.clearActive(1L);
+        WakeRampState state = new WakeRampState(7L, 42L, 10, 60, 0, 30, 30);
+        service.markActive(7L, state);
+        service.clearActive(7L);
 
-        assertThat(service.isActive(1L)).isFalse();
+        assertThat(service.isActive(7L)).isFalse();
         assertThat(service.getActiveAlarmId()).isEmpty();
     }
 
@@ -210,15 +239,15 @@ class SchedulerServiceTest {
 
     @Test
     void stop_clearsActiveAndCancelsSnooze() throws SchedulerException {
-        WakeRampState state = new WakeRampState(1L, 1L, 10, 60, 0, 30, 30);
-        service.markActive(1L, state);
-        service.snooze(1L);
-        when(scheduler.checkExists(any(JobKey.class))).thenReturn(true);
+        WakeRampState state = new WakeRampState(7L, 42L, 10, 60, 0, 30, 30);
+        service.markActive(7L, state);
+        service.snooze(7L);
+        when(scheduler.checkExists(eq(new JobKey("snooze-7", "snooze")))).thenReturn(true);
 
-        service.stop(1L);
+        service.stop(7L);
 
-        assertThat(service.isActive(1L)).isFalse();
-        assertThat(service.hasPendingSnooze(1L)).isFalse();
+        assertThat(service.isActive(7L)).isFalse();
+        assertThat(service.hasPendingSnooze(7L)).isFalse();
     }
 
     @Test
@@ -257,7 +286,7 @@ class SchedulerServiceTest {
 
         service.stop(1L);
 
-        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), any());
+        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), eq(Map.of("alarmId", 1L, "reason", "user")));
     }
 
     @Test
@@ -274,8 +303,8 @@ class SchedulerServiceTest {
 
         service.stop(7L);
 
-        verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
-        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1")), eq(config));
+        verify(sseEmitterService).sendToUser(eq(42L), eq("wake:stopped"), eq(Map.of("alarmId", 7L, "reason", "user")));
     }
 
     @Test
@@ -335,7 +364,7 @@ class SchedulerServiceTest {
     private Alarm buildRecurringAlarm(Long id, LocalTime time, List<DayOfWeek> days) {
         return Alarm.builder()
                 .id(id)
-                .user(User.builder().id(1L).build())
+                .user(User.builder().id(DEFAULT_OWNER_ID).build())
                 .alarmType(AlarmType.RECURRING)
                 .wakeTime(time)
                 .days(days)
@@ -349,7 +378,7 @@ class SchedulerServiceTest {
     private Alarm buildOneOffAlarm(Long id, LocalTime time, LocalDate date) {
         return Alarm.builder()
                 .id(id)
-                .user(User.builder().id(1L).build())
+                .user(User.builder().id(DEFAULT_OWNER_ID).build())
                 .alarmType(AlarmType.ONE_OFF)
                 .wakeTime(time)
                 .date(date)
