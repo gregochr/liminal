@@ -34,6 +34,7 @@ class AlarmJobTest {
     @Mock private SpotifyPlaybackService spotifyPlaybackService;
     @Mock private SchedulerService schedulerService;
     @Mock private SseEmitterService sseEmitterService;
+    @Mock private NotificationService notificationService;
 
     private AlarmJob job;
 
@@ -51,6 +52,7 @@ class AlarmJobTest {
         job.setSpotifyPlaybackService(spotifyPlaybackService);
         job.setSchedulerService(schedulerService);
         job.setSseEmitterService(sseEmitterService);
+        job.setNotificationService(notificationService);
     }
 
     // -- executeInternal --
@@ -80,6 +82,82 @@ class AlarmJobTest {
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
                 eq(List.of("p1")), eq(config));
         verify(schedulerService).clearActive(ALARM_ID);
+    }
+
+    // -- Failure path: the app's only safety net for an alarm that does not play --
+
+    @Test
+    void executeInternal_sendsPushNotificationWhenPlaybackFails() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = classicFmConfig();
+
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        doThrow(new IllegalStateException("Sonos unreachable"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        job.executeInternal(ctx);
+
+        // The reason is pinned: a notification saying only "alarm failed" is far less useful
+        // at 07:00 than one naming the cause.
+        verify(notificationService).notifyAlarmFailure(USER_ID, ALARM_ID, "Sonos unreachable");
+    }
+
+    @Test
+    void executeInternal_emitsWakeFailedEventWhenPlaybackFails() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        doThrow(new IllegalStateException("Sonos unreachable"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        job.executeInternal(ctx);
+
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:failed"),
+                eq(Map.of("alarmId", ALARM_ID, "reason", "Sonos unreachable")));
+    }
+
+    @Test
+    void executeInternal_stillClearsActiveStateWhenTheNotificationItselfFails() throws Exception {
+        // A push that fails must not turn a wake failure into an unhandled exception, or the
+        // finally block never runs and the alarm stays wedged as active forever.
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        doThrow(new IllegalStateException("Sonos unreachable"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+        doThrow(new RuntimeException("APNs down"))
+                .when(notificationService).notifyAlarmFailure(anyLong(), anyLong(), anyString());
+
+        job.executeInternal(ctx);
+
+        verify(schedulerService).clearActive(ALARM_ID);
+    }
+
+    @Test
+    void executeInternal_sendsNoNotificationOnASuccessfulWake() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verifyNoInteractions(notificationService);
+    }
+
+    private static PlaybackConfig classicFmConfig() {
+        return PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .wakeStreamId("classicfm")
+                .sonosDeviceIds(List.of("p1"))
+                .sonosRefreshToken("saved-refresh-token")
+                .sonosHouseholdId("hh-123")
+                .build();
     }
 
     @Test
