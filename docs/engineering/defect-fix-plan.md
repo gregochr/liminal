@@ -26,7 +26,7 @@ So for each defect below, the plan names the test and states what it must *becom
 |---|---|---|
 | `AlarmJobTest.rampVolume_rangeExceedsDurationDistributesStepsAcrossMinutes` | step 29 = 39%, step 30 jumps to 60% | a smooth distribution with no single step larger than the others by more than 1% |
 | `SleepServiceTest.stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState` | `sleep:stopped` with `reason=complete` — the ramp ran to completion despite the Stop | the ramp exits early; **no** `reason=complete` event is emitted |
-| `SleepServiceTest.runSleepRamp_userStopLeaksSonosRampContextInsteadOfDeregistering` | `deregisterRamp` is **never** called on the user-stop path | `deregisterRamp("group-1")` **is** called |
+| ~~`SleepServiceTest.runSleepRamp_userStopLeaks…`~~ | ✅ **fixed** — inverted and renamed to `…deregistersSonosRampContextOnUserStop` | |
 | `PlaybackConfigServiceTest.updateConfig_wipesHueBridgeIpWhenOmitted` | a partial save nulls `hueBridgeIp` | an omitted `hueBridgeIp` leaves the stored value intact |
 | `PlaybackConfigServiceTest.updateConfig_wipesWakeStreamIdWhenOmitted` | a partial save nulls `wakeStreamId` | an omitted `wakeStreamId` leaves the stored value intact |
 
