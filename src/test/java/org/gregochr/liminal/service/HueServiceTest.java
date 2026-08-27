@@ -15,6 +15,7 @@ import org.mockito.quality.Strictness;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -25,11 +26,56 @@ class HueServiceTest {
     @Mock
     private HueBridgeClient client;
 
+    @Mock
+    private org.gregochr.liminal.config.HueClientFactory clientFactory;
+
     private HueService service;
 
     @BeforeEach
     void setUp() {
-        service = spy(new HueService());
+        service = spy(new HueService(clientFactory));
+    }
+
+    // -- Call bounding: a hung bridge must not stall the wake ramp --
+
+    @Test
+    void setBrightness_givesUpOnAHangingBridgeInsteadOfBlockingTheRamp() {
+        PlaybackConfig config = config();
+        doReturn(client).when(service).createClient(config);
+        // A bridge that accepted the connection and then went silent. java.net.http has no
+        // client-level read timeout, so without callWithTimeout this blocks indefinitely —
+        // inside the wake ramp's volume loop.
+        when(client.setBrightness(eq("gl-1"), anyInt())).thenAnswer(inv -> {
+            Thread.sleep(HueService.CALL_TIMEOUT.toMillis() * 4);
+            return true;
+        });
+
+        long start = System.nanoTime();
+        assertTimeoutPreemptively(HueService.CALL_TIMEOUT.multipliedBy(3),
+                () -> service.setBrightness(List.of("gl-1"), 200, config),
+                "a hung Hue call must be abandoned, not allowed to block the ramp");
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertThat(elapsedMs)
+                .as("should give up at roughly the call timeout, not run to completion")
+                .isLessThan(HueService.CALL_TIMEOUT.toMillis() * 3);
+    }
+
+    @Test
+    void setBrightness_continuesToTheNextLightAfterOneTimesOut() {
+        PlaybackConfig config = config();
+        doReturn(client).when(service).createClient(config);
+        when(client.setBrightness(eq("gl-slow"), anyInt())).thenAnswer(inv -> {
+            Thread.sleep(HueService.CALL_TIMEOUT.toMillis() * 4);
+            return true;
+        });
+        when(client.setBrightness(eq("gl-fast"), anyInt())).thenReturn(true);
+
+        assertTimeoutPreemptively(HueService.CALL_TIMEOUT.multipliedBy(3),
+                () -> service.setBrightness(List.of("gl-slow", "gl-fast"), 200, config));
+
+        // The bound is per light, so one unresponsive group must not starve the others.
+        verify(client).setBrightness("gl-fast", 200);
     }
 
     // -- isConfigured --

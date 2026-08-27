@@ -51,6 +51,9 @@ public class HueFadeStepJob extends QuartzJobBean {
     @Autowired @Setter
     private PlaybackConfigRepository configRepository;
 
+    @Autowired @Setter
+    private org.gregochr.liminal.config.HueClientFactory hueClientFactory;
+
     public static final String KEY_USER_ID           = "userId";
     public static final String KEY_GROUPED_LIGHT_IDS = "groupedLightIds";
     public static final String KEY_BRIGHTNESS        = "brightness";
@@ -122,8 +125,10 @@ public class HueFadeStepJob extends QuartzJobBean {
         }
     }
 
-    // Package-private for testing — HueBridgeClient.create is static and cannot be stubbed.
+    // Package-private for testing — the factory call is otherwise hard to stub.
     HueBridgeClient createClient(String bridgeIp, String appKey) {
-        return HueBridgeClient.create(bridgeIp, appKey);
+        return hueClientFactory != null
+                ? hueClientFactory.create(bridgeIp, appKey)
+                : HueBridgeClient.create(bridgeIp, appKey);
     }
 }
