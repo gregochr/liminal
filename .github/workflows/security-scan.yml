@@ -52,16 +52,24 @@ jobs:
           restore-keys: |
             owasp-db-${{ runner.os }}-
 
-      # NVD_API_KEY is optional but strongly recommended — without it the NVD
-      # rate-limits anonymous clients hard enough that the update can take
-      # >30 minutes or fail. Request a free key at
+      # NVD_API_KEY is strongly recommended. Request a free key at
       # https://nvd.nist.gov/developers/request-an-api-key and add it as a repo
-      # secret. The job still runs (slower) if the secret is absent.
+      # secret; without one the NVD rate-limits anonymous clients hard enough
+      # that the full update takes tens of minutes and often fails outright.
       #
-      # failBuildOnCVSS=7 makes this an actual gate: high and critical findings
-      # fail the job, which files an issue via notify-failure below. Suppress
-      # accepted risks in .github/owasp-suppressions.xml rather than lowering
-      # this number.
+      # The flag is passed ONLY when the secret is set, and that conditional is
+      # load-bearing. Passing -DnvdApiKeyEnvironmentVariable with the variable
+      # unset does not fall back to anonymous — dependency-check reads the empty
+      # value as a malformed key and aborts in seconds:
+      #   NvdApiException: Invalid API Key, length of 0 too short
+      # which looks like a scan result and is not one.
+      #
+      # Invoked by PREFIX, not as a versioned coordinate. `dependency-check:check`
+      # resolves the version and configuration declared in pom.xml — including
+      # failBuildOnCVSS=7 and the suppression file — which keeps the tool version
+      # somewhere Dependabot can actually see it. A version written into this
+      # command would drift silently, which is how the first run of this job
+      # picked up 13.0.0 and its stricter key handling with nothing changed here.
       #
       # Note this scans the vendored local-repo/ JARs too — sonos-java-client and
       # hue-java-client get no Dependabot coverage (see .github/dependabot.yml),
@@ -70,14 +78,26 @@ jobs:
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
+          set -euo pipefail
           chmod +x mvnw
-          ./mvnw org.owasp:dependency-check-maven:check \
-            --batch-mode --no-transfer-progress \
-            -DfailBuildOnCVSS=7 \
-            -DnvdValidForHours=168 \
-            -DossindexAnalyzerEnabled=false \
-            -DsuppressionFiles=.github/owasp-suppressions.xml \
-            -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
+
+          ARGS=(--batch-mode --no-transfer-progress)
+
+          if [ -n "${NVD_API_KEY:-}" ]; then
+            echo "NVD API key present — using the authenticated feed."
+            ARGS+=(-DnvdApiKeyEnvironmentVariable=NVD_API_KEY)
+          else
+            echo "::warning::NVD_API_KEY is not set. Falling back to the anonymous NVD feed, which is heavily rate-limited and may time out. Add the secret to make this job reliable: https://nvd.nist.gov/developers/request-an-api-key"
+            {
+              echo "### OWASP Dependency-Check"
+              echo ""
+              echo "Running against the **anonymous** NVD feed — no \`NVD_API_KEY\` secret is set."
+              echo "Add one to make this job fast and reliable:"
+              echo "<https://nvd.nist.gov/developers/request-an-api-key>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          ./mvnw dependency-check:check "${ARGS[@]}"
 
       - name: Upload Dependency-Check report
         if: always()

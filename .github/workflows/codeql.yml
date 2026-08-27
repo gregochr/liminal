@@ -30,7 +30,12 @@ jobs:
 
     permissions:
       contents: read
-      # Only consumed when UPLOAD_TO_CODE_SCANNING is enabled — see below.
+      # Required even with `upload: false`. The analyze action's post-processing
+      # calls the workflow-runs API regardless of whether it uploads, and without
+      # this the whole job fails at the very end — after a clean analysis — with
+      # "Resource not accessible by integration".
+      actions: read
+      # Only consumed if the upload switch below is turned back on.
       security-events: write
 
     strategy:
