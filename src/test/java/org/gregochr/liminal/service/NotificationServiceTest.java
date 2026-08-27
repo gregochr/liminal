@@ -45,7 +45,7 @@ class NotificationServiceTest {
         when(subscriptionRepository.existsByUserIdAndEndpoint(1L, "https://push.example.com/1")).thenReturn(false);
         when(subscriptionRepository.save(any())).thenAnswer(inv -> {
             PushSubscription s = inv.getArgument(0);
-            s.setId(1L);
+            s.setId(101L);
             return s;
         });
 
@@ -64,12 +64,12 @@ class NotificationServiceTest {
         when(subscriptionRepository.existsByUserIdAndEndpoint(1L, "https://push.example.com/1")).thenReturn(true);
 
         PushSubscription existing = PushSubscription.builder()
-                .id(1L).user(user).endpoint("https://push.example.com/1").p256dh("key").auth("auth").build();
+                .id(102L).user(user).endpoint("https://push.example.com/1").p256dh("key").auth("auth").build();
         when(subscriptionRepository.findByUserId(1L)).thenReturn(List.of(existing));
 
         PushSubscription result = service.subscribe(1L, "https://push.example.com/1", "p256dh-key", "auth-key");
 
-        assertThat(result.getId()).isEqualTo(1L);
+        assertThat(result.getId()).isEqualTo(102L);
         verify(subscriptionRepository, never()).save(any());
     }
 
@@ -95,18 +95,32 @@ class NotificationServiceTest {
     // -- convenience methods --
 
     @Test
-    void notifyAlarmFailure_callsSendToUser() {
-        // Just verify it doesn't throw (push service is null, so it logs and returns)
-        service.notifyAlarmFailure(1L, 5L, "Device unreachable");
+    void notifyAlarmFailure_formatsTitleAndBody() {
+        NotificationService spy = spy(service);
+        doNothing().when(spy).sendToUser(any(), any(), any());
+
+        spy.notifyAlarmFailure(1L, 5L, "Device unreachable");
+
+        verify(spy).sendToUser(eq(1L), eq("Alarm Failed"), eq("Alarm 5 failed to start: Device unreachable"));
     }
 
     @Test
-    void notifyPlaybackStopped_callsSendToUser() {
-        service.notifyPlaybackStopped(1L, 5L);
+    void notifyPlaybackStopped_formatsTitleAndBody() {
+        NotificationService spy = spy(service);
+        doNothing().when(spy).sendToUser(any(), any(), any());
+
+        spy.notifyPlaybackStopped(1L, 5L);
+
+        verify(spy).sendToUser(eq(1L), eq("Playback Stopped"), eq("Playback stopped unexpectedly during alarm 5"));
     }
 
     @Test
-    void notifyTokenRefreshFailed_callsSendToUser() {
-        service.notifyTokenRefreshFailed(1L, "Spotify");
+    void notifyTokenRefreshFailed_formatsTitleAndBody() {
+        NotificationService spy = spy(service);
+        doNothing().when(spy).sendToUser(any(), any(), any());
+
+        spy.notifyTokenRefreshFailed(1L, "Spotify");
+
+        verify(spy).sendToUser(eq(1L), eq("Token Refresh Failed"), eq("Spotify token refresh failed — reconnect in Settings"));
     }
 }
