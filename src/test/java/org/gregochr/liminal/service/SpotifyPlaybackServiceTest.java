@@ -14,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.*;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
@@ -59,7 +60,16 @@ class SpotifyPlaybackServiceTest {
 
         service.ensureValidToken("test-refresh-token");
 
-        verify(restTemplate).postForEntity(eq(TOKEN_URL), any(HttpEntity.class), eq(JsonNode.class));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<HttpEntity<MultiValueMap<String, String>>> captor = ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).postForEntity(eq(TOKEN_URL), captor.capture(), eq(JsonNode.class));
+
+        HttpEntity<MultiValueMap<String, String>> request = captor.getValue();
+        assertThat(request.getBody()).containsEntry("grant_type", List.of("refresh_token"));
+        assertThat(request.getBody()).containsEntry("refresh_token", List.of("test-refresh-token"));
+        assertThat(request.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_FORM_URLENCODED);
+        assertThat(request.getHeaders().get(HttpHeaders.AUTHORIZATION))
+                .singleElement().asString().startsWith("Basic ");
     }
 
     @Test
@@ -106,6 +116,8 @@ class SpotifyPlaybackServiceTest {
 
         assertThat(captor.getValue().getBody())
                 .containsEntry("context_uri", "spotify:playlist:abc123");
+        assertThat(captor.getValue().getHeaders().get(HttpHeaders.AUTHORIZATION))
+                .containsExactly("Bearer test-access-token");
     }
 
     @Test
