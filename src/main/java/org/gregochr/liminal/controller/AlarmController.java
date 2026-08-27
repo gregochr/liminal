@@ -33,30 +33,30 @@ public class AlarmController {
 
     @PostMapping
     public ResponseEntity<Alarm> createAlarm(@RequestBody Alarm alarm) throws SchedulerException {
-        Alarm created = alarmService.createAlarm(alarm);
+        Alarm created = alarmService.createAlarm(alarm, resolveCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")
     public Alarm updateAlarm(@PathVariable Long id, @RequestBody Alarm alarm) throws SchedulerException {
-        return alarmService.updateAlarm(id, alarm);
+        return alarmService.updateAlarm(id, resolveCurrentUserId(), alarm);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteAlarm(@PathVariable Long id) throws SchedulerException {
-        alarmService.deleteAlarm(id);
+        alarmService.deleteAlarm(id, resolveCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
     @PatchMapping("/{id}/enabled")
     public Alarm setEnabled(@PathVariable Long id, @RequestBody Map<String, Boolean> body) throws SchedulerException {
         boolean enabled = body.getOrDefault("enabled", true);
-        return alarmService.setEnabled(id, enabled);
+        return alarmService.setEnabled(id, resolveCurrentUserId(), enabled);
     }
 
     @GetMapping("/active")
     public ResponseEntity<Map<String, Long>> getActiveAlarm() {
-        return alarmService.getActiveAlarmId()
+        return alarmService.getActiveAlarmId(resolveCurrentUserId())
                 .map(id -> ResponseEntity.ok(Map.of("alarmId", id)))
                 .orElse(ResponseEntity.noContent().build());
     }
@@ -64,7 +64,7 @@ public class AlarmController {
     @PostMapping("/{id}/snooze")
     public ResponseEntity<?> snooze(@PathVariable Long id) throws SchedulerException {
         try {
-            Instant restartTime = alarmService.snooze(id);
+            Instant restartTime = alarmService.snooze(id, resolveCurrentUserId());
             return ResponseEntity.ok(Map.of("restartTime", restartTime.toString()));
         } catch (IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
@@ -73,13 +73,13 @@ public class AlarmController {
 
     @DeleteMapping("/{id}/snooze")
     public ResponseEntity<Void> cancelSnooze(@PathVariable Long id) throws SchedulerException {
-        alarmService.cancelSnooze(id);
+        alarmService.cancelSnooze(id, resolveCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/stop")
     public ResponseEntity<Void> stopAlarm(@PathVariable Long id) throws SchedulerException {
-        alarmService.stop(id);
+        alarmService.stop(id, resolveCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 

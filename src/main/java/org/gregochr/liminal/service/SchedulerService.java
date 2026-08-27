@@ -278,8 +278,18 @@ public class SchedulerService {
         return activeAlarms.containsKey(alarmId);
     }
 
-    public Optional<Long> getActiveAlarmId() {
-        return activeAlarms.keySet().stream().findFirst();
+    /**
+     * The active alarm belonging to this user, if any.
+     *
+     * <p>Replaces a global lookup that returned whichever alarm happened to be first in the
+     * map, regardless of owner — so in a household with two accounts one member could see the
+     * other's alarm as active, and the UI's Stop button would then act on it.
+     */
+    public Optional<Long> getActiveAlarmIdForUser(Long userId) {
+        return activeAlarms.entrySet().stream()
+                .filter(e -> e.getValue().userId() == userId)
+                .map(Map.Entry::getKey)
+                .findFirst();
     }
 
     public WakeRampState getWakeState(Long userId) {

@@ -4,6 +4,9 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.AlarmService;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,16 +33,28 @@ class AlarmControllerTest {
 
     private AlarmController controller;
 
+    private static final long USER_ID = 42L;
+
     @BeforeEach
     void setUp() {
         controller = new AlarmController(alarmService);
+
+        // Every endpoint now resolves the caller, not just GET /api/alarms — that is the
+        // ownership fix. Without a principal the controller correctly refuses to act at all.
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(USER_ID, null, List.of()));
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
     void createAlarm_returns201() throws Exception {
         Alarm alarm = buildAlarm(null);
         Alarm created = buildAlarm(1L);
-        when(alarmService.createAlarm(same(alarm))).thenReturn(created);
+        when(alarmService.createAlarm(same(alarm), anyLong())).thenReturn(created);
 
         ResponseEntity<Alarm> response = controller.createAlarm(alarm);
 
@@ -50,7 +65,7 @@ class AlarmControllerTest {
     @Test
     void updateAlarm_returnsUpdated() throws Exception {
         Alarm updated = buildAlarm(1L);
-        when(alarmService.updateAlarm(eq(1L), same(updated))).thenReturn(updated);
+        when(alarmService.updateAlarm(eq(1L), anyLong(), same(updated))).thenReturn(updated);
 
         Alarm result = controller.updateAlarm(1L, updated);
 
@@ -62,14 +77,14 @@ class AlarmControllerTest {
         ResponseEntity<Void> response = controller.deleteAlarm(1L);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(alarmService).deleteAlarm(1L);
+        verify(alarmService).deleteAlarm(eq(1L), anyLong());
     }
 
     @Test
     void setEnabled_delegatesToService() throws Exception {
         Alarm alarm = buildAlarm(1L);
         alarm.setEnabled(false);
-        when(alarmService.setEnabled(1L, false)).thenReturn(alarm);
+        when(alarmService.setEnabled(eq(1L), anyLong(), eq(false))).thenReturn(alarm);
 
         Alarm result = controller.setEnabled(1L, Map.of("enabled", false));
 
@@ -78,7 +93,7 @@ class AlarmControllerTest {
 
     @Test
     void getActiveAlarm_returns200WhenActive() {
-        when(alarmService.getActiveAlarmId()).thenReturn(Optional.of(5L));
+        when(alarmService.getActiveAlarmId(anyLong())).thenReturn(Optional.of(5L));
 
         ResponseEntity<Map<String, Long>> response = controller.getActiveAlarm();
 
@@ -88,7 +103,7 @@ class AlarmControllerTest {
 
     @Test
     void getActiveAlarm_returns204WhenNone() {
-        when(alarmService.getActiveAlarmId()).thenReturn(Optional.empty());
+        when(alarmService.getActiveAlarmId(anyLong())).thenReturn(Optional.empty());
 
         ResponseEntity<Map<String, Long>> response = controller.getActiveAlarm();
 
@@ -98,7 +113,7 @@ class AlarmControllerTest {
     @Test
     void snooze_returns200WithRestartTime() throws Exception {
         Instant restart = Instant.parse("2026-03-13T08:09:00Z");
-        when(alarmService.snooze(1L)).thenReturn(restart);
+        when(alarmService.snooze(eq(1L), anyLong())).thenReturn(restart);
 
         ResponseEntity<?> response = controller.snooze(1L);
 
@@ -110,7 +125,7 @@ class AlarmControllerTest {
 
     @Test
     void snooze_returns409WhenAlreadyPending() throws Exception {
-        when(alarmService.snooze(1L)).thenThrow(new IllegalStateException("Snooze already pending"));
+        when(alarmService.snooze(eq(1L), anyLong())).thenThrow(new IllegalStateException("Snooze already pending"));
 
         ResponseEntity<?> response = controller.snooze(1L);
 
@@ -122,7 +137,7 @@ class AlarmControllerTest {
         ResponseEntity<Void> response = controller.cancelSnooze(1L);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(alarmService).cancelSnooze(1L);
+        verify(alarmService).cancelSnooze(eq(1L), anyLong());
     }
 
     @Test
@@ -130,7 +145,7 @@ class AlarmControllerTest {
         ResponseEntity<Void> response = controller.stopAlarm(1L);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-        verify(alarmService).stop(1L);
+        verify(alarmService).stop(eq(1L), anyLong());
     }
 
     // -- Helpers --
