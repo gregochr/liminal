@@ -1,0 +1,58 @@
+name: Dependabot auto-merge
+
+# Enables GitHub's native auto-merge for Dependabot PRs that are minor or patch
+# bumps. Auto-merge waits for required status checks before merging, so this
+# never merges a red PR — provided the checks are actually marked required.
+#
+# REQUIREMENTS on the repository, without which this does nothing useful:
+#   - Settings → General → Pull Requests → "Allow auto-merge" enabled.
+#   - Branch protection on `main` with the CI checks marked required.
+#     NOTE: branch protection is unavailable on a private repo on the free plan
+#     (the API returns "Upgrade to GitHub Pro"). Until the repo is public or on a
+#     paid plan, `--auto` will merge as soon as it can, because there is nothing
+#     defined as required to wait for. If that is not what you want, disable this
+#     workflow until protection is available.
+#
+# Major-version bumps are deliberately left for manual review: those are the ones
+# that change behavior (see the vite 8 / vite-plugin-pwa peer break that a major
+# bump introduced).
+#
+# This deliberately does not approve the PR: GitHub blocks Actions from approving
+# PRs unless the repo opts in, and an approval would satisfy no protection rule
+# here anyway.
+
+on: pull_request
+
+# Dependabot-triggered runs get a read-only token by default; grant exactly what
+# enabling auto-merge needs and nothing more.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: Enable auto-merge
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge for minor and patch updates
+        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Note major bumps for manual review
+        if: steps.metadata.outputs.update-type == 'version-update:semver-major'
+        run: |
+          echo "### Major version bump — manual review required" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${{ steps.metadata.outputs.dependency-names }}\` → ${{ steps.metadata.outputs.new-version }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Auto-merge was NOT enabled. Check the changelog for breaking changes." >> "$GITHUB_STEP_SUMMARY"

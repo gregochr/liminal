@@ -1,0 +1,84 @@
+name: PIT Mutation Testing
+
+# Moved OFF the PR gate deliberately.
+#
+# It used to run inside ci.yml with `continue-on-error: true`, which is the
+# worst of both worlds: it added minutes to every PR and could not fail, so
+# nobody read it and nobody was blocked by it. Mutation score is a slow-moving
+# quality signal, not a per-commit gate — weekly is the right cadence, and
+# scheduled runs get a failure issue (see ci-failure-issue.yml) so a broken run
+# is actually noticed.
+#
+# The report is the point: PIT is what tells you the difference between "80% of
+# lines executed" and "80% of lines asserted on". Given how many defects in this
+# codebase are of the never-exercised-through-the-real-path kind, the surviving
+# mutants are worth reading.
+
+on:
+  schedule:
+    - cron: '0 7 * * MON'  # 07:00 UTC Monday, after CodeQL (02:00) and OWASP (06:00)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pitest:
+    name: PIT Mutation Testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      # Scoped to org.gregochr.liminal.service.* by pom.xml. That is where the
+      # ramp arithmetic, fade curves and scheduling logic live, so it is the
+      # scope where a surviving mutant most likely means a real untested branch.
+      - name: Run PIT
+        id: pit
+        run: |
+          set -o pipefail
+          chmod +x mvnw
+          ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage \
+            --batch-mode --no-transfer-progress 2>&1 | tee pit-output.log
+
+      - name: Summarise mutation score
+        if: always()
+        run: |
+          set -uo pipefail
+          {
+            echo "### PIT Mutation Testing"
+            echo ""
+            if [ -f pit-output.log ]; then
+              grep -E 'Generated .* mutations|Test strength|Line Coverage' pit-output.log \
+                | sed 's/^/    /' || echo "No summary line found in PIT output."
+            else
+              echo "PIT produced no output log."
+            fi
+            echo ""
+            echo "Full HTML report is attached as the \`pit-report\` artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PIT report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pit-report
+          path: target/pit-reports/
+          retention-days: 30
+
+  notify-failure:
+    needs: pitest
+    if: failure()
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: PIT Mutation Testing

@@ -2,71 +2,258 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+  # NO `branches:` filter here, deliberately.
+  #
+  # `branches: [main]` means "only PRs whose BASE is main". A stacked PR — one
+  # opened against another feature branch so a large change can be reviewed in
+  # pieces — never matches, so CI never runs on it, and it merges green with
+  # nothing having run. Silence is indistinguishable from a pass on the PR page.
   pull_request:
-    branches: [ main ]
+  workflow_call:
+
+# A second push to a PR makes the first run's result irrelevant. Cancel it rather
+# than paying for two. Never cancel on main: those runs are the release record.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    name: Build & Test
+
+  # ── Docs-only detection ─────────────────────────────────────────────────────
+  # A CLAUDE.md or docs/ change cannot break a test, and running the full suite
+  # for one costs minutes to prove nothing.
+  #
+  # The obvious approach — `paths-ignore` on the trigger — is a TRAP if these
+  # checks are ever marked required under branch protection. A workflow filtered
+  # out by path never runs, so the check never reports, and the PR sits BLOCKED
+  # forever with no way to satisfy it. So the jobs always run and always report;
+  # only their expensive STEPS are skipped.
+  #
+  # Fail-safe by construction: every ambiguous case (not a PR, empty diff, any
+  # non-doc path, any error) yields docs_only=false and the full suite runs. The
+  # only route to skipping is an explicit, non-empty, entirely-documentation diff.
+  changes:
+    name: Detect docs-only change
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: detect
+        name: Classify the diff
+        run: |
+          set -euo pipefail
+          # push to main and workflow_call always run in full — a release must be
+          # verified whatever it happens to contain.
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "Event is ${{ github.event_name }}, not pull_request — running the full suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASE='${{ github.event.pull_request.base.sha }}'
+          HEAD='${{ github.event.pull_request.head.sha }}'
+          CHANGED=$(git diff --name-only "$BASE" "$HEAD" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "Empty diff — running the full suite rather than guessing."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          echo "$CHANGED" | sed 's/^/  /'
+
+          # Documentation is *.md anywhere, or anything under docs/. Deliberately
+          # narrow: .github/workflows/** is code, and so is everything else.
+          NON_DOC=$(echo "$CHANGED" | grep -vE '(^docs/|\.md$)' || true)
+
+          if [ -z "$NON_DOC" ]; then
+            echo "Documentation only — the suite proves nothing here, skipping it."
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Non-documentation paths present:"
+            echo "$NON_DOC" | sed 's/^/  /'
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ── Backend ─────────────────────────────────────────────────────────────────
+  backend:
+    needs: changes
+    name: Backend — Build, Test & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
 
-      # ── Checkout ──────────────────────────────────────────────────────────
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      # ── Java ──────────────────────────────────────────────────────────────
-      - name: Set up Java 17
+      # JDK 17, matching <java.version>17</java.version> and the temurin:17 base
+      # images in the Dockerfile.
+      #
+      # Note for anyone building locally: Lombok 1.18.34 (pinned transitively by
+      # Spring Boot 3.3.5) does not support JDK 23+. On a newer local JDK the
+      # build dies with ~100 "cannot find symbol: variable log" errors, which look
+      # like broken source but are annotation processing silently not running.
+      # Build on 17 (or 21).
+      - name: Set up JDK 17
+        if: needs.changes.outputs.docs_only != 'true'
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: maven
 
-      # ── Build + Unit Tests + Integration Tests + JaCoCo gate ──────────────
+      # `verify` runs: compile → surefire (*Test.java) → failsafe (*IT.java) →
+      # jacoco merge/report/check.
       #
-      #   mvn verify runs:
-      #     compile → surefire (*Test.java) → failsafe (*IT.java) → jacoco:check
+      # sonos-java-client and hue-java-client resolve from the committed
+      # local-repo/ file:// repository declared in pom.xml, so no credentials and
+      # no external artifact host are involved.
       #
-      #   Testcontainers pulls postgres:16-alpine automatically.
-      #   Docker is available on ubuntu-latest runners.
-      #
-      - name: Build, test and check coverage
-        run: mvn --batch-mode verify
+      # NOTE: there are currently zero *IT.java files in the repo, so failsafe
+      # runs and finds nothing. The Testcontainers dependencies are therefore
+      # dead weight today. Left wired up so the first integration test added
+      # needs no CI change — but do not read a green build as "integration tests
+      # passed", because none ran.
+      - name: Build, test, and verify coverage
+        if: needs.changes.outputs.docs_only != 'true'
+        run: |
+          chmod +x mvnw
+          ./mvnw clean verify --batch-mode --no-transfer-progress
 
-      # ── JaCoCo HTML report ────────────────────────────────────────────────
       - name: Upload JaCoCo coverage report
-        if: always()
+        if: always() && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: jacoco-report
           path: target/site/jacoco/
           retention-days: 14
 
-      # ── Mutation Testing ──────────────────────────────────────────────────
-      #
-      #   Runs after the main build. Not a gate — report is published as an
-      #   artifact for review. Scoped to service layer (see pom.xml).
-      #
-      - name: Run PIT mutation tests
-        run: mvn --batch-mode test-compile pitest:mutationCoverage
-        continue-on-error: true   # mutation failures don't break the build
-
-      - name: Upload PIT mutation report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pit-report
-          path: target/pit-reports/
-          retention-days: 14
-
-      # ── Build summary ─────────────────────────────────────────────────────
-      - name: Test summary
-        if: always()
+      - name: Upload surefire reports
+        if: always() && needs.changes.outputs.docs_only != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: surefire-reports
           path: target/surefire-reports/
           retention-days: 7
+
+      - name: Documentation-only change — suite skipped
+        if: needs.changes.outputs.docs_only == 'true'
+        run: |
+          echo "Every changed path is documentation (*.md or docs/**)."
+          echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
+          echo "This check reports success so branch protection is satisfied."
+
+  # ── Frontend ────────────────────────────────────────────────────────────────
+  frontend:
+    needs: changes
+    name: Frontend — Lint, Audit & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
+
+      # Node 20, matching the node:20-alpine frontend-build stage in the Dockerfile.
+      - name: Set up Node 20
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Plain `npm ci`, with NO --legacy-peer-deps, on purpose.
+      #
+      # The Dockerfile passes --legacy-peer-deps, which suppresses peer-dependency
+      # conflicts rather than resolving them. That is how vite-plugin-pwa@1.2.0
+      # (peer range topping out at vite 7) shipped alongside vite@8: the image
+      # still built, and nothing said the PWA plugin was running against an
+      # unsupported Vite. For an app whose failure alerts depend on the service
+      # worker, that is not a warning to suppress. Keeping this strict means the
+      # next such mismatch fails here instead of at runtime on someone's phone.
+      - name: Install dependencies
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm ci
+
+      - name: Lint
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm run lint
+
+      # Runtime dependencies only. Dev-only advisories (vite dev-server file-read
+      # issues and the like) do not describe the deployed artifact — the dev server
+      # never runs in production — and gating merges on them trains people to
+      # ignore the audit. `npm audit` for the dev tree still runs weekly in
+      # security-scan.yml, where it can be triaged without blocking a release.
+      - name: Dependency audit (runtime deps)
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm audit --omit=dev --audit-level=high
+
+      - name: Build
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm run build
+
+      - name: Documentation-only change — suite skipped
+        if: needs.changes.outputs.docs_only == 'true'
+        run: |
+          echo "Every changed path is documentation (*.md or docs/**)."
+          echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
+          echo "This check reports success so branch protection is satisfied."
+
+  # ── Docker image ────────────────────────────────────────────────────────────
+  # The Dockerfile is the actual deployment artifact and nothing else in CI
+  # exercises it. It has its own copy of the build (its own npm install flags,
+  # its own mvn invocation, its own base images), so the backend and frontend
+  # jobs passing says nothing about whether the image builds.
+  #
+  # Build only — never pushed, and the container is not started here.
+  docker:
+    needs: changes
+    name: Docker — Image Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.changes.outputs.docs_only != 'true'
+
+      - name: Set up Buildx
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: false
+          tags: liminal:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Documentation-only change — suite skipped
+        if: needs.changes.outputs.docs_only == 'true'
+        run: |
+          echo "Every changed path is documentation (*.md or docs/**)."
+          echo "The image build was skipped deliberately."
+          echo "This check reports success so branch protection is satisfied."
+
+  # Unattended runs only — see ci-failure-issue.yml for why PRs are excluded.
+  notify-failure:
+    needs: [backend, frontend, docker]
+    if: failure() && github.event_name != 'pull_request'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: CI
