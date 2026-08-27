@@ -19,7 +19,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
+@MockitoSettings(strictness = Strictness.STRICT_STUBS)
 class HueServiceTest {
 
     @Mock
@@ -30,7 +30,6 @@ class HueServiceTest {
     @BeforeEach
     void setUp() {
         service = spy(new HueService());
-        doReturn(client).when(service).createClient(any());
     }
 
     // -- isConfigured --
@@ -74,6 +73,7 @@ class HueServiceTest {
     void getAvailableRooms_mapsGroupedLightIdNotRoomId() {
         // The grouped_light ID is what drives brightness — mapping the room ID here
         // would produce room pickers whose selections silently do nothing.
+        doReturn(client).when(service).createClient(any());
         when(client.getRooms()).thenReturn(List.of(new HueRoom("room-1", "Bedroom", "gl-1")));
 
         List<HueDevice> rooms = service.getAvailableRooms(config());
@@ -92,6 +92,7 @@ class HueServiceTest {
 
     @Test
     void getAvailableRooms_returnsEmptyWhenBridgeHasNoRooms() {
+        doReturn(client).when(service).createClient(any());
         when(client.getRooms()).thenReturn(List.of());
 
         assertThat(service.getAvailableRooms(config())).isEmpty();
@@ -102,6 +103,7 @@ class HueServiceTest {
         // Rooms must be listable before Hue is switched on, or the user can never pick one
         PlaybackConfig config = config();
         config.setHueEnabled(false);
+        doReturn(client).when(service).createClient(any());
         when(client.getRooms()).thenReturn(List.of(new HueRoom("room-1", "Bedroom", "gl-1")));
 
         assertThat(service.getAvailableRooms(config)).hasSize(1);
@@ -111,6 +113,8 @@ class HueServiceTest {
 
     @Test
     void setBrightness_appliesToEveryGroupedLight() {
+        doReturn(client).when(service).createClient(any());
+
         service.setBrightness(List.of("gl-1", "gl-2"), 42, config());
 
         verify(client).setBrightness("gl-1", 42);
@@ -120,6 +124,7 @@ class HueServiceTest {
     @Test
     void setBrightness_continuesAfterAFailedLight() {
         // One unreachable lamp must not strand the rest of the room mid-fade
+        doReturn(client).when(service).createClient(any());
         when(client.setBrightness("gl-1", 42)).thenReturn(false);
         when(client.setBrightness("gl-2", 42)).thenReturn(true);
 
@@ -166,6 +171,8 @@ class HueServiceTest {
 
     @Test
     void setOn_appliesToEveryGroupedLight() {
+        doReturn(client).when(service).createClient(any());
+
         service.setOn(List.of("gl-1", "gl-2"), true, config());
 
         verify(client).setOn("gl-1", true);
@@ -174,6 +181,8 @@ class HueServiceTest {
 
     @Test
     void setOn_offAppliesToEveryGroupedLight() {
+        doReturn(client).when(service).createClient(any());
+
         service.setOn(List.of("gl-1", "gl-2"), false, config());
 
         verify(client).setOn("gl-1", false);
@@ -182,6 +191,7 @@ class HueServiceTest {
 
     @Test
     void setOn_continuesAfterAFailedLight() {
+        doReturn(client).when(service).createClient(any());
         when(client.setOn("gl-1", false)).thenReturn(false);
 
         service.setOn(List.of("gl-1", "gl-2"), false, config());
@@ -222,6 +232,7 @@ class HueServiceTest {
     void sendExternalOverride_sendsFullBrightCoolWhiteToEveryRoom() {
         PlaybackConfig config = config();
         config.setHueRoomIds(List.of("gl-1", "gl-2"));
+        doReturn(client).when(service).createClient(any());
 
         service.sendExternalOverride(config);
 
