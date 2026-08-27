@@ -24,7 +24,12 @@ export default function TransitionsScreen({ playbackConfig }) {
   const sleepReady = hasDevice && hasStream;
 
   useEffect(() => {
-    const es = createEventSource({
+    // createEventSource is async now: it exchanges the JWT for a short-lived ticket before
+    // opening the stream, so the token never appears in the URL.
+    let es = null;
+    let cancelled = false;
+
+    createEventSource({
       onState: (data) => {
         if (data.sleep) {
           setSleepStarted(true);
@@ -95,10 +100,19 @@ export default function TransitionsScreen({ playbackConfig }) {
         setSnoozed(false);
         setSnoozeRestartTime(null);
       },
+    }).then((source) => {
+      // The component may have unmounted while the ticket request was in flight; closing a
+      // stream nobody is listening to would leak the connection.
+      if (cancelled) {
+        if (source) source.close();
+        return;
+      }
+      es = source;
+      esRef.current = source;
     });
-    esRef.current = es;
 
     return () => {
+      cancelled = true;
       if (es) es.close();
     };
   }, []);

@@ -118,6 +118,11 @@ export const notifications = {
 };
 
 // Health
+export const events = {
+  // Exchanges the JWT for a 60-second ticket, so the token itself never enters a URL.
+  ticket: () => request('POST', '/api/events/ticket'),
+};
+
 export const health = {
   check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
 };

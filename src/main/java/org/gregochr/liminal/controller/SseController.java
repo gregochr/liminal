@@ -8,6 +8,8 @@ import org.gregochr.liminal.service.WakeRampState;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.gregochr.liminal.service.SseTicketService;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -22,13 +24,33 @@ public class SseController {
     private final SseEmitterService sseEmitterService;
     private final SleepService sleepService;
     private final SchedulerService schedulerService;
+    private final SseTicketService sseTicketService;
 
     public SseController(SseEmitterService sseEmitterService,
                          SleepService sleepService,
-                         SchedulerService schedulerService) {
+                         SchedulerService schedulerService,
+                         SseTicketService sseTicketService) {
         this.sseEmitterService = sseEmitterService;
         this.sleepService = sleepService;
         this.schedulerService = schedulerService;
+        this.sseTicketService = sseTicketService;
+    }
+
+    /**
+     * Issues a short-lived ticket for opening the event stream.
+     *
+     * <p>Authenticated the normal way, with a Bearer header, because this is an ordinary
+     * request. Only the stream itself needs the ticket, because {@code EventSource} cannot
+     * set headers.
+     */
+    @PostMapping(path = "/api/events/ticket")
+    public Map<String, Object> issueTicket() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        Long userId = (Long) auth.getPrincipal();
+
+        return Map.of(
+                "ticket", sseTicketService.issue(userId),
+                "expiresInSeconds", SseTicketService.TTL_SECONDS);
     }
 
     @GetMapping(path = "/api/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
