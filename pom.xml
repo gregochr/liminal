@@ -24,6 +24,7 @@
         <pitest.version>1.17.0</pitest.version>
         <pitest-junit5.version>1.2.1</pitest-junit5.version>
         <jjwt.version>0.12.6</jjwt.version>
+        <dependency-check.version>13.0.0</dependency-check.version>
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
@@ -344,6 +345,37 @@
                     </execution>
 
                 </executions>
+            </plugin>
+
+            <!-- ==================== OWASP Dependency-Check ==================== -->
+            <!--
+                Declared here rather than as a version embedded in the CI command,
+                deliberately: Dependabot bumps a plugin version in the pom, but
+                cannot see one written inside a shell string in a workflow. The
+                weekly job invokes it by prefix (`dependency-check:check`) so it
+                resolves THIS version, along with the settings below.
+
+                Not bound to a lifecycle phase — it must never run during a normal
+                `mvn verify`. The scan needs the NVD feed, takes minutes, and would
+                make every build depend on a third-party service being reachable.
+                See .github/workflows/security-scan.yml.
+            -->
+            <plugin>
+                <groupId>org.owasp</groupId>
+                <artifactId>dependency-check-maven</artifactId>
+                <version>${dependency-check.version}</version>
+                <configuration>
+                    <!-- High and critical findings fail the job. Record accepted
+                         risks in the suppression file, don't lower this. -->
+                    <failBuildOnCVSS>7</failBuildOnCVSS>
+                    <suppressionFiles>
+                        <suppressionFile>.github/owasp-suppressions.xml</suppressionFile>
+                    </suppressionFiles>
+                    <!-- Sonatype OSS Index needs credentials to be useful and
+                         rate-limits anonymous callers; the NVD feed is the signal. -->
+                    <ossindexAnalyzerEnabled>false</ossindexAnalyzerEnabled>
+                    <nvdValidForHours>168</nvdValidForHours>
+                </configuration>
             </plugin>
 
             <!-- ==================== PIT Mutation Testing ==================== -->
