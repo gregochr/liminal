@@ -70,7 +70,7 @@ public class HueFadeStepJob extends QuartzJobBean {
                 .filter(s -> !s.isEmpty())
                 .toList();
 
-        HueBridgeClient client = HueBridgeClient.create(bridgeIp, appKey);
+        HueBridgeClient client = createClient(bridgeIp, appKey);
         boolean rejectCt = hueChaosConfig != null && hueChaosConfig.isCtRejected();
         CircuitBreaker cb = circuitBreakerRegistry != null
                 ? circuitBreakerRegistry.circuitBreaker("hue")
@@ -105,5 +105,10 @@ public class HueFadeStepJob extends QuartzJobBean {
                 log.warn("Hue fade step failed — glId={}, bri={}: {}", glId, brightness, e.getMessage());
             }
         }
+    }
+
+    // Package-private for testing — HueBridgeClient.create is static and cannot be stubbed.
+    HueBridgeClient createClient(String bridgeIp, String appKey) {
+        return HueBridgeClient.create(bridgeIp, appKey);
     }
 }

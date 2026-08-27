@@ -2,6 +2,7 @@ package org.gregochr.liminal.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.gregochr.liminal.model.PlaybackConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,7 +12,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -137,5 +138,96 @@ class SonosEventServiceTest {
     @Test
     void isCallbackStale_returnsFalseForUnknownGroup() {
         assertThat(service.isCallbackStale("unknown")).isFalse();
+    }
+
+    // -- groupVolume events --
+
+    @Test
+    void handleEvent_acceptsGroupVolumeEvent() {
+        service.registerRamp("group-1", ctx());
+        ObjectNode body = mapper.createObjectNode();
+        body.put("volume", 35);
+
+        service.handleEvent("groupVolume", "groupVolume", "groupId", "group-1", "hh-1", body);
+
+        // Volume events are observational only — they must never trigger a restart
+        verifyNoInteractions(sonosPlaybackService);
+    }
+
+    @Test
+    void handleEvent_toleratesGroupVolumeEventWithoutVolume() {
+        service.registerRamp("group-1", ctx());
+
+        service.handleEvent("groupVolume", "groupVolume", "groupId", "group-1", "hh-1",
+                mapper.createObjectNode());
+
+        verifyNoInteractions(sonosPlaybackService);
+    }
+
+    @Test
+    void handleEvent_toleratesGroupVolumeEventWithNullBody() {
+        service.registerRamp("group-1", ctx());
+
+        service.handleEvent("groupVolume", "groupVolume", "groupId", "group-1", "hh-1", null);
+
+        verifyNoInteractions(sonosPlaybackService);
+    }
+
+    @Test
+    void handleEvent_ignoresUnhandledNamespace() {
+        service.registerRamp("group-1", ctx());
+        ObjectNode body = mapper.createObjectNode();
+        body.put("playbackState", "PLAYBACK_STATE_PAUSED");
+
+        service.handleEvent("playbackMetadata", "metadataStatus", "groupId", "group-1", "hh-1", body);
+
+        verifyNoInteractions(sonosPlaybackService, sseEmitterService);
+    }
+
+    @Test
+    void handleEvent_toleratesPlaybackEventWithNullBody() {
+        service.registerRamp("group-1", ctx());
+
+        service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", null);
+
+        verifyNoInteractions(sonosPlaybackService);
+    }
+
+    // -- Ramp context lifecycle --
+
+    @Test
+    void deregisterRamp_isSafeForUnknownGroup() {
+        assertThatNoException().isThrownBy(() -> service.deregisterRamp("never-registered"));
+    }
+
+    @Test
+    void getAnyActiveConfig_returnsNullWhenNoRampsRegistered() {
+        assertThat(service.getAnyActiveConfig()).isNull();
+    }
+
+    @Test
+    void getAnyActiveConfig_returnsNullWhenRampsCarryNoConfig() {
+        service.registerRamp("group-1", ctx());
+
+        assertThat(service.getAnyActiveConfig()).isNull();
+    }
+
+    @Test
+    void getAnyActiveConfig_returnsTheConfigOfARegisteredRamp() {
+        // Sonos callbacks arrive without credentials — the ramp context supplies them
+        PlaybackConfig config = PlaybackConfig.builder().sonosRefreshToken("token").build();
+        service.registerRamp("group-1", new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true, config));
+
+        assertThat(service.getAnyActiveConfig()).isSameAs(config);
+    }
+
+    private SonosEventService.ActiveRampContext ctx() {
+        return new SonosEventService.ActiveRampContext(
+                1L, "testuser", null, "CLASSIC_FM",
+                new PlaybackSource.Stream("http://stream.url"),
+                List.of("player-1"), true, null);
     }
 }

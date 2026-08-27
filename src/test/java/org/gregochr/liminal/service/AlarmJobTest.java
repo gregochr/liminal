@@ -370,6 +370,147 @@ class AlarmJobTest {
         assertThat(job.resolveDeviceIds(config)).isEmpty();
     }
 
+
+    // -- Ramp bounds --
+
+    @Test
+    void executeInternal_skipsRampWhenDurationIsZero() throws Exception {
+        Alarm alarm = buildAlarm(10, 60, 0);
+        PlaybackConfig config = sonosConfig();
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        job.executeInternal(ctx);
+
+        // Playback starts at the start volume and stays there — no ramp steps
+        verify(sonosPlaybackService).setVolume(any(), eq(10), any());
+        verify(sonosPlaybackService, times(1)).setVolume(any(), anyInt(), any());
+    }
+
+    @Test
+    void executeInternal_skipsRampWhenTargetIsNotAboveStart() throws Exception {
+        Alarm alarm = buildAlarm(60, 60, 30);
+        PlaybackConfig config = sonosConfig();
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        job.executeInternal(ctx);
+
+        verify(sonosPlaybackService, times(1)).setVolume(any(), anyInt(), any());
+    }
+
+    // -- Hue --
+
+    @Test
+    void executeInternal_bringsHueLightsUpWithTheVolume() throws Exception {
+        HueService hueService = mock(HueService.class);
+        job.setHueService(hueService);
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = sonosConfig();
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of("gl-1"));
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verify(hueService).setOn(List.of("gl-1"), true, config);
+        verify(hueService, atLeastOnce()).setBrightness(eq(List.of("gl-1")), anyInt(), eq(config));
+    }
+
+    @Test
+    void executeInternal_wakeContinuesWhenHueFails() throws Exception {
+        // A dead bridge must never cost someone their alarm
+        HueService hueService = mock(HueService.class);
+        job.setHueService(hueService);
+        doThrow(new RuntimeException("bridge unreachable"))
+                .when(hueService).setOn(any(), anyBoolean(), any());
+        doThrow(new RuntimeException("bridge unreachable"))
+                .when(hueService).setBrightness(any(), anyInt(), any());
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = sonosConfig();
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of("gl-1"));
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verify(sonosPlaybackService).startPlayback(any(), any(), any());
+        verify(sonosPlaybackService, atLeast(2)).setVolume(any(), anyInt(), any());
+    }
+
+    @Test
+    void executeInternal_skipsHueWhenNoRoomsSelected() throws Exception {
+        HueService hueService = mock(HueService.class);
+        job.setHueService(hueService);
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = sonosConfig();
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of());
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verifyNoInteractions(hueService);
+    }
+
+    @Test
+    void executeInternal_skipsHueWhenRoomsAreNull() throws Exception {
+        HueService hueService = mock(HueService.class);
+        job.setHueService(hueService);
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = sonosConfig();
+        config.setHueEnabled(true);
+        config.setHueRoomIds(null);
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verifyNoInteractions(hueService);
+    }
+
+    // -- Source logging --
+
+    @Test
+    void executeInternal_firesSpotifyPlaylistAlarm() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("SPOTIFY")
+                .wakePlaylistId("playlist-1")
+                .spotifyDeviceId("echo-1")
+                .build();
+        JobExecutionContext ctx = mockContext(1L);
+        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(1L)).thenReturn(true);
+
+        job.executeInternal(ctx);
+
+        verify(spotifyPlaybackService).startPlayback(
+                eq(new PlaybackSource.Playlist("playlist-1")), eq(List.of("echo-1")), any());
+    }
+
+    private PlaybackConfig sonosConfig() {
+        return PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .wakeStreamId("classicfm")
+                .sonosDeviceIds(List.of("p1"))
+                .build();
+    }
+
     // -- Helpers --
 
     private JobExecutionContext mockContext(long alarmId) {

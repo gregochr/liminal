@@ -76,7 +76,8 @@ public class HueService {
                 && config.getHueAppKey() != null && !config.getHueAppKey().isBlank();
     }
 
-    private HueBridgeClient createClient(PlaybackConfig config) {
+    // Package-private for testing — HueBridgeClient.create is static and cannot be stubbed.
+    HueBridgeClient createClient(PlaybackConfig config) {
         return HueBridgeClient.create(config.getHueBridgeIp(), config.getHueAppKey());
     }
 }
