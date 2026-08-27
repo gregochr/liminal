@@ -1,6 +1,6 @@
 package org.gregochr.liminal.controller;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.sonos.SonosSignatureVerifier;

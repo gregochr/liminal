@@ -183,10 +183,16 @@ jobs:
           fi
 
           # Ratchet, not a zero gate. Arming at zero on day one would have made
-          # this check red on arrival against 13 pre-existing findings, and a
+          # this check red on arrival against 14 pre-existing findings, and a
           # check that is always red is one people learn to merge past. This
           # fails only when a change ADDS an error-severity finding. See
           # .github/codeql-baseline.json — the numbers only ever go down.
+          #
+          # The baseline must be measured on a FULL scan (push to main or
+          # workflow_dispatch). CodeQL runs diff-informed analysis on
+          # pull_request events, reporting only findings in files the PR touched,
+          # so a PR run undercounts — set the baseline from one and main goes red
+          # the moment it merges, which is exactly what happened on the first try.
           if [ "$ERRORS" -gt "$BASELINE" ]; then
             echo "::error::CodeQL found $ERRORS error-severity results for ${{ matrix.language }}, above the baseline of $BASELINE. This change introduces a new finding."
             echo "" >> "$GITHUB_STEP_SUMMARY"
