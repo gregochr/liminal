@@ -23,7 +23,7 @@ export default function LoginScreen({ onLogin }) {
         setToken(result.token || result);
       }
       onLogin();
-    } catch (err) {
+    } catch {
       setError(isRegister ? 'Registration failed. Username may already exist.' : 'Invalid username or password.');
     } finally {
       setLoading(false);

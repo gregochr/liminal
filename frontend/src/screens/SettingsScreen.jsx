@@ -28,13 +28,6 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
 
   const cfg = playbackConfig || {};
 
-  useEffect(() => {
-    checkHealth();
-    loadDevices();
-    loadHouseholds();
-    if (cfg.hueEnabled) loadHueRooms();
-  }, []);
-
   const checkHealth = async () => {
     setHealthStatus('checking');
     const result = await healthApi.check();
@@ -67,6 +60,16 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setHueRooms([]);
     }
   };
+
+  // Declared after the loaders it calls: referencing them above their `const`
+  // declarations trips react-hooks/immutability, which CI gates on.
+  useEffect(() => {
+    checkHealth();
+    loadDevices();
+    loadHouseholds();
+    if (cfg.hueEnabled) loadHueRooms();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggleHue = async (enabled) => {
     try {
