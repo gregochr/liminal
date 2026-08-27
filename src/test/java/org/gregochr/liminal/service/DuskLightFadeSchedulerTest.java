@@ -139,7 +139,7 @@ class DuskLightFadeSchedulerTest {
     }
 
     @Test
-    void startFade_passesBridgeCredentialsAndRoomsToTheJob() throws SchedulerException {
+    void startFade_putsUserIdAndRoomsInJobDataButNeverTheCredential() throws SchedulerException {
         stubSteps(step(200, 300, 1_000));
         ArgumentCaptor<JobDetail> job = ArgumentCaptor.forClass(JobDetail.class);
 
@@ -147,11 +147,17 @@ class DuskLightFadeSchedulerTest {
 
         verify(scheduler).scheduleJob(job.capture(), any(Trigger.class));
         var data = job.getValue().getJobDataMap();
-        assertThat(data.getString(HueFadeStepJob.KEY_BRIDGE_IP)).isEqualTo("192.168.1.50");
-        assertThat(data.getString(HueFadeStepJob.KEY_APP_KEY)).isEqualTo("app-key");
+        assertThat(data.getLong(HueFadeStepJob.KEY_USER_ID)).isEqualTo(1L);
         assertThat(data.getString(HueFadeStepJob.KEY_GROUPED_LIGHT_IDS)).isEqualTo("gl-1,gl-2");
         assertThat(data.getIntValue(HueFadeStepJob.KEY_BRIGHTNESS)).isEqualTo(200);
         assertThat(data.getIntValue(HueFadeStepJob.KEY_COLOR_TEMP_MIREDS)).isEqualTo(300);
+
+        // The point of this test. Quartz serialises the JobDataMap into
+        // QRTZ_JOB_DETAILS.JOB_DATA under a JDBC job store, so anything here is written to
+        // the database in plaintext. The bridge IP and app key must be resolved at execution
+        // time instead — assert on the values, not the key names, so a renamed key cannot
+        // sneak the credential back in.
+        assertThat(data.getWrappedMap().values()).doesNotContain("app-key", "192.168.1.50");
     }
 
     @Test

@@ -78,9 +78,13 @@ public class DuskLightFadeScheduler {
                 long transitionMs = step.getTransitionTimeMs();
                 int transitionDs = (int) Math.max(1, transitionMs / 100);
 
+                // The bridge IP and app key are deliberately NOT stored here. Job data is
+                // about to become persistent (Quartz JDBC job store), and Quartz serialises
+                // the JobDataMap into QRTZ_JOB_DETAILS.JOB_DATA — which would write the Hue
+                // credential to the database in plaintext. The job resolves both from the
+                // user's PlaybackConfig at execution time instead.
                 JobDataMap data = new JobDataMap();
-                data.put(HueFadeStepJob.KEY_BRIDGE_IP,         config.getHueBridgeIp());
-                data.put(HueFadeStepJob.KEY_APP_KEY,           config.getHueAppKey());
+                data.put(HueFadeStepJob.KEY_USER_ID,           userId);
                 data.put(HueFadeStepJob.KEY_GROUPED_LIGHT_IDS, groupedLightIdsCsv);
                 data.put(HueFadeStepJob.KEY_BRIGHTNESS,        step.getBrightness());
                 data.put(HueFadeStepJob.KEY_COLOR_TEMP_MIREDS, step.getColorTempMireds());
