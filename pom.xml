@@ -229,6 +229,27 @@
                 </configuration>
             </plugin>
 
+            <!--
+                JDK 23+ changed javac's default annotation-processor discovery
+                policy, which breaks Lombok's implicit discovery on the classpath
+                (generated members like `log`, builders, and getters silently
+                don't appear). Registering Lombok explicitly here works on every
+                JDK version, not just 23+.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+
             <!-- ==================== Unit Tests ==================== -->
             <!--
                 Surefire runs *Test.java files in the test phase.
