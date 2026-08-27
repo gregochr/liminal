@@ -1,5 +1,9 @@
 # Defect fix plan
 
+> **Status: all seven defects fixed** (2026-08-27). Every characterisation test has
+> been inverted and renamed. Kept as the record of what was wrong and why each fix took
+> the shape it did.
+
 Sequenced work for after the test-hardening phases land. The hardened suite is the
 regression net these fixes are made against — that is the whole reason the tests came first.
 
@@ -27,8 +31,8 @@ So for each defect below, the plan names the test and states what it must *becom
 | ~~`AlarmJobTest.rampVolume_rangeExceedsDuration…`~~ | ✅ **fixed** — inverted and renamed to `…spreadsTheRemainderInsteadOfDumpingItOnTheFinalStep` | |
 | `SleepServiceTest.stopSleep_duringOpeningNetworkCallsIsUndoneByRampReinsertingState` | `sleep:stopped` with `reason=complete` — the ramp ran to completion despite the Stop | the ramp exits early; **no** `reason=complete` event is emitted |
 | ~~`SleepServiceTest.runSleepRamp_userStopLeaks…`~~ | ✅ **fixed** — inverted and renamed to `…deregistersSonosRampContextOnUserStop` | |
-| `PlaybackConfigServiceTest.updateConfig_wipesHueBridgeIpWhenOmitted` | a partial save nulls `hueBridgeIp` | an omitted `hueBridgeIp` leaves the stored value intact |
-| `PlaybackConfigServiceTest.updateConfig_wipesWakeStreamIdWhenOmitted` | a partial save nulls `wakeStreamId` | an omitted `wakeStreamId` leaves the stored value intact |
+| ~~`PlaybackConfigServiceTest.updateConfig_wipesHueBridgeIpWhenOmitted`~~ | ✅ **fixed** — inverted and renamed to `…keepsHueBridgeIpWhenOmitted` | |
+| ~~`PlaybackConfigServiceTest.updateConfig_wipesWakeStreamIdWhenOmitted`~~ | ✅ **fixed** — inverted and renamed to `…keepsWakeStreamIdWhenOmitted` | |
 
 Rename each test when you invert it — the current names describe the bug
 (`...IsUndoneByRampReinsertingState`) and would be actively misleading once fixed.

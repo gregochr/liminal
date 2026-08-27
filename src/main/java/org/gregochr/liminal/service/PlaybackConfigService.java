@@ -79,32 +79,54 @@ public class PlaybackConfigService {
             changes.add("hueRooms " + oldLabel + "→" + newLabel);
         }
 
-        existing.setWakeServiceType(updated.getWakeServiceType());
-        existing.setWakeStreamId(updated.getWakeStreamId());
-        existing.setWakePlaylistId(updated.getWakePlaylistId());
-        existing.setSleepServiceType(updated.getSleepServiceType());
-        existing.setSleepStreamId(updated.getSleepStreamId());
-        existing.setSleepPlaylistId(updated.getSleepPlaylistId());
-        existing.setSonosDeviceIds(updated.getSonosDeviceIds());
-        existing.setSonosDeviceNames(updated.getSonosDeviceNames());
-        existing.setSpotifyDeviceId(updated.getSpotifyDeviceId());
-        if (updated.getSleepRampMinutes() != null) {
-            existing.setSleepRampMinutes(updated.getSleepRampMinutes());
-        }
-        if (updated.getSleepFadeCurve() != null) {
-            existing.setSleepFadeCurve(updated.getSleepFadeCurve());
-        }
-        existing.setHueBridgeIp(updated.getHueBridgeIp());
-        if (updated.getHueAppKey() != null) {
-            existing.setHueAppKey(updated.getHueAppKey());
-        }
-        existing.setHueRoomIds(updated.getHueRoomIds());
-        existing.setHueRoomNames(updated.getHueRoomNames());
+        // An omitted field leaves the stored value alone.
+        //
+        // This used to be applied to three fields (sleepRampMinutes, sleepFadeCurve,
+        // hueAppKey) and not the other eleven, so a payload that omitted any of the rest
+        // silently cleared it. That is reachable from the UI: every Settings screen sends
+        // {...cfg} with a couple of fields overridden, so a stale screen — or one whose
+        // config load failed — wipes whatever it does not know about. Clearing wakeStreamId
+        // removes the wake-up stream selection, which is a reliability defect rather than a
+        // cosmetic one.
+        //
+        // "null means leave unchanged" is safe for every field here because nothing is
+        // cleared by sending null: deselecting devices or rooms sends an empty list, and Hue
+        // and Spotify are switched off through their own toggle endpoints.
+        setIfPresent(updated.getWakeServiceType(), existing::setWakeServiceType);
+        setIfPresent(updated.getWakeStreamId(), existing::setWakeStreamId);
+        setIfPresent(updated.getWakePlaylistId(), existing::setWakePlaylistId);
+        setIfPresent(updated.getSleepServiceType(), existing::setSleepServiceType);
+        setIfPresent(updated.getSleepStreamId(), existing::setSleepStreamId);
+        setIfPresent(updated.getSleepPlaylistId(), existing::setSleepPlaylistId);
+        setIfPresent(updated.getSonosDeviceIds(), existing::setSonosDeviceIds);
+        setIfPresent(updated.getSonosDeviceNames(), existing::setSonosDeviceNames);
+        setIfPresent(updated.getSpotifyDeviceId(), existing::setSpotifyDeviceId);
+        setIfPresent(updated.getSleepRampMinutes(), existing::setSleepRampMinutes);
+        setIfPresent(updated.getSleepFadeCurve(), existing::setSleepFadeCurve);
+        setIfPresent(updated.getHueBridgeIp(), existing::setHueBridgeIp);
+        setIfPresent(updated.getHueAppKey(), existing::setHueAppKey);
+        setIfPresent(updated.getHueRoomIds(), existing::setHueRoomIds);
+        setIfPresent(updated.getHueRoomNames(), existing::setHueRoomNames);
 
         PlaybackConfig saved = configRepository.save(existing);
         String diff = changes.length() > 0 ? changes.toString() : "no changes";
         log.info("Config updated — user={}, changed: {}", username, diff);
         return saved;
+    }
+
+    /**
+     * Applies a value only when the caller supplied one.
+     *
+     * <p>The whole-object PUT cannot distinguish "absent" from "explicitly null" — both
+     * arrive as null — so the endpoint treats them the same and never clears on null. A
+     * partial-update DTO with {@code JsonNullable} would separate the two, and is the real
+     * fix for entities being used as the wire format; it is not needed for correctness here
+     * because no field is cleared by sending null.
+     */
+    private static <T> void setIfPresent(T value, java.util.function.Consumer<T> setter) {
+        if (value != null) {
+            setter.accept(value);
+        }
     }
 
     public PlaybackConfig toggleSonos(Long userId, boolean enabled) {

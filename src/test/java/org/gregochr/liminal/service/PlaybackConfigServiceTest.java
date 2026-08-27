@@ -346,10 +346,51 @@ class PlaybackConfigServiceTest {
     }
 
     @Test
-    void updateConfig_wipesHueBridgeIpWhenOmitted() {
-        // Unlike hueAppKey (null-guarded above), hueBridgeIp is overwritten unconditionally.
-        // TODO: suspected defect — a partial-payload save (e.g. from a stale UI screen) silently
-        // clears the Hue bridge IP, which can disable dusk-fade Hue integration without warning.
+    void updateConfig_anEmptyPayloadChangesNothing() {
+        // The rule, stated once across every field rather than field by field. An empty
+        // payload is the worst case of the defect: previously it wiped eleven of them.
+        PlaybackConfig existing = buildConfig();
+        existing.setHueBridgeIp("192.168.1.50");
+        existing.setHueAppKey("app-key");
+        existing.setSpotifyDeviceId("echo-1");
+        existing.setSleepRampMinutes(35);
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().build());
+
+        assertThat(saved.getWakeServiceType()).isEqualTo(existing.getWakeServiceType());
+        assertThat(saved.getWakeStreamId()).isEqualTo(existing.getWakeStreamId());
+        assertThat(saved.getSleepServiceType()).isEqualTo(existing.getSleepServiceType());
+        assertThat(saved.getSleepStreamId()).isEqualTo(existing.getSleepStreamId());
+        assertThat(saved.getSonosDeviceIds()).isEqualTo(existing.getSonosDeviceIds());
+        assertThat(saved.getSpotifyDeviceId()).isEqualTo("echo-1");
+        assertThat(saved.getSleepRampMinutes()).isEqualTo(35);
+        assertThat(saved.getHueBridgeIp()).isEqualTo("192.168.1.50");
+        assertThat(saved.getHueAppKey()).isEqualTo("app-key");
+    }
+
+    @Test
+    void updateConfig_stillClearsDeviceSelectionViaAnEmptyList() {
+        // The other half of the rule: null means "unchanged", but an empty list is a real
+        // value. Deselecting every device must still take effect, or the fix above would
+        // make device selection one-way.
+        PlaybackConfig existing = buildConfig();
+        existing.setSonosDeviceIds(List.of("player-1", "player-2"));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig saved = service.updateConfig(1L,
+                PlaybackConfig.builder().sonosDeviceIds(List.of()).build());
+
+        assertThat(saved.getSonosDeviceIds()).isEmpty();
+    }
+
+    @Test
+    void updateConfig_keepsHueBridgeIpWhenOmitted() {
+        // Regression test for a fixed defect. hueBridgeIp used to be overwritten
+        // unconditionally, so a partial-payload save — a stale Settings screen, or one whose
+        // config load failed — silently cleared it and disabled Hue with no warning.
         PlaybackConfig existing = buildConfig();
         existing.setHueBridgeIp("192.168.1.50");
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
@@ -357,14 +398,14 @@ class PlaybackConfigServiceTest {
 
         PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().hueBridgeIp(null).build());
 
-        assertThat(saved.getHueBridgeIp()).isNull();
+        assertThat(saved.getHueBridgeIp()).isEqualTo("192.168.1.50");
     }
 
     @Test
-    void updateConfig_wipesWakeStreamIdWhenOmitted() {
-        // wakeStreamId is overwritten unconditionally, same as hueBridgeIp above.
-        // TODO: suspected defect — a save that omits wakeStreamId (e.g. a Settings screen that
-        // only edits Hue rooms) silently clears the wake-up stream selection.
+    void updateConfig_keepsWakeStreamIdWhenOmitted() {
+        // Regression test for a fixed defect, and the one that mattered most: clearing
+        // wakeStreamId removes the wake-up stream selection, so the next alarm has nothing to
+        // play. A Settings screen that only edits Hue rooms was enough to trigger it.
         PlaybackConfig existing = buildConfig();
         existing.setWakeStreamId("classicfm-calm");
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
@@ -372,7 +413,7 @@ class PlaybackConfigServiceTest {
 
         PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().wakeStreamId(null).build());
 
-        assertThat(saved.getWakeStreamId()).isNull();
+        assertThat(saved.getWakeStreamId()).isEqualTo("classicfm-calm");
     }
 
     @Test
@@ -404,7 +445,12 @@ class PlaybackConfigServiceTest {
     }
 
     @Test
-    void updateConfig_recordsDeviceChangeWhenSelectionIsCleared() {
+    void updateConfig_omittedDeviceSelectionIsNotTreatedAsClearing() {
+        // This test previously asserted the opposite — that sending null cleared the device
+        // selection — because that was the behaviour before the partial-save fix. It carried
+        // no characterisation marker, so it was not on the inversion list; the fix surfaced
+        // it instead. Deliberately updated, not accommodated: null now means "unchanged",
+        // and clearing is an empty list (see updateConfig_stillClearsDeviceSelectionViaAnEmptyList).
         PlaybackConfig existing = buildConfig();
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
         when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -415,7 +461,7 @@ class PlaybackConfigServiceTest {
                 .build();
         PlaybackConfig saved = service.updateConfig(1L, updated);
 
-        assertThat(saved.getSonosDeviceIds()).isNull();
+        assertThat(saved.getSonosDeviceIds()).isEqualTo(existing.getSonosDeviceIds());
     }
 
     @Test
