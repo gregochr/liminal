@@ -56,14 +56,16 @@ class SonosEventServiceTest {
 
         service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", body);
 
-        // Should attempt restart
+        // Should attempt restart — ctx() carries no PlaybackConfig, so the restart call passes null
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://stream.url")),
-                eq(List.of("player-1")), any());
+                eq(List.of("player-1")), isNull());
 
         // Should send SSE events
-        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:dropped"), any());
-        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:recovered"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:dropped"),
+                eq(Map.of("groupId", "group-1", "detectedBy", "callback")));
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:recovered"),
+                eq(Map.of("groupId", "group-1")));
     }
 
     @Test
@@ -75,15 +77,18 @@ class SonosEventServiceTest {
 
         service.registerRamp("group-1", ctx);
 
-        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any(), any());
+        doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://stream.url")), eq(List.of("player-1")), isNull());
 
         ObjectNode body = mapper.createObjectNode();
         body.put("playbackState", "PLAYBACK_STATE_IDLE");
 
         service.handleEvent("playback", "playbackStatus", "groupId", "group-1", "hh-1", body);
 
-        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:failed"), any());
-        verify(notificationService).sendToUser(eq(1L), eq("Playback Lost"), anyString());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("playback:failed"),
+                eq(Map.of("groupId", "group-1", "error", "API error")));
+        verify(notificationService).sendToUser(eq(1L), eq("Playback Lost"),
+                eq("Music stopped unexpectedly and could not be restarted"));
     }
 
     @Test
