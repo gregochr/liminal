@@ -22,7 +22,7 @@
         <testcontainers.version>1.20.3</testcontainers.version>
         <jacoco.version>0.8.15</jacoco.version>
         <pitest.version>1.17.0</pitest.version>
-        <pitest-junit5.version>1.2.1</pitest-junit5.version>
+        <pitest-junit5.version>1.2.3</pitest-junit5.version>
         <jjwt.version>0.13.0</jjwt.version>
         <dependency-check.version>13.0.0</dependency-check.version>
         <!-- Coverage thresholds -->
