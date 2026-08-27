@@ -588,45 +588,23 @@ never reports, and a required check that never reports blocks a PR permanently.
 
 ### Test standards
 
-Not currently enforced by tooling — these are conventions, and the suite does not meet
-them everywhere yet. Each one exists because this codebase has already been bitten by
-its absence.
+**Read `docs/engineering/test-standards.md` before writing or modifying any test class.**
+Adapted from goldenhour's `test-improvement-standards.md` — same philosophy and same code
+smells, with Liminal's own examples and priorities.
 
-**Assert on arguments, not just on the call.** Roughly 60% of `verify(...)` calls
-(97 of 164) currently pass `any(...)` for every argument, which asserts only that a
-method was reached. That is how `SchedulerService.stop()` shipped calling
-`findByUserId(alarmId)` — an alarm id where a user id belongs. The test verified a pause
-happened; it could not see that it happened for the wrong user.
+The short version, with the numbers measured on the current tree:
 
-- Use `eq(...)` or a literal wherever the argument is part of the behaviour under test.
-- Reserve `any()` for arguments genuinely irrelevant to the assertion (a callback, a
-  timestamp), and prefer `ArgumentCaptor` when you want to check a compound object.
+| Smell | Current state | Why it matters here |
+|---|---|---|
+| `any()` in `verify()` | 97 of 164 verify calls | How `stop()` shipped resolving config by alarm id — the test saw a pause happen, not who for |
+| Coinciding ids in fixtures | `alarmId == userId == 1` | The other half of the same bug: passing the wrong id still worked |
+| Class-wide `Strictness.LENIENT` | 3 classes, hiding 17 unused stubs | Switching them to `STRICT_STUBS` fails 17 of 26 tests |
+| Not crossing the wire format | every alarm test builds objects in Java | Hid a five-month total outage of recurring alarms |
 
-**Never let ids coincide in fixtures.** The bug above survived because
-`SchedulerServiceTest` used `alarmId == userId == 1`, so passing the wrong one still
-worked. Give every entity in a fixture a distinct id — alarm 7, user 42 — so a mix-up
-fails rather than passes.
-
-**Do not relax strictness class-wide.** `@MockitoSettings(strictness = Strictness.LENIENT)`
-switches off unused-stub detection for an entire class. Three test classes currently set
-it — `HueServiceTest`, `HueFadeStepJobTest`, `DuskLightFadeSchedulerTest` — and they are
-not merely being cautious: switching them to `STRICT_STUBS` fails **17 of 26 tests** with
-`UnnecessaryStubbingException`. The leniency is hiding `@BeforeEach` stubs that most tests
-in those classes never exercise, which is a sign the setup is doing work the tests do not
-need.
-
-If a single stub is legitimately shared and conditionally used, mark that one stub
-`lenient()` and say why. Do not disable the check for the file.
-
-**Test the boundary the caller actually crosses.** Every alarm test built its objects in
-Java, so none of them crossed JSON — which is why a total outage of recurring alarms went
-unnoticed for five months (see "What actually works end-to-end"). A controller test that
-calls the method directly is not an API test. `AlarmJsonContractTest` is the pattern to
-follow for anything that binds from a request body.
-
-**Coverage is a floor, not a goal.** The 80% gate says lines executed, not behaviour
-asserted. PIT is the check on whether the assertions mean anything; read the surviving
-mutants rather than the coverage percentage.
+None of this is enforced by tooling yet, and the suite does not meet it everywhere —
+saying so plainly is the point. Priority order for improvement work is in the standards
+doc; the wake path leads, because it is what the app exists for and is currently the least
+defended.
 
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
