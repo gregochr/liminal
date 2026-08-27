@@ -24,6 +24,10 @@ services:
       DB_NAME: liminal
       DB_USERNAME: liminal
       DB_PASSWORD: liminal
+      # Belt and braces. The Dockerfile ENTRYPOINT also passes --spring.profiles.active=prod,
+      # but that is a single point of failure: override `command:` and the prod profile
+      # vanishes, taking the chaos-endpoint and H2-console guards with it.
+      SPRING_PROFILES_ACTIVE: prod
       JWT_SECRET: ${JWT_SECRET}
       SONOS_CLIENT_ID: ${SONOS_CLIENT_ID}
       SONOS_CLIENT_SECRET: ${SONOS_CLIENT_SECRET}

@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -17,6 +18,20 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Every injected failure logs at WARN with a {@code [CHAOS]} prefix so it
  * is immediately distinguishable from real failures in log output.
  */
+/**
+ * Fault-injection tooling. <strong>Not present in production.</strong>
+ *
+ * <p>{@code @Profile("!prod")} rather than {@code @Profile("dev")} on purpose: local
+ * development runs with no profile active, so requiring "dev" would silently remove the
+ * Test Bench from the one environment it exists for.
+ *
+ * <p>Absence beats a role check. These endpoints deliberately break alarms — kill-token,
+ * network-blackout, drop-playback — and they sat behind nothing but {@code /api/**} →
+ * {@code authenticated()} on an app with open registration reachable from the internet.
+ * Any account could sabotage live alarms. A guard can be misconfigured; a bean that does
+ * not exist cannot.
+ */
+@Profile("!prod")
 @Component
 @Slf4j
 public class HueChaosConfig {

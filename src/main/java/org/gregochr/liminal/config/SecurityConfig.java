@@ -1,6 +1,8 @@
 package org.gregochr.liminal.config;
 
 import jakarta.servlet.DispatcherType;
+import java.util.List;
+import org.springframework.core.env.Environment;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -16,9 +18,22 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final Environment environment;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, Environment environment) {
+        this.environment = environment;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+    }
+
+    /**
+     * H2 console paths, but only outside production.
+     *
+     * <p>Returns an empty matcher array under the prod profile, so the permit rule matches
+     * nothing there rather than relying on the console happening to be disabled elsewhere.
+     */
+    private String[] h2ConsoleMatchers() {
+        boolean prod = List.of(environment.getActiveProfiles()).contains("prod");
+        return prod ? new String[0] : new String[]{"/h2-console/**"};
     }
 
     @Bean
@@ -36,9 +51,13 @@ public class SecurityConfig {
                                 "/api/auth/sonos/login",
                                 "/api/auth/sonos/callback",
                                 "/api/sonos/events",
-                                "/actuator/health",
-                                "/h2-console/**"
+                                "/actuator/health"
                         ).permitAll()
+                        // The H2 console is dev-only. It was permitAll unconditionally, with
+                        // CSRF disabled and frameOptions sameOrigin — mitigated in production
+                        // only because application-prod.yml happens to disable the console, so
+                        // the filter-chain hole outlived the thing it was for.
+                        .requestMatchers(h2ConsoleMatchers()).permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()
                 )

@@ -6,12 +6,27 @@ import org.gregochr.liminal.service.HueChaosConfig;
 import org.gregochr.liminal.service.HueService;
 import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.liminal.service.SonosPlaybackService;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Fault-injection tooling. <strong>Not present in production.</strong>
+ *
+ * <p>{@code @Profile("!prod")} rather than {@code @Profile("dev")} on purpose: local
+ * development runs with no profile active, so requiring "dev" would silently remove the
+ * Test Bench from the one environment it exists for.
+ *
+ * <p>Absence beats a role check. These endpoints deliberately break alarms — kill-token,
+ * network-blackout, drop-playback — and they sat behind nothing but {@code /api/**} →
+ * {@code authenticated()} on an app with open registration reachable from the internet.
+ * Any account could sabotage live alarms. A guard can be misconfigured; a bean that does
+ * not exist cannot.
+ */
+@Profile("!prod")
 @RestController
 @RequestMapping("/api/test-bench/chaos")
 public class ChaosController {

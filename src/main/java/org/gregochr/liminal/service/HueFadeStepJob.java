@@ -42,7 +42,10 @@ import java.util.List;
 @Slf4j
 public class HueFadeStepJob extends QuartzJobBean {
 
-    @Autowired @Setter
+    // required = false: the chaos beans are @Profile("!prod"), so this is absent in
+    // production. Every use below is already null-guarded, which is what makes removing the
+    // machinery from the production context safe rather than a startup failure.
+    @Autowired(required = false) @Setter
     private HueChaosConfig hueChaosConfig;
 
     @Autowired @Setter
