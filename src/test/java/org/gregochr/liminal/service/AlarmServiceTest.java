@@ -178,7 +178,7 @@ class AlarmServiceTest {
     private Alarm buildAlarm(Long id) {
         return Alarm.builder()
                 .id(id)
-                .user(User.builder().id(1L).build())
+                .user(User.builder().id(42L).build())
                 .alarmType(AlarmType.RECURRING)
                 .days(List.of(DayOfWeek.MONDAY, DayOfWeek.FRIDAY))
                 .wakeTime(LocalTime.of(7, 30))
