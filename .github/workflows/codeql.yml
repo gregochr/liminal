@@ -112,13 +112,19 @@ jobs:
       - name: Gate on SARIF findings
         run: |
           set -euo pipefail
-          SARIF="sarif-results/${{ matrix.language }}.sarif"
 
-          if [ ! -f "$SARIF" ]; then
-            echo "::error::Expected SARIF at $SARIF but it does not exist — the analysis did not produce results."
+          # Glob rather than derive the name. CodeQL names the file after the
+          # DATABASE language, not the matrix language: java-kotlin produces
+          # java.sarif and javascript-typescript produces javascript.sarif, so
+          # "${{ matrix.language }}.sarif" never matched. One file per job.
+          SARIF=$(find sarif-results -name '*.sarif' -type f | head -1)
+
+          if [ -z "$SARIF" ]; then
+            echo "::error::No SARIF file was produced — the analysis did not complete."
             ls -R sarif-results || true
             exit 1
           fi
+          echo "Reading $SARIF"
 
           # A rule's severity lives in the rule metadata, not on the result, so
           # resolve result -> rule via ruleIndex before counting.
