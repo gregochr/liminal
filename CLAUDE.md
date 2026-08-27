@@ -151,46 +151,84 @@ boolean active     // Currently playing
 ```
 org.gregochr.liminal
 ├── config/
-│   └── PlaybackConfig.java             # Spring bean wiring
+│   ├── SecurityConfig.java             # filter chain, permitAll paths, BCrypt
+│   ├── JwtAuthenticationFilter.java    # bearer header + ?token= fallback
+│   ├── RestTemplateConfig.java         # timeouts — Spotify only, see Known gaps
+│   ├── SseAsyncErrorHandler.java
+│   ├── SpotifyProperties.java
+│   └── VapidProperties.java
 ├── controller/
-│   ├── AlarmController.java            # CRUD + snooze/stop endpoints
-│   ├── PlaybackConfigController.java   # Device and stream/playlist config
-│   ├── AuthController.java             # JWT login/register + Spotify OAuth
-│   └── UserController.java            # /api/users/me
+│   ├── AlarmController.java            # CRUD + snooze/stop
+│   ├── SleepController.java            # /api/sleep/**
+│   ├── PlaybackConfigController.java   # devices, streams, service toggles, Hue
+│   ├── AuthController.java             # JWT login/register + Sonos & Spotify OAuth
+│   ├── UserController.java             # /api/users/me
+│   ├── NotificationController.java     # push subscription registration
+│   ├── SseController.java              # /api/events live stream
+│   ├── SonosCallbackController.java    # Sonos push events (unauthenticated, signed)
+│   └── ChaosController.java            # fault injection — NOT profile-guarded
 ├── model/
-│   ├── User.java
-│   ├── Role.java                       # ADMIN, USER
-│   ├── Alarm.java
-│   ├── AlarmType.java                  # RECURRING, ONE_OFF
-│   ├── PlaybackDevice.java
-│   └── PlaybackConfig.java
+│   ├── User.java  Role.java
+│   ├── Alarm.java  AlarmType.java
+│   ├── PlaybackConfig.java  PlaybackDevice.java
+│   ├── HueDevice.java
+│   └── PushSubscription.java
 ├── repository/
-│   ├── UserRepository.java
-│   ├── AlarmRepository.java
-│   └── PlaybackConfigRepository.java
+│   ├── UserRepository.java  AlarmRepository.java
+│   ├── PlaybackConfigRepository.java
+│   └── PushSubscriptionRepository.java
 ├── service/
-│   ├── AlarmService.java               # Alarm CRUD + Quartz job management
-│   ├── SchedulerService.java           # Quartz job execution — calls PlaybackService
-│   ├── PlaybackService.java            # Interface (sealed PlaybackSource)
-│   ├── SonosPlaybackService.java       # Sonos Cloud API — supports multi-room
-│   ├── SpotifyPlaybackService.java     # Spotify Connect — single device
-│   ├── NotificationService.java        # Web Push via VAPID
-│   └── UserService.java
+│   ├── AlarmService.java               # Alarm CRUD + scheduler integration
+│   ├── SchedulerService.java           # Quartz triggers, ramp registry, snooze/stop
+│   ├── AlarmJob.java                   # the wake ramp (Quartz job)
+│   ├── WakeRampState.java
+│   ├── SleepService.java               # the sleep ramp — own executor, retry, verify
+│   ├── SleepRampState.java
+│   ├── FadeCurve.java  FadeStep.java   # LINEAR / LOGARITHMIC
+│   ├── DuskLightFadeScheduler.java     # per-step Quartz jobs for Hue
+│   ├── DuskLightFadeCalculator.java
+│   ├── DuskLightFadeStepCalculator.java
+│   ├── HueFadeStepJob.java  HueService.java
+│   ├── PlaybackService.java            # interface (sealed PlaybackSource)
+│   ├── PlaybackSource.java
+│   ├── SonosPlaybackService.java       # multi-room
+│   ├── SpotifyPlaybackService.java     # single device
+│   ├── SonosOAuthService.java  SpotifyOAuthService.java
+│   ├── SonosEventService.java          # processes Sonos push events
+│   ├── SseEmitterService.java          # per-user SSE emitters
+│   ├── PlaybackConfigService.java
+│   ├── NotificationService.java        # Web Push / VAPID
+│   ├── JwtService.java  UserService.java
+│   └── ChaosConfig.java  HueChaosConfig.java
 └── LiminalApplication.java
 ```
+
+Frontend (`frontend/src/`): `App.jsx`, `api.js`, `sse.js`, `constants.js`;
+screens `Transitions`, `Alarms`, `Settings`, `Login`, `TestBench`;
+components `BottomNav`, `StreamPicker`, `DevicePicker`, `HueLightPicker`, `DuskCurveGraph`.
 
 ---
 
 ## REST API
 
-All endpoints require JWT. Alarm and config endpoints are scoped to the authenticated user.
+All endpoints require JWT except `/api/auth/**` and the Sonos callback.
+
+**Only `GET /api/alarms` is scoped to the authenticated user.** Every id-based alarm
+mutation — update, delete, enable, snooze, cancel-snooze, stop — resolves by primary key
+with no ownership check, and `POST /api/alarms` takes the owner from the request body
+rather than the principal. Config and sleep endpoints *are* correctly principal-scoped.
+See "Known gaps" below.
 
 ### Auth & Users
 - `POST /api/auth/register`
 - `POST /api/auth/login` — returns JWT
 - `GET  /api/users/me`
 - `GET  /api/auth/spotify/login` — initiate Spotify OAuth
-- `GET  /api/auth/spotify/callback` — Spotify OAuth callback
+- `GET  /api/auth/spotify/callback` — Spotify OAuth callback ⚠️ *always 500s — it calls
+  `resolveCurrentUserId()`, but a browser redirect from Spotify carries no JWT. The Sonos
+  flow works because it smuggles the user id through `state`.*
+- `GET  /api/auth/sonos/login` — initiate Sonos OAuth
+- `GET  /api/auth/sonos/callback` — Sonos OAuth callback
 
 ### Alarms
 - `GET    /api/alarms`
@@ -203,12 +241,48 @@ All endpoints require JWT. Alarm and config endpoints are scoped to the authenti
 - `DELETE /api/alarms/{id}/snooze` — cancel pending snooze
 - `POST   /api/alarms/{id}/stop` — stop playback + cancel snooze
 
+### Sleep
+- `POST /api/sleep/start` — begin the wind-down ramp (and Dusk light fade, if Hue enabled)
+- `POST /api/sleep/stop` — stop the ramp and pause playback
+- `GET  /api/sleep/active` — current sleep session, if any
+
 ### Config
 - `GET  /api/config`
 - `PUT  /api/config`
 - `PATCH /api/config/services/sonos` — body: `{ "enabled": true/false }` — toggle Sonos on/off
 - `PATCH /api/config/services/spotify` — body: `{ "enabled": true/false }` — toggle Spotify on/off; 409 if enabling but not yet connected
+- `PATCH /api/config/services/hue` — toggle Philips Hue on/off
 - `GET  /api/config/devices` — returns all available Sonos rooms and Spotify Connect devices
+- `GET  /api/config/devices/hue` — Hue rooms / grouped lights
+- `GET  /api/config/households` — Sonos households
+- `PATCH /api/config/household` — select the active Sonos household
+- `POST /api/config/test-playback` · `test-volume` · `test-pause` — Test Bench helpers
+
+### Live updates (SSE)
+- `GET /api/events` — server-sent events stream.
+
+  Events: `wake:started`, `wake:progress`, `wake:snoozed`, `wake:stopped`,
+  `sleep:started`, `sleep:progress`, `sleep:stopped`, `sleep:failed`.
+
+  ⚠️ `EventSource` cannot send an `Authorization` header, so the token goes in the query
+  string (`/api/events?token=…`) and `JwtAuthenticationFilter` accepts it there **for
+  every endpoint**, not just this one. 7-day tokens therefore land in proxy and access
+  logs. A short-lived single-use ticket would close it.
+
+### Sonos event callbacks
+- `POST /api/sonos/events/**` — Sonos pushes playback and group-volume state changes here.
+  Unauthenticated by necessity; the signature *is* verified. No replay protection.
+
+### Test Bench / chaos (dev tooling)
+- `POST /api/test-bench/chaos/**` — fault injection: `failure-rate`, `fail-next`,
+  `drop-playback`, `kill-token`, `network-blackout`, `block-callbacks`, plus a `hue/*`
+  set (`step-failure-rate`, `bridge-unreachable`, `kill-auth`, `reject-ct`,
+  `external-override`).
+
+  ⚠️ **These ship in the production build with no profile or role guard.** They sit under
+  the `/api/**` → `authenticated()` rule, and registration is open, so any account that
+  can reach the public hostname can sabotage live alarms. The frontend hides the tab by
+  comparing the username against two hardcoded strings, which is decoration, not a control.
 
 ### Health
 - `GET /actuator/health` — used by frontend health indicator and watchdog sidecar
@@ -225,13 +299,29 @@ All endpoints require JWT. Alarm and config endpoints are scoped to the authenti
 
 ## Scheduler Logic
 
-1. On startup and alarm create/update, register Quartz `CronTrigger` jobs
+1. On alarm create/update, register Quartz `CronTrigger` jobs
 2. At `wakeTime`, Quartz fires the job
 3. Job resolves the user's `PlaybackConfig` to determine service, source, and device(s)
 4. `PlaybackService.startPlayback()` called with resolved `PlaybackSource` and device list
 5. Volume ramp loop: increment volume every N minutes until `targetVolume`
 6. `ONE_OFF` alarms: set `enabled = false` after firing (keep for history)
 7. `RECURRING` alarms: fire on matching days of week
+
+### ⚠️ Alarms do not survive a restart
+
+**No Quartz job store is configured, so Quartz uses the in-memory RAMJobStore,
+and nothing re-registers alarms on startup.** Step 1 above happens only on
+create/update — there is no `ApplicationRunner`, `CommandLineRunner` or
+`@PostConstruct` anywhere that rebuilds triggers from the database.
+
+A container restart therefore cancels every alarm silently: Postgres still holds
+the rows, the UI still lists them as enabled, and Quartz holds no triggers. The
+same applies to in-flight state (`activeAlarms`, `pendingSnoozes`,
+`activeSleepSessions`) — all `ConcurrentHashMap`s, all lost.
+
+Fixing this means `spring.quartz.job-store-type=jdbc` plus a startup
+reconciliation pass over `AlarmRepository`. V1 clustering needs the JDBC store
+anyway, so the work is owed twice.
 
 ---
 
@@ -290,7 +380,13 @@ Resilience4j (`resilience4j-spring-boot3` 2.2.0) provides circuit breakers and r
 
 `SonosPlaybackService` and `SpotifyPlaybackService` are annotated with `@CircuitBreaker(name="...")` on every public method. `HueService` likewise.
 
-**Spotify retry** — `@Retry(name="spotify")` applied to `startPlayback`, `setVolume`, `pause`, `getVolume`, `getAvailableDevices`. Config: max 3 attempts, 500ms base wait, exponential×2, ±20% jitter. Replaces the hand-rolled `executeWithRetry` method (removed). `IllegalArgumentException` and `IllegalStateException` are not retried (coding errors, not transient failures).
+**Spotify retry** — `@Retry(name="spotify")` applied to `startPlayback`, `setVolume`, `pause`, `getVolume`, `getAvailableDevices`. Config: max 3 attempts, 500ms base wait. Replaces the hand-rolled `executeWithRetry` method (removed).
+
+⚠️ **The backoff and jitter are not actually active.** `application.yml` sets
+`exponential-backoff-multiplier: 2` and `randomized-wait-factor: 0.2`, but Resilience4j
+ignores both unless `enable-exponential-backoff: true` and `enable-randomized-wait: true`
+are also set — and they are not. Retries currently fire at a flat 500ms. Add the two
+flags to get the documented behaviour. `IllegalArgumentException` and `IllegalStateException` are not retried (coding errors, not transient failures).
 
 **Hue programmatic CB** (`HueFadeStepJob`) — Quartz jobs run outside Spring AOP proxy, so annotations don't apply. `CircuitBreakerRegistry` is injected via `@Autowired`, and each bridge call is wrapped in `cb.executeRunnable(...)`. `CallNotPermittedException` is caught and logged separately — a skipped step is logged at WARN; the loop continues to the next grouped-light ID.
 
@@ -304,7 +400,7 @@ Resilience4j (`resilience4j-spring-boot3` 2.2.0) provides circuit breakers and r
 - Dusk fade step error swallowing — Hue steps must never block the sleep flow regardless of CB state
 
 ### Retry & Verification
-- Retry failed Spotify API calls: Resilience4j `@Retry(name="spotify")` — exponential backoff with jitter, max 3 attempts
+- Retry failed Spotify API calls: Resilience4j `@Retry(name="spotify")` — max 3 attempts, flat 500ms (see the caveat above about backoff/jitter being inactive)
 - Retry failed Sonos/Hue ramp steps: `SleepService.executeWithBoundedRetry` — budget-capped at 75% of step interval
 - After starting playback, poll to confirm active
 - If confirmation fails, retry starting playback once
@@ -382,10 +478,24 @@ All pickers use **pending state** — selections highlight immediately but nothi
 ## Testing & CI
 
 ### Strategy
-- **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded
-- **Integration tests** — `@SpringBootTest` slices against a real Postgres instance via Testcontainers
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage; build fails below threshold
-- **Mutation testing** — PIT (Pitest) scoped to `org.gregochr.liminal.service` initially; quality signal, not a hard gate
+- **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
+  **388 tests across 28 classes**, all currently passing.
+- **Coverage gate** — JaCoCo enforces 80% line and branch coverage; build fails below
+  threshold. Genuinely met as of Aug 2026 — it had been silently failing at 74%/59%
+  while this file claimed otherwise. **Raise it, never lower it.**
+- **Mutation testing** — PIT scoped to `org.gregochr.liminal.service`; a quality signal,
+  not a gate. Runs weekly, not on PRs.
+- **Integration tests — none exist yet.** Failsafe, the Testcontainers dependencies and
+  the second JaCoCo agent are all wired up and all run against **zero** `*IT.java` files.
+  A green build says nothing about integration behaviour. The machinery is left in place
+  so the first `*IT.java` added needs no build change.
+
+**The gap that matters most:** every test builds its objects in Java, so nothing crosses
+the JSON boundary the browser actually posts across. That blind spot hid a total outage
+of recurring alarms — the UI sent `["Mon"]` into a `List<DayOfWeek>`, every save 400'd,
+and the frontend swallowed the error. `AlarmJsonContractTest` now covers that specific
+contract; the wider lesson is that a controller test calling the method directly is not
+an API test.
 
 ### Maven plugins
 | Plugin | Purpose |
@@ -417,7 +527,13 @@ All pickers use **pending state** — selections highlight immediately but nothi
 </limit>
 ```
 
-Excluded from coverage: `LiminalApplication.java`, `model/*`, `repository/*` (JPA boilerplate).
+Excluded from coverage: `LiminalApplication.java`, `model/*`, `repository/*` (JPA
+boilerplate) — **and also every `controller/*`, `SecurityConfig`, `RestTemplateConfig`,
+`VapidProperties`, `SpotifyProperties`, `PlaybackService` and `PlaybackSource`.**
+
+That second group is worth knowing about: the REST and auth surface is not measured at
+all, so the real figure for shipped code is below the headline number. Check `pom.xml`
+for the authoritative list rather than trusting this paragraph.
 
 ### PIT scope
 Initially scoped to service layer only — fast enough for CI:
@@ -430,27 +546,51 @@ Initially scoped to service layer only — fast enough for CI:
 Expand to controllers once service coverage is solid.
 
 ### GitHub Actions pipeline
-Workflow file: `.github/workflows/ci.yml`
 
-```
-push / PR to main
-  └── build
-        ├── compile
-        ├── unit tests (surefire) + JaCoCo
-        ├── integration tests (failsafe + Testcontainers)
-        ├── JaCoCo coverage gate (80%)
-        └── PIT mutation report (artifact, not gate)
-```
+| Workflow | When | What it gates |
+|---|---|---|
+| `ci.yml` | PR + push | Backend `mvn verify`; frontend `npm ci` → lint → runtime audit → build; Docker image build |
+| `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
+| `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
+| `pitest.yml` | weekly | Mutation testing |
+| `dependabot.yml` | weekly | maven, npm, github-actions, docker |
+| `dependabot-auto-merge.yml` | on PR | minor/patch only, and only when branch protection exists |
+| `ci-failure-issue.yml` | on failure | Files one issue per failing scheduled workflow |
 
-- JaCoCo HTML report uploaded as build artifact on every run
-- PIT HTML report uploaded as build artifact on every run
-- Build fails on coverage breach or any test failure
-- Testcontainers pulls `postgres:16-alpine` — no external DB needed in CI
+Docs-only diffs (`*.md`, `docs/**`) skip the expensive steps but still report green, via
+step-level guards. Do **not** convert these to `paths-ignore`: a filtered-out workflow
+never reports, and a required check that never reports blocks a PR permanently.
+
+**Three constraints worth knowing before touching any of this:**
+
+- **CodeQL does not upload to code scanning.** That needs Advanced Security on a private
+  repo, which this account does not have (the alerts API returns 403). The analysis runs
+  in full, writes SARIF to a file, and the job gates on it directly. Switching to native
+  code scanning is a two-line change, documented in the workflow.
+- **CodeQL gates on a baseline**, not on zero — see `.github/codeql-baseline.json`. There
+  are 14 pre-existing error-severity findings; the gate fails when a change *adds* one.
+  **Measure baselines from a push or `workflow_dispatch` run, never from a PR run** —
+  CodeQL runs diff-informed analysis on pull requests and undercounts.
+- **Dependency scanning is skipped, not passing.** It needs an `NVD_API_KEY` repo secret
+  ([free key](https://nvd.nist.gov/developers/request-an-api-key)). Without one the job
+  warns loudly and exits 0, because the anonymous NVD feed is too rate-limited to be
+  dependable. Add the secret and it becomes a real gate with no workflow edit.
+
+### Branch protection
+
+**Not configured** — unavailable on a private repo on this plan. Two consequences:
+
+- No check can be marked required, so nothing actually blocks a merge.
+- `gh pr merge --auto` waits only for *required* checks, so with none defined it merges
+  **immediately, without waiting for CI**. That is not hypothetical: it landed a
+  non-compiling `web-push` bump on `main` in Aug 2026. `dependabot-auto-merge.yml` now
+  checks for branch protection first and skips the merge when it is absent.
 
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
-- `AlarmControllerIT.java` — integration test, `@SpringBootTest` + Testcontainers
-- `PlaybackConfigIT.java` — integration test for config + OAuth flows
+- `AlarmJsonContractTest.java` — request/response contract, real JSON through Jackson
+- `*IT.java` — integration test, `@SpringBootTest` + Testcontainers. **None exist yet**;
+  Failsafe is wired and waiting.
 
 ---
 
@@ -523,9 +663,13 @@ docker-compose up -d
 - Sonos OAuth flow working end-to-end with real hardware
 - Session-based Sonos playback (create session → loadStreamUrl)
 - Test Bench: multi-device select, volume control, ramp testing, pause
-- 175 unit tests passing
+- 388 unit tests passing
 
-### V0.2 — Sonos Callbacks & Resilience
+### V0.2 — Sonos Callbacks & Resilience — ⚠️ PARTIALLY BUILT
+
+Callbacks are built. Ramp resilience landed on the **sleep** path only — the wake path
+still has a bare loop with no per-step error handling and no push alert.
+
 - **Sonos event callbacks** — subscribe to `playback` and `groupVolume` namespaces; Sonos pushes state changes to `POST /api/sonos/events/**`
   - `SonosCallbackController` — receives and verifies Sonos events (HTTPS, cryptographic secret)
   - `SonosEventService` — processes events, triggers recovery actions
@@ -542,9 +686,11 @@ docker-compose up -d
 - Two Spring Boot instances, shared Postgres, `isClustered=true`
 - Watchdog sidecar
 
-### V2 — Philips Hue
+### V2 — Philips Hue — ✅ BUILT
 - Lights dim/brighten in sync with volume ramp
 - `HueService` running in parallel with `PlaybackService`
+- Delivered ahead of V1: `DuskLightFadeScheduler` pre-computes per-step Quartz jobs, and
+  the light fade deliberately runs ~10 minutes past the music
 
 ### V3 — macOS Menu Bar
 - Tauri app wrapping existing React frontend
@@ -555,6 +701,37 @@ docker-compose up -d
 - Consul multi-machine leader election
 - Apple Music support
 - Spotify app registration + first OAuth connection
+
+---
+
+## Known gaps
+
+Found by an architecture review on 2026-08-27 and verified against the source. Listed so
+this file stops reading as more finished than the code is. Severity is weighted by the
+project's own bar: *could this make the alarm not play, with nobody told?*
+
+| Gap | Where | Why it matters |
+|---|---|---|
+| **Alarms do not survive a restart** | no Quartz job store + no startup re-registration | A reboot cancels every alarm while the UI still shows them enabled |
+| **Wake failures are silent** | `AlarmJob` — still a `// TODO` | `NotificationService`'s notify methods have no callers; the sleep path got the implementation, the wake path did not |
+| **No HTTP timeouts on Sonos or Hue** | only `RestTemplateConfig` → Spotify has them | A hung call at wake time blocks the Quartz thread forever; the CB's slow-call threshold cannot help, as it only records calls that return |
+| **Snooze does not silence the ramp** | `SchedulerService.snooze()` | The current ramp keeps playing and a second `AlarmJob` fires 9 min later on the same alarm |
+| **Alarm endpoints have no ownership check** | `AlarmController` / `AlarmService` | Any account can disable or delete another user's alarm; `POST` takes the owner from the body |
+| **Chaos endpoints ship to production** | `ChaosController` | No profile or role guard; the frontend gate is a username string comparison |
+| **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
+| **No JVM timezone is set** | `Dockerfile` / `docker-compose.yml` | Containers default to UTC, so a 07:00 alarm fires at 08:00 during BST |
+| **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
+| **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
+| **Frontend swallows every error** | all screens | `catch { console.error(...) }` with nothing shown to the user — this is what hid the recurring-alarm outage |
+
+Two structural causes behind several of the above, worth fixing at the root:
+
+- **JPA entities are used as the wire format.** `@RequestBody Alarm` and the whole-object
+  config PUT caused the day-of-week break, the cross-user alarm creation, the Hue app key
+  round-tripping through the browser, and lost-update races between settings saves.
+- **Wake and sleep are two divergent ramp implementations**, and the safety-critical one is
+  the weaker. `SleepService` has retry, verification and alerting; `AlarmJob` has a bare
+  loop on a blocked Quartz thread.
 
 ---
 
@@ -588,14 +765,30 @@ docker-compose up -d
 - [x] Graceful error handling (JSON + HTML error parsing, per-endpoint try/catch)
 - [x] Dockerised deployment with Cloudflare Tunnel
 - [x] End-to-end tested with real Sonos hardware
-- [x] GitHub Actions CI pipeline (surefire + failsafe + JaCoCo + PIT)
-- [x] 175 unit tests passing, JaCoCo 80% coverage gate met
+- [x] GitHub Actions CI pipeline — see "Testing & CI" for the current, much larger set
+- [x] 388 unit tests passing, JaCoCo 80% line/branch gate genuinely met
 
-### What's Next (V0.2)
-- [ ] Sonos event callbacks (subscribe per group, receive push state changes)
-- [ ] Ramp resilience (per-step error handling, restart on playback drop, push alerts)
+### Also built since (was V0.2 / V2 on the roadmap)
+- [x] **Sleep flow** — `SleepService`, `/api/sleep/**`, curve-based wind-down with bounded
+      retry, playback verification polling and push alerts on failure
+- [x] **Fade curves** — `LINEAR` and `LOGARITHMIC` (exponential decay), with a
+      `DuskCurveGraph` preview in the UI
+- [x] **Philips Hue** — `HueService`, `DuskLightFadeScheduler`, per-step Quartz jobs,
+      `HueLightPicker`; lights fade with the sleep ramp and run ~10 min past the music
+- [x] **Sonos event callbacks** — `SonosCallbackController` + `SonosEventService`,
+      signature-verified, drives restart-on-drop
+- [x] **SSE live updates** — `SseEmitterService`, `/api/events`, wake/sleep progress
+- [x] **Chaos / fault injection** — `ChaosConfig`, `HueChaosConfig`, Test Bench controls
+- [x] **Resilience4j** — circuit breakers on Sonos, Spotify and Hue; `@Retry` on Spotify
+
+### What's Next
+- [ ] **Quartz JDBC job store + startup reconciliation** — see the warning under
+      "Scheduler Logic". Highest-value work outstanding.
+- [ ] Wire up the wake-failure push notification (`AlarmJob` still has the `// TODO`)
+- [ ] HTTP timeouts on the Sonos and Hue clients
+- [ ] Ownership checks on alarm mutations; guard `ChaosController` behind a profile/role
 - [ ] VAPID key generation + push notification testing on iOS
-- [ ] Spotify app registration + first OAuth connection
+- [ ] Spotify app registration + first OAuth connection (blocked on the callback bug)
 
 ---
 
