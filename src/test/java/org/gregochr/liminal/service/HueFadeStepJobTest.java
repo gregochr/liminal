@@ -47,6 +47,7 @@ class HueFadeStepJobTest {
         job.setCircuitBreakerRegistry(registry);
         job.setHueChaosConfig(chaosConfig);
         job.setConfigRepository(configRepository);
+        job.setHueClientFactory(null);   // createClient is stubbed directly in these tests
         // The credential is resolved per execution now; most tests want it to resolve.
         lenient().when(configRepository.findByUserId(1L))
                 .thenReturn(Optional.of(hueConfig("192.168.1.50", "app-key")));
