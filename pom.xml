@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.5</version>
+        <version>4.1.1</version>
         <relativePath/>
     </parent>
 
@@ -19,12 +19,14 @@
 
     <properties>
         <java.version>17</java.version>
-        <testcontainers.version>1.20.3</testcontainers.version>
-        <jacoco.version>0.8.12</jacoco.version>
-        <pitest.version>1.17.0</pitest.version>
-        <pitest-junit5.version>1.2.1</pitest-junit5.version>
-        <jjwt.version>0.12.6</jjwt.version>
+        <testcontainers.version>2.0.5</testcontainers.version>
+        <jacoco.version>0.8.15</jacoco.version>
+        <pitest.version>1.25.9</pitest.version>
+        <pitest-junit5.version>1.2.3</pitest-junit5.version>
+        <jjwt.version>0.13.0</jjwt.version>
         <dependency-check.version>13.0.0</dependency-check.version>
+        <httpcore.version>4.4.16</httpcore.version>
+        <jose4j.version>0.7.9</jose4j.version>
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
@@ -48,6 +50,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -109,12 +115,38 @@
         <dependency>
             <groupId>nl.martijndwars</groupId>
             <artifactId>web-push</artifactId>
-            <version>5.1.1</version>
+            <version>5.1.2</version>
         </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
-            <version>1.78.1</version>
+            <version>1.85.2</version>
+        </dependency>
+        <!--
+            Both explicit because web-push 5.1.2 moved every one of its dependencies
+            from compile to runtime scope. Two of them leak into OUR compile
+            classpath through the signature of PushService.send():
+
+                HttpResponse send(Notification) throws ... JoseException
+
+            so javac needs org.apache.http.HttpResponse (httpcore, pulled in by
+            httpasyncclient) and org.jose4j.lang.JoseException to typecheck the call
+            in NotificationService, even though nothing here names those types.
+
+            Spring Boot's dependencyManagement covers HttpClient 5 (httpcore5), not
+            the 4.x line web-push uses, so these need their own versions. Keep them
+            in step with what web-push resolves — currently httpcore 4.4.16 and
+            jose4j 0.7.9.
+        -->
+        <dependency>
+            <groupId>org.apache.httpcomponents</groupId>
+            <artifactId>httpcore</artifactId>
+            <version>${httpcore.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bitbucket.b_c</groupId>
+            <artifactId>jose4j</artifactId>
+            <version>${jose4j.version}</version>
         </dependency>
 
         <!-- ==================== Sonos ==================== -->
@@ -134,12 +166,12 @@
         <!-- ==================== Resilience ==================== -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-spring-boot3</artifactId>
-            <version>2.2.0</version>
+            <artifactId>resilience4j-spring-boot4</artifactId>
+            <version>2.4.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
         <!-- ==================== Utilities ==================== -->
@@ -169,12 +201,12 @@
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>postgresql</artifactId>
+            <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
 
