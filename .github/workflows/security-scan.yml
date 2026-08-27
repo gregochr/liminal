@@ -74,30 +74,52 @@ jobs:
       # Note this scans the vendored local-repo/ JARs too — sonos-java-client and
       # hue-java-client get no Dependabot coverage (see .github/dependabot.yml),
       # so this is the only automated look at what they pull in.
+      # The secret is read into a DIFFERENTLY NAMED variable on purpose.
+      #
+      # dependency-check 13 picks up NVD_API_KEY from the environment on its own,
+      # and an empty value is not treated as absent — it is treated as a
+      # malformed key, and the scan aborts in ~30s with:
+      #   NvdApiException: Invalid API Key, length of 0 too short
+      # A step-level `env: NVD_API_KEY: ${{ secrets.NVD_API_KEY }}` defines the
+      # variable as "" whenever the secret does not exist, which is enough to
+      # trigger that. So NVD_API_KEY only ever enters the environment below, and
+      # only when it has a real value.
       - name: Run OWASP Dependency-Check
         env:
-          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          NVD_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
           set -euo pipefail
-          chmod +x mvnw
 
-          ARGS=(--batch-mode --no-transfer-progress)
-
-          if [ -n "${NVD_API_KEY:-}" ]; then
-            echo "NVD API key present — using the authenticated feed."
-            ARGS+=(-DnvdApiKeyEnvironmentVariable=NVD_API_KEY)
-          else
-            echo "::warning::NVD_API_KEY is not set. Falling back to the anonymous NVD feed, which is heavily rate-limited and may time out. Add the secret to make this job reliable: https://nvd.nist.gov/developers/request-an-api-key"
+          # Skip rather than fail when no key is configured.
+          #
+          # The anonymous NVD feed is rate-limited to the point where the initial
+          # database build routinely exceeds this job's budget or errors outright,
+          # so without a key the only reliable outcome is a red check every Monday
+          # that no commit can fix — and a gate that is always red is one people
+          # learn to scroll past. This reports loudly and passes; add the secret
+          # and it becomes a real gate on the next run, with no edit here.
+          if [ -z "${NVD_KEY:-}" ]; then
+            echo "::warning::NVD_API_KEY secret is not set — dependency scanning was SKIPPED, not passed."
             {
-              echo "### OWASP Dependency-Check"
+              echo "### OWASP Dependency-Check — skipped"
               echo ""
-              echo "Running against the **anonymous** NVD feed — no \`NVD_API_KEY\` secret is set."
-              echo "Add one to make this job fast and reliable:"
+              echo "No \`NVD_API_KEY\` repository secret is configured, so the scan did not run."
+              echo ""
+              echo "The anonymous NVD feed is rate-limited too aggressively to be dependable in CI."
+              echo "Request a free key and add it as a repository secret named \`NVD_API_KEY\`:"
+              echo ""
               echo "<https://nvd.nist.gov/developers/request-an-api-key>"
+              echo ""
+              echo "The scan then runs — and gates on CVSS >= 7 — with no change to this workflow."
             } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
-          ./mvnw dependency-check:check "${ARGS[@]}"
+          chmod +x mvnw
+          export NVD_API_KEY="$NVD_KEY"
+          ./mvnw dependency-check:check \
+            --batch-mode --no-transfer-progress \
+            -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
 
       - name: Upload Dependency-Check report
         if: always()
