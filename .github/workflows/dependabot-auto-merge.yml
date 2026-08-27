@@ -1,21 +1,24 @@
 name: Dependabot auto-merge
 
 # Enables GitHub's native auto-merge for Dependabot PRs that are minor or patch
-# bumps. Auto-merge waits for required status checks before merging, so this
-# never merges a red PR — provided the checks are actually marked required.
+# bumps — but ONLY when branch protection with required status checks exists.
 #
-# REQUIREMENTS on the repository, without which this does nothing useful:
-#   - Settings → General → Pull Requests → "Allow auto-merge" enabled.
-#   - Branch protection on `main` with the CI checks marked required.
-#     NOTE: branch protection is unavailable on a private repo on the free plan
-#     (the API returns "Upgrade to GitHub Pro"). Until the repo is public or on a
-#     paid plan, `--auto` will merge as soon as it can, because there is nothing
-#     defined as required to wait for. If that is not what you want, disable this
-#     workflow until protection is available.
+# That guard is not theoretical. `gh pr merge --auto` waits for REQUIRED checks;
+# when nothing is marked required it merges immediately, without waiting for any
+# check at all. On 2026-08-27 that merged the web-push 5.1.1 -> 5.1.2 bump
+# straight into main, which does not compile: 5.1.2 moved every dependency from
+# compile to runtime scope, and two of them (httpcore, jose4j) are in the
+# signature of PushService.send(). main was red before anyone looked.
 #
-# Major-version bumps are deliberately left for manual review: those are the ones
-# that change behavior (see the vite 8 / vite-plugin-pwa peer break that a major
-# bump introduced).
+# So the job now checks branch protection first and skips the merge when it is
+# absent, leaving a comment on the PR instead. Branch protection is unavailable
+# on a private repo on the free plan — the API returns "Upgrade to GitHub Pro" —
+# so on this repo today nothing auto-merges. The moment protection is configured
+# with the CI checks marked required, this starts working with no edit here.
+#
+# Major-version bumps are deliberately left for manual review regardless: those
+# are the ones that change behavior (see the vite 8 / vite-plugin-pwa peer break
+# a major bump introduced).
 #
 # This deliberately does not approve the PR: GitHub blocks Actions from approving
 # PRs unless the repo opts in, and an approval would satisfy no protection rule
@@ -41,12 +44,48 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Required-checks gate. Without this, --auto is not "merge when green", it is
+      # "merge now" — see the header comment for the breakage that caused.
+      - name: Check for required status checks on main
+        id: protection
+        run: |
+          set -uo pipefail
+          if gh api "repos/$GITHUB_REPOSITORY/branches/main/protection/required_status_checks" \
+               --jq '.contexts // .checks' > /dev/null 2>&1; then
+            echo "protected=true" >> "$GITHUB_OUTPUT"
+            echo "Branch protection with required status checks is configured."
+          else
+            echo "protected=false" >> "$GITHUB_OUTPUT"
+            echo "No required status checks on main — auto-merge will be skipped."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Enable auto-merge for minor and patch updates
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-major' &&
+          steps.protection.outputs.protected == 'true'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Explain why auto-merge was skipped
+        if: >-
+          steps.metadata.outputs.update-type != 'version-update:semver-major' &&
+          steps.protection.outputs.protected != 'true'
+        run: |
+          echo "::warning::Auto-merge skipped — main has no required status checks, so --auto would merge without waiting for CI. Review and merge this PR manually."
+          {
+            echo "### Auto-merge skipped"
+            echo ""
+            echo "\`main\` has no branch protection with required status checks."
+            echo "\`gh pr merge --auto\` waits only for **required** checks, so with none"
+            echo "configured it merges immediately — without waiting for CI."
+            echo ""
+            echo "Merge this manually once its checks are green, or configure branch"
+            echo "protection on \`main\` and auto-merge starts working on the next PR."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Note major bumps for manual review
         if: steps.metadata.outputs.update-type == 'version-update:semver-major'
