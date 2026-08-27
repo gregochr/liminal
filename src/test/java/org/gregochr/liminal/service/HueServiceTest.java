@@ -26,14 +26,12 @@ class HueServiceTest {
     @Mock
     private HueBridgeClient client;
 
-    @Mock
-    private org.gregochr.liminal.config.HueClientFactory clientFactory;
 
     private HueService service;
 
     @BeforeEach
     void setUp() {
-        service = spy(new HueService(clientFactory));
+        service = spy(new HueService());
     }
 
     // -- Call bounding: a hung bridge must not stall the wake ramp --

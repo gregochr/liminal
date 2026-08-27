@@ -8,8 +8,6 @@ import org.gregochr.liminal.model.HueDevice;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.springframework.stereotype.Service;
 
-import org.gregochr.liminal.config.HueClientFactory;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -26,17 +24,20 @@ public class HueService {
     /**
      * Upper bound on any single Hue bridge call.
      *
-     * <p>{@code java.net.http} has no client-level read timeout — it is per request, and the
-     * requests are built inside hue-java-client — so a bridge that accepts a connection and
-     * then never answers is not covered by {@link HueClientFactory}'s connect timeout. This
-     * bounds the whole call instead.
+     * <p>This is the ONLY timeout Hue calls get, and it deliberately bounds the whole call
+     * rather than its connect and read phases separately.
+     *
+     * <p>hue-java-client builds its {@code HttpClient} internally with no connect timeout, and
+     * {@code java.net.http} has no client-level read timeout at all — that is per request, and
+     * the requests are built inside the library. Neither phase can be configured from here
+     * without reproducing the library's trust-all {@code SSLContext} in our own source, which
+     * imports an insecure TLS practice into scanned code to buy a second layer of something
+     * this already guarantees. Bounding the call covers both phases at once.
      *
      * <p>Short on purpose. These calls sit inline in the wake ramp between volume steps, and
      * losing the lights is always preferable to delaying the alarm.
      */
     static final Duration CALL_TIMEOUT = Duration.ofSeconds(4);
-
-    private final HueClientFactory clientFactory;
 
     /**
      * Daemon threads: a hung bridge call must never hold JVM shutdown open. The pool is small
@@ -48,10 +49,6 @@ public class HueService {
         t.setDaemon(true);
         return t;
     });
-
-    public HueService(HueClientFactory clientFactory) {
-        this.clientFactory = clientFactory;
-    }
 
     /**
      * Runs a bridge call with a hard time bound, returning {@code fallback} if it overruns.
@@ -145,8 +142,8 @@ public class HueService {
                 && config.getHueAppKey() != null && !config.getHueAppKey().isBlank();
     }
 
-    // Package-private for testing — the factory call is otherwise hard to stub.
+    // Package-private for testing — HueBridgeClient.create is static and cannot be stubbed.
     HueBridgeClient createClient(PlaybackConfig config) {
-        return clientFactory.create(config.getHueBridgeIp(), config.getHueAppKey());
+        return HueBridgeClient.create(config.getHueBridgeIp(), config.getHueAppKey());
     }
 }
