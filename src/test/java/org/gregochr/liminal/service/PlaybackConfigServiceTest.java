@@ -249,6 +249,7 @@ class PlaybackConfigServiceTest {
         when(sonosPlaybackService.getHouseholds(any())).thenReturn(expected);
 
         assertThat(service.getHouseholds(1L)).isEqualTo(expected);
+        verify(sonosPlaybackService).getHouseholds(config);
     }
 
     // -- setHousehold --
@@ -292,7 +293,7 @@ class PlaybackConfigServiceTest {
         service.getAvailableDevices(1L);
 
         // Config is still passed — null householdId handled inside the service
-        verify(sonosPlaybackService).getAvailableDevices(any());
+        verify(sonosPlaybackService).getAvailableDevices(argThat(c -> c.getSonosHouseholdId() == null));
     }
 
 
@@ -342,6 +343,36 @@ class PlaybackConfigServiceTest {
         PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().hueAppKey(null).build());
 
         assertThat(saved.getHueAppKey()).isEqualTo("existing-key");
+    }
+
+    @Test
+    void updateConfig_wipesHueBridgeIpWhenOmitted() {
+        // Unlike hueAppKey (null-guarded above), hueBridgeIp is overwritten unconditionally.
+        // TODO: suspected defect — a partial-payload save (e.g. from a stale UI screen) silently
+        // clears the Hue bridge IP, which can disable dusk-fade Hue integration without warning.
+        PlaybackConfig existing = buildConfig();
+        existing.setHueBridgeIp("192.168.1.50");
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().hueBridgeIp(null).build());
+
+        assertThat(saved.getHueBridgeIp()).isNull();
+    }
+
+    @Test
+    void updateConfig_wipesWakeStreamIdWhenOmitted() {
+        // wakeStreamId is overwritten unconditionally, same as hueBridgeIp above.
+        // TODO: suspected defect — a save that omits wakeStreamId (e.g. a Settings screen that
+        // only edits Hue rooms) silently clears the wake-up stream selection.
+        PlaybackConfig existing = buildConfig();
+        existing.setWakeStreamId("classicfm-calm");
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(existing));
+        when(configRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PlaybackConfig saved = service.updateConfig(1L, PlaybackConfig.builder().wakeStreamId(null).build());
+
+        assertThat(saved.getWakeStreamId()).isNull();
     }
 
     @Test
@@ -491,7 +522,7 @@ class PlaybackConfigServiceTest {
 
     private PlaybackConfig buildConfig() {
         return PlaybackConfig.builder()
-                .id(1L)
+                .id(7L)
                 .user(User.builder().id(1L).build())
                 .sonosEnabled(true)
                 .spotifyEnabled(false)
