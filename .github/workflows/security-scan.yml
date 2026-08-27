@@ -1,0 +1,135 @@
+name: Security Scan
+
+# Dependency vulnerability scanning. Deliberately scheduled rather than
+# per-PR: the NVD feed changes daily and independently of your commits, so
+# "did a CVE get published against a dependency we already ship?" is a
+# question about time, not about a diff. Running it on every PR would also
+# make an unrelated change red because someone else disclosed a bug.
+#
+# CodeQL (codeql.yml) covers the complementary question — defects in code
+# we wrote — and that one IS diff-triggered.
+
+on:
+  schedule:
+    - cron: '0 6 * * MON'  # 06:00 UTC Monday, after CodeQL (02:00)
+  workflow_dispatch:
+  # So a change to this workflow, or to a dependency manifest, is verified
+  # before it lands rather than the following Monday.
+  pull_request:
+    paths:
+      - '.github/workflows/security-scan.yml'
+      - 'pom.xml'
+      - 'frontend/package.json'
+      - 'frontend/package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  backend-deps:
+    name: Backend — OWASP Dependency-Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60  # generous: the first NVD download is slow
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      # The NVD database is large and rate-limited. Without this cache the job
+      # spends most of its hour downloading, and without an NVD_API_KEY it may
+      # not finish at all.
+      - name: Cache Dependency-Check NVD data
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: owasp-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            owasp-db-${{ runner.os }}-
+
+      # NVD_API_KEY is optional but strongly recommended — without it the NVD
+      # rate-limits anonymous clients hard enough that the update can take
+      # >30 minutes or fail. Request a free key at
+      # https://nvd.nist.gov/developers/request-an-api-key and add it as a repo
+      # secret. The job still runs (slower) if the secret is absent.
+      #
+      # failBuildOnCVSS=7 makes this an actual gate: high and critical findings
+      # fail the job, which files an issue via notify-failure below. Suppress
+      # accepted risks in .github/owasp-suppressions.xml rather than lowering
+      # this number.
+      #
+      # Note this scans the vendored local-repo/ JARs too — sonos-java-client and
+      # hue-java-client get no Dependabot coverage (see .github/dependabot.yml),
+      # so this is the only automated look at what they pull in.
+      - name: Run OWASP Dependency-Check
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          chmod +x mvnw
+          ./mvnw org.owasp:dependency-check-maven:check \
+            --batch-mode --no-transfer-progress \
+            -DfailBuildOnCVSS=7 \
+            -DnvdValidForHours=168 \
+            -DossindexAnalyzerEnabled=false \
+            -DsuppressionFiles=.github/owasp-suppressions.xml \
+            -DnvdApiKeyEnvironmentVariable=NVD_API_KEY
+
+      - name: Upload Dependency-Check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-dependency-check-report
+          path: target/dependency-check-report.*
+          retention-days: 30
+
+  frontend-deps:
+    name: Frontend — npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: cd frontend && npm ci
+
+      # The runtime tree is what ships, so it is the one that gates. ci.yml runs
+      # this same check per-PR; repeating it here catches CVEs disclosed after
+      # the last merge.
+      - name: Audit runtime dependencies
+        run: cd frontend && npm audit --omit=dev --audit-level=high
+
+      # The dev tree is reported but does not fail the job: vite/esbuild
+      # dev-server advisories describe a server that never runs in production,
+      # and gating on them would make this permanently red for no gain in
+      # deployed security. Read the summary, act if something real appears.
+      - name: Audit dev dependencies (report only)
+        if: always()
+        continue-on-error: true
+        run: |
+          cd frontend
+          echo "### npm audit — full tree (report only)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          npm audit --audit-level=high 2>&1 | tail -40 >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  notify-failure:
+    needs: [backend-deps, frontend-deps]
+    if: failure() && github.event_name != 'pull_request'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: Security Scan

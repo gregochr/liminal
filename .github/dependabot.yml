@@ -1,0 +1,62 @@
+version: 2
+
+updates:
+  # Backend. The pom is at the repo root (this is not a monorepo — `src/` and
+  # `frontend/` are siblings), so the directory is "/".
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "backend"]
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    # sonos-java-client and hue-java-client are served from the committed
+    # file:// repo in local-repo/, not from Maven Central. Dependabot cannot
+    # see new versions there and would otherwise emit noise about them.
+    ignore:
+      - dependency-name: "org.gregochr:sonos-java-client"
+      - dependency-name: "org.gregochr:hue-java-client"
+
+  # Frontend.
+  #
+  # Worth knowing why this matters here specifically: the repo shipped
+  # vite-plugin-pwa@1.2.0 against vite@8, a peer-dependency combination the
+  # plugin does not declare support for. `npm ci` failed outright on a clean
+  # checkout and the Dockerfile papered over it with --legacy-peer-deps, so the
+  # break was invisible until CI tried a clean install. 1.3.0 added vite 8 to
+  # the peer range. Dependabot would have offered that bump the week it landed.
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "frontend"]
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+
+  # The workflows themselves. Pinned action majors go stale silently otherwise —
+  # nothing in the build fails when actions/checkout@v4 is two majors behind.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "ci"]
+    commit-message:
+      prefix: "chore"
+
+  # Base images in the Dockerfile (node:20-alpine, eclipse-temurin:17-*).
+  # These carry OS-level CVEs that no Maven or npm advisory covers.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "chore"

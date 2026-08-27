@@ -1,0 +1,180 @@
+name: CodeQL
+
+on:
+  # Scan the diff so a merge cannot silently add alerts.
+  # Unfiltered by base branch, for the same reason as ci.yml: `branches: [main]`
+  # silently skips stacked PRs, which is precisely when a diff scan is wanted.
+  pull_request:
+  push:
+    branches: [main]
+  # Kept alongside the PR trigger: a PR scan never re-examines untouched code, so
+  # this is what catches new CodeQL queries finding issues in code nobody touched.
+  schedule:
+    - cron: '0 2 * * MON'  # 02:00 UTC Monday, before OWASP (06:00) and PIT (07:00)
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze
+    runs-on: ubuntu-latest
+    # Converts a hung analysis into a failure a commit can respond to, rather
+    # than a check that never reports.
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      # Only consumed when UPLOAD_TO_CODE_SCANNING is enabled — see below.
+      security-events: write
+
+    strategy:
+      # One language must not mask the other: a Java extraction failure should
+      # not cancel a JavaScript scan that would have reported real findings.
+      fail-fast: false
+      matrix:
+        include:
+          - language: java-kotlin
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+
+      # Compile only — tests are the CI job's business, and CodeQL needs nothing
+      # more than the class files to build its database. -DskipTests keeps this
+      # job independent of test health so a flaky test cannot hide a security
+      # finding.
+      - name: Build backend
+        if: matrix.language == 'java-kotlin'
+        run: |
+          chmod +x mvnw
+          ./mvnw clean compile -DskipTests --batch-mode --no-transfer-progress
+
+      # ── Why upload is off ────────────────────────────────────────────────────
+      #
+      # GitHub code scanning (the Security tab, PR annotations, the alerts API)
+      # requires GitHub Advanced Security on a PRIVATE repository. This repo is
+      # private on a plan without it — `GET /repos/.../code-scanning/alerts`
+      # returns 403 "Code scanning is not enabled for this repository", and
+      # branch protection is likewise unavailable ("Upgrade to GitHub Pro").
+      #
+      # With `upload: true` this job would fail on every run with an
+      # authorization error and tell you nothing about your code. So the analysis
+      # runs in full, writes SARIF to a file, and the next step turns findings
+      # into a build failure directly. You lose the Security tab UI and alert
+      # dismissal; you keep the actual gate.
+      #
+      # TO SWITCH TO NATIVE CODE SCANNING (do this if the repo goes public, or
+      # gains Advanced Security):
+      #   1. delete `upload: false` and the `output:` line below
+      #   2. delete the whole "Gate on SARIF findings" and "Upload SARIF" steps
+      # Nothing else changes — the analysis itself is identical either way.
+      - name: Perform CodeQL Analysis
+        id: analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+          upload: false
+          output: sarif-results
+
+      # Fails the job on any error-severity result. Warnings and notes are
+      # reported in the log and in the artifact but do not block, because
+      # security-and-quality emits a large maintainability tail that would make
+      # this check permanently red on arrival — and a permanently red gate is one
+      # people learn to merge past.
+      - name: Gate on SARIF findings
+        run: |
+          set -euo pipefail
+          SARIF="sarif-results/${{ matrix.language }}.sarif"
+
+          if [ ! -f "$SARIF" ]; then
+            echo "::error::Expected SARIF at $SARIF but it does not exist — the analysis did not produce results."
+            ls -R sarif-results || true
+            exit 1
+          fi
+
+          # A rule's severity lives in the rule metadata, not on the result, so
+          # resolve result -> rule via ruleIndex before counting.
+          summarise() {
+            jq -r '
+              [ .runs[]
+                | . as $run
+                | .results[]?
+                | { level: (
+                      $run.tool.driver.rules[.ruleIndex].defaultConfiguration.level
+                      // .level // "warning"
+                    ),
+                    rule: .ruleId,
+                    msg:  .message.text,
+                    loc:  ( .locations[0].physicalLocation
+                            | "\(.artifactLocation.uri):\(.region.startLine // 0)" )
+                  }
+              ]' "$SARIF"
+          }
+
+          summarise > findings.json
+          ERRORS=$(jq '[.[] | select(.level == "error")] | length' findings.json)
+          WARNINGS=$(jq '[.[] | select(.level == "warning")] | length' findings.json)
+
+          {
+            echo "### CodeQL — ${{ matrix.language }}"
+            echo ""
+            echo "- **$ERRORS** error-severity"
+            echo "- $WARNINGS warning-severity"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$ERRORS" -gt 0 ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "| Rule | Location | Message |" >> "$GITHUB_STEP_SUMMARY"
+            echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.[] | select(.level == "error")
+              | "| `\(.rule)` | `\(.loc)` | \(.msg | gsub("\\|"; "\\|") | .[0:160]) |"' \
+              findings.json >> "$GITHUB_STEP_SUMMARY"
+
+            jq -r '.[] | select(.level == "error")
+              | "::error file=\(.loc | split(":")[0]),line=\(.loc | split(":")[1])::\(.rule): \(.msg)"' \
+              findings.json
+            echo "CodeQL found $ERRORS error-severity result(s)."
+            exit 1
+          fi
+
+          echo "No error-severity CodeQL results for ${{ matrix.language }}."
+
+      - name: Upload SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeql-sarif-${{ matrix.language }}
+          path: sarif-results/
+          retention-days: 30
+
+  notify-failure:
+    needs: analyze
+    if: failure() && github.event_name != 'pull_request'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/ci-failure-issue.yml
+    with:
+      workflow-name: CodeQL
