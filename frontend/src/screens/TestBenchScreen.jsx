@@ -34,14 +34,6 @@ export default function TestBenchScreen({ currentUser }) {
     try { setChaosStatus(await chaosApi.status()); } catch { /* ignore */ }
   };
 
-  useEffect(() => {
-    checkHealth();
-    loadHouseholds();
-    loadDevices();
-    loadChaosStatus();
-    return () => { if (rampRef.current) clearInterval(rampRef.current); };
-  }, []);
-
   const loadHouseholds = async () => {
     try {
       const hh = await configApi.households();
@@ -72,6 +64,20 @@ export default function TestBenchScreen({ currentUser }) {
       log('\u26A0\uFE0F Failed to load devices');
     }
   };
+
+  // Declared after the loaders it calls: referencing them above their `const`
+  // declarations trips react-hooks/immutability. checkHealth() also sets
+  // 'checking' synchronously before awaiting, which set-state-in-effect flags \u2014
+  // same deliberate spinner pattern as SettingsScreen.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    checkHealth();
+    loadHouseholds();
+    loadDevices();
+    loadChaosStatus();
+    return () => { if (rampRef.current) clearInterval(rampRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const selectedDeviceNames = () => {
     const names = devices.filter(d => testDeviceIds.includes(d.id)).map(d => d.name);
