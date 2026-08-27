@@ -113,20 +113,6 @@
             <artifactId>web-push</artifactId>
             <version>5.1.2</version>
         </dependency>
-        <!-- web-push pulls these in as runtime-scope only, but NotificationService
-             references org.apache.http.HttpResponse (PushService#send's return
-             type) and org.jose4j.lang.JoseException (a declared checked exception)
-             at compile time. Declare them directly so compilation succeeds. -->
-        <dependency>
-            <groupId>org.apache.httpcomponents</groupId>
-            <artifactId>httpclient</artifactId>
-            <version>4.5.13</version>
-        </dependency>
-        <dependency>
-            <groupId>org.bitbucket.b_c</groupId>
-            <artifactId>jose4j</artifactId>
-            <version>0.7.9</version>
-        </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
