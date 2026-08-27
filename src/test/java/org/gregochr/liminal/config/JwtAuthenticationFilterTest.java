@@ -26,7 +26,7 @@ class JwtAuthenticationFilterTest {
 
     @BeforeEach
     void setUp() {
-        jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long");
+        jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long", null);
         filter = new JwtAuthenticationFilter(jwtService);
         SecurityContextHolder.clearContext();
     }
