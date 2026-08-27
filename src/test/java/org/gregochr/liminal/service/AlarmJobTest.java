@@ -13,6 +13,7 @@ import org.quartz.JobExecutionContext;
 
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -21,6 +22,11 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class AlarmJobTest {
+
+    // buildAlarm()'s fixtures fix these apart — a mixed-up alarmId/userId argument
+    // must not be able to pass by coincidence.
+    private static final long ALARM_ID = 7L;
+    private static final long USER_ID = 42L;
 
     @Mock private AlarmRepository alarmRepository;
     @Mock private PlaybackConfigRepository configRepository;
@@ -61,16 +67,19 @@ class AlarmJobTest {
                 .sonosHouseholdId("hh-123")
                 .build();
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
-        verify(schedulerService).markActive(eq(1L), any(WakeRampState.class));
-        verify(sonosPlaybackService).startPlayback(any(), any(), any());
-        verify(schedulerService).clearActive(1L);
+        // steps = min(volumeRange=2, rampMinutes=1) = 1
+        verify(schedulerService).markActive(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 10, 12, 0, 1, 1)));
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
+                eq(List.of("p1")), eq(config));
+        verify(schedulerService).clearActive(ALARM_ID);
     }
 
     @Test
@@ -88,8 +97,8 @@ class AlarmJobTest {
         Alarm alarm = buildAlarm(10, 60, 30);
         alarm.setEnabled(false);
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
 
         job.executeInternal(ctx);
 
@@ -100,9 +109,9 @@ class AlarmJobTest {
     void executeInternal_skipsWhenNoConfig() throws Exception {
         Alarm alarm = buildAlarm(10, 60, 30);
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.empty());
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.empty());
 
         job.executeInternal(ctx);
 
@@ -119,10 +128,10 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("p1"))
                 .build();
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
@@ -139,14 +148,14 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("p1"))
                 .build();
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
         doThrow(new RuntimeException("API error")).when(sonosPlaybackService).startPlayback(any(), any(), any());
 
         job.executeInternal(ctx);
 
-        verify(schedulerService).clearActive(1L);
+        verify(schedulerService).clearActive(ALARM_ID);
     }
 
     @Test
@@ -159,15 +168,17 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("p1"))
                 .build();
 
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
-        verify(sseEmitterService).sendToUser(eq(1L), eq("wake:started"), any());
-        verify(sseEmitterService).sendToUser(eq(1L), eq("wake:stopped"), any());
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:started"),
+                eq(Map.of("alarmId", ALARM_ID, "startVolume", 10, "targetVolume", 12, "rampMinutes", 1)));
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:stopped"),
+                eq(Map.of("alarmId", ALARM_ID, "reason", "complete")));
     }
 
     // -- startPlaybackForAlarm --
@@ -185,8 +196,8 @@ class AlarmJobTest {
 
         verify(sonosPlaybackService).startPlayback(
                 eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
-                eq(List.of("player-1", "player-2")), any());
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(10), any());
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(10), eq(config));
     }
 
     @Test
@@ -202,8 +213,8 @@ class AlarmJobTest {
 
         verify(spotifyPlaybackService).startPlayback(
                 eq(new PlaybackSource.Playlist("playlist-123")),
-                eq(List.of("echo-1")), any());
-        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(15), any());
+                eq(List.of("echo-1")), eq(config));
+        verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(15), eq(config));
     }
 
     // -- rampVolume --
@@ -216,7 +227,7 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        job.rampVolume(alarm, config, 1L);
+        job.rampVolume(alarm, config, USER_ID);
 
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
     }
@@ -229,7 +240,7 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        job.rampVolume(alarm, config, 1L);
+        job.rampVolume(alarm, config, USER_ID);
 
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
     }
@@ -242,13 +253,55 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
-        job.rampVolume(alarm, config, 1L);
+        job.rampVolume(alarm, config, USER_ID);
 
-        // 3 steps: 11, 12, 13 (final step always hits target)
-        verify(sonosPlaybackService, times(3)).setVolume(eq(List.of("player-1")), anyInt(), any());
-        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(13), any()); // final target
+        // volumeRange (3) == rampMinutes (3): 3 even steps of 1, final step forced to target
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(11), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(12), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(13), eq(config));
+        verify(sonosPlaybackService, times(3)).setVolume(any(), anyInt(), any());
+    }
+
+    @Test
+    void rampVolume_oneMinuteRampSetsVolumeOnceAtTarget() {
+        // volumeRange (50) > rampMinutes (1): steps is capped at rampMinutes, so
+        // there is exactly one step and the forced final-step branch lands on target.
+        Alarm alarm = buildAlarm(10, 60, 1);
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
+
+        job.rampVolume(alarm, config, USER_ID);
+
+        verify(sonosPlaybackService, times(1)).setVolume(eq(List.of("player-1")), eq(60), eq(config));
+    }
+
+    @Test
+    void rampVolume_rangeExceedsDurationDistributesStepsAcrossMinutes() {
+        // 10% -> 60% over 30 minutes: volumeRange (50) exceeds rampMinutes (30), so
+        // steps is capped at rampMinutes and volumePerStep floors (50/30 = 1).
+        Alarm alarm = buildAlarm(10, 60, 30);
+        PlaybackConfig config = PlaybackConfig.builder()
+                .wakeServiceType("CLASSIC_FM")
+                .sonosDeviceIds(List.of("player-1"))
+                .build();
+
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
+
+        job.rampVolume(alarm, config, USER_ID);
+
+        verify(sonosPlaybackService, times(30)).setVolume(any(), anyInt(), any());
+        // TODO: AlarmJob.rampVolume floors volumePerStep (50/30 == 1) and dumps the
+        // whole remainder on the final step, so the ramp sits at 39% at minute 29 and
+        // then jumps 21 points to 60% in one command instead of ramping smoothly.
+        // Suspected production defect, characterised here per phase-2 scope — not fixed.
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(39), eq(config)); // step 29/30
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1")), eq(60), eq(config)); // step 30/30 (forced target)
     }
 
     @Test
@@ -260,9 +313,9 @@ class AlarmJobTest {
                 .build();
 
         // Alarm is not active — ramp should abort after first sleep
-        when(schedulerService.isActive(1L)).thenReturn(false);
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(false);
 
-        job.rampVolume(alarm, config, 1L);
+        job.rampVolume(alarm, config, USER_ID);
 
         // Should not set volume because isActive returns false
         verify(sonosPlaybackService, never()).setVolume(anyList(), anyInt(), any());
@@ -276,12 +329,20 @@ class AlarmJobTest {
                 .sonosDeviceIds(List.of("player-1"))
                 .build();
 
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
-        job.rampVolume(alarm, config, 1L);
+        job.rampVolume(alarm, config, USER_ID);
 
-        verify(sseEmitterService, times(3)).sendToUser(eq(1L), eq("wake:progress"), any());
-        verify(schedulerService, times(3)).updateWakeState(eq(1L), any(WakeRampState.class));
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:progress"),
+                eq(Map.of("alarmId", ALARM_ID, "volume", 11, "step", 1, "totalSteps", 3)));
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:progress"),
+                eq(Map.of("alarmId", ALARM_ID, "volume", 12, "step", 2, "totalSteps", 3)));
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:progress"),
+                eq(Map.of("alarmId", ALARM_ID, "volume", 13, "step", 3, "totalSteps", 3)));
+
+        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 11, 13, 1, 3, 3)));
+        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 12, 13, 2, 3, 3)));
+        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 13, 13, 3, 3, 3)));
     }
 
     // -- resolvePlaybackService --
@@ -377,14 +438,14 @@ class AlarmJobTest {
     void executeInternal_skipsRampWhenDurationIsZero() throws Exception {
         Alarm alarm = buildAlarm(10, 60, 0);
         PlaybackConfig config = sonosConfig();
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
 
         job.executeInternal(ctx);
 
         // Playback starts at the start volume and stays there — no ramp steps
-        verify(sonosPlaybackService).setVolume(any(), eq(10), any());
+        verify(sonosPlaybackService).setVolume(eq(List.of("p1")), eq(10), eq(config));
         verify(sonosPlaybackService, times(1)).setVolume(any(), anyInt(), any());
     }
 
@@ -392,12 +453,13 @@ class AlarmJobTest {
     void executeInternal_skipsRampWhenTargetIsNotAboveStart() throws Exception {
         Alarm alarm = buildAlarm(60, 60, 30);
         PlaybackConfig config = sonosConfig();
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
 
         job.executeInternal(ctx);
 
+        verify(sonosPlaybackService).setVolume(eq(List.of("p1")), eq(60), eq(config));
         verify(sonosPlaybackService, times(1)).setVolume(any(), anyInt(), any());
     }
 
@@ -411,15 +473,17 @@ class AlarmJobTest {
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
         config.setHueRoomIds(List.of("gl-1"));
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
         verify(hueService).setOn(List.of("gl-1"), true, config);
-        verify(hueService, atLeastOnce()).setBrightness(eq(List.of("gl-1")), anyInt(), eq(config));
+        // start volume (10), then the single forced final ramp step (12)
+        verify(hueService).setBrightness(eq(List.of("gl-1")), eq(10), eq(config));
+        verify(hueService).setBrightness(eq(List.of("gl-1")), eq(12), eq(config));
     }
 
     @Test
@@ -435,15 +499,18 @@ class AlarmJobTest {
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
         config.setHueRoomIds(List.of("gl-1"));
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
-        verify(sonosPlaybackService).startPlayback(any(), any(), any());
-        verify(sonosPlaybackService, atLeast(2)).setVolume(any(), anyInt(), any());
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMMP3")),
+                eq(List.of("p1")), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("p1")), eq(10), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("p1")), eq(12), eq(config));
     }
 
     @Test
@@ -454,10 +521,10 @@ class AlarmJobTest {
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
         config.setHueRoomIds(List.of());
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
@@ -472,10 +539,10 @@ class AlarmJobTest {
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
         config.setHueRoomIds(null);
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
@@ -492,15 +559,15 @@ class AlarmJobTest {
                 .wakePlaylistId("playlist-1")
                 .spotifyDeviceId("echo-1")
                 .build();
-        JobExecutionContext ctx = mockContext(1L);
-        when(alarmRepository.findById(1L)).thenReturn(Optional.of(alarm));
-        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
-        when(schedulerService.isActive(1L)).thenReturn(true);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
 
         job.executeInternal(ctx);
 
         verify(spotifyPlaybackService).startPlayback(
-                eq(new PlaybackSource.Playlist("playlist-1")), eq(List.of("echo-1")), any());
+                eq(new PlaybackSource.Playlist("playlist-1")), eq(List.of("echo-1")), eq(config));
     }
 
     private PlaybackConfig sonosConfig() {
@@ -523,8 +590,8 @@ class AlarmJobTest {
 
     private Alarm buildAlarm(int startVol, int targetVol, int rampMinutes) {
         return Alarm.builder()
-                .id(1L)
-                .user(User.builder().id(1L).build())
+                .id(ALARM_ID)
+                .user(User.builder().id(USER_ID).build())
                 .alarmType(AlarmType.RECURRING)
                 .wakeTime(LocalTime.of(7, 0))
                 .startVolume(startVol)
