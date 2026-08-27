@@ -28,7 +28,11 @@ services:
       # but that is a single point of failure: override `command:` and the prod profile
       # vanishes, taking the chaos-endpoint and H2-console guards with it.
       SPRING_PROFILES_ACTIVE: prod
-      JWT_SECRET: ${JWT_SECRET}
+      # :? fails `docker compose up` outright with this message when the variable is unset,
+      # rather than passing an empty string through to the app. JwtService also refuses to
+      # start on an empty or default secret under the prod profile — this just moves the
+      # failure earlier, to before the container exists.
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a random value of at least 32 bytes}
       SONOS_CLIENT_ID: ${SONOS_CLIENT_ID}
       SONOS_CLIENT_SECRET: ${SONOS_CLIENT_SECRET}
       SONOS_REDIRECT_URI: ${SONOS_REDIRECT_URI}

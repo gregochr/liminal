@@ -1,6 +1,8 @@
 package org.gregochr.liminal.service;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.core.env.Environment;
+import org.springframework.mock.env.MockEnvironment;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.*;
@@ -11,7 +13,7 @@ class JwtServiceTest {
 
     @BeforeEach
     void setUp() {
-        jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long");
+        jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long", null);
     }
 
     @Test
@@ -51,9 +53,57 @@ class JwtServiceTest {
 
     @Test
     void isValid_returnsFalseForDifferentSecret() {
-        JwtService other = new JwtService("different-secret-key-that-is-also-32-bytes!");
+        JwtService other = new JwtService("different-secret-key-that-is-also-32-bytes!", null);
         String token = other.generateToken(1L, "alice");
 
         assertThat(jwtService.isValid(token)).isFalse();
+    }
+
+    // -- Production refuses to start with a secret that cannot protect anything --
+    //
+    // null Environment above means "not production", which is how every other test in this
+    // class stays setup-free. These pass a real prod environment to exercise the guard.
+
+    private static Environment prodEnvironment() {
+        MockEnvironment env = new MockEnvironment();
+        env.setActiveProfiles("prod");
+        return env;
+    }
+
+    @Test
+    void refusesToStartInProductionWithTheCommittedDefaultSecret() {
+        assertThatThrownBy(() -> new JwtService(JwtService.DEV_DEFAULT_SECRET, prodEnvironment()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("committed to this repository");
+    }
+
+    @Test
+    void refusesToStartInProductionWithAnEmptySecret() {
+        // docker-compose passes JWT_SECRET: ${JWT_SECRET} with no fallback, so a missing .env
+        // entry yields "" rather than the default — a check that only looked for the known
+        // value would wave this straight through.
+        assertThatThrownBy(() -> new JwtService("", prodEnvironment()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not set");
+    }
+
+    @Test
+    void refusesToStartInProductionWithATooShortSecret() {
+        assertThatThrownBy(() -> new JwtService("too-short", prodEnvironment()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("shorter than");
+    }
+
+    @Test
+    void startsInProductionWithAProperSecret() {
+        assertThatCode(() -> new JwtService("a-genuinely-random-production-secret-value", prodEnvironment()))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void allowsTheDevelopmentDefaultOutsideProduction() {
+        // Local development and tests must need no setup — the guard is about production.
+        assertThatCode(() -> new JwtService(JwtService.DEV_DEFAULT_SECRET, new MockEnvironment()))
+                .doesNotThrowAnyException();
     }
 }
