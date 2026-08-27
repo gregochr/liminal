@@ -14,9 +14,13 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
@@ -72,12 +76,26 @@ class SpotifyOAuthServiceTest {
                 .thenReturn(ResponseEntity.ok(tokenBody));
 
         PlaybackConfig config = PlaybackConfig.builder()
-                .id(1L)
+                .id(9L)
                 .user(User.builder().id(1L).build())
                 .build();
         when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
 
         service.exchangeCodeForTokens(1L, "auth-code-abc");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<HttpEntity<MultiValueMap<String, String>>> tokenRequestCaptor =
+                ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).postForEntity(eq(TOKEN_URL), tokenRequestCaptor.capture(), eq(JsonNode.class));
+
+        HttpEntity<MultiValueMap<String, String>> tokenRequest = tokenRequestCaptor.getValue();
+        assertThat(tokenRequest.getBody()).containsEntry("grant_type", List.of("authorization_code"));
+        assertThat(tokenRequest.getBody()).containsEntry("code", List.of("auth-code-abc"));
+        assertThat(tokenRequest.getBody()).containsEntry("redirect_uri",
+                List.of("https://liminal.test/api/auth/spotify/callback"));
+        assertThat(tokenRequest.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_FORM_URLENCODED);
+        assertThat(tokenRequest.getHeaders().get(HttpHeaders.AUTHORIZATION))
+                .singleElement().asString().startsWith("Basic ");
 
         ArgumentCaptor<PlaybackConfig> captor = ArgumentCaptor.forClass(PlaybackConfig.class);
         verify(configRepository).save(captor.capture());
