@@ -119,6 +119,25 @@ public class AlarmJob extends QuartzJobBean {
     }
 
     /**
+     * Volume at step {@code i} of a ramp, interpolated across the whole range.
+     *
+     * <p>Replaces {@code startVol + (volumeRange / steps) * i}, which floored the per-step
+     * increment and dumped the entire remainder on the final step. A 10%→60% ramp over 30
+     * minutes has a range of 50 and 30 steps, so the increment floored to 1: the ramp crept
+     * to 39% by minute 29 and then jumped 21 points to 60% in a single command. For a
+     * gradual wake-up that is the opposite of the intended behaviour — 29 minutes of barely
+     * moving, then a jolt.
+     *
+     * <p>Interpolating instead spreads the remainder: consecutive steps differ by at most one
+     * percentage point more than the average, and the final step lands exactly on
+     * {@code targetVol} by construction rather than being forced there. Rounding is
+     * half-up via {@code + steps / 2}, so the curve stays centred rather than trailing low.
+     */
+    static int volumeAtStep(int startVol, int volumeRange, int steps, int i) {
+        return startVol + (volumeRange * i + steps / 2) / steps;
+    }
+
+    /**
      * Sends the wake-failure push notification.
      *
      * <p>This is the app's entire safety net for a failed alarm: nobody is watching a log at
@@ -190,7 +209,6 @@ public class AlarmJob extends QuartzJobBean {
         int volumeRange = targetVol - startVol;
         int steps = Math.min(volumeRange, rampMinutes);
         long intervalMs = (long) rampMinutes * 60_000 / steps;
-        int volumePerStep = volumeRange / steps;
 
         log.info("Wake ramp starting — alarmId={}, {}%→{}%, steps={}, intervalMs={}",
                 alarm.getId(), startVol, targetVol, steps, intervalMs);
@@ -210,10 +228,7 @@ public class AlarmJob extends QuartzJobBean {
                 return;
             }
 
-            currentVolume = startVol + (volumePerStep * i);
-            if (i == steps) {
-                currentVolume = targetVol;
-            }
+            currentVolume = volumeAtStep(startVol, volumeRange, steps, i);
 
             playbackService.setVolume(deviceIds, currentVolume, config);
             log.info("Wake ramp — alarmId={}, volume={}%, step={}/{}", alarm.getId(), currentVolume, i, steps);
