@@ -33,6 +33,47 @@ Rename each test when you invert it — the current names describe the bug
 
 ---
 
+## Where the regression net is thin
+
+The hardened suite catches the *intended* change well. Its value on this plan, though, is
+catching **unintended ripple effects** — and there is one place where it structurally cannot,
+which happens to be exactly where fix #1 lands.
+
+**`org.quartz.Scheduler` is `@Mock`ed** in both `SchedulerServiceTest` and
+`DuskLightFadeSchedulerTest`. So switching to a JDBC job store changes nothing those tests can
+observe: every one stays green while production behaviour changes fundamentally. Verified, not
+assumed — the mocks are at `SchedulerServiceTest:38` and `DuskLightFadeSchedulerTest:32`.
+
+Three concrete ripples that a mocked `Scheduler` will not surface. Each needs a deliberate
+check during fix #1, and they are the argument for that fix carrying the repo's first
+integration test rather than more unit tests.
+
+**The Hue bridge credential gets written to the database.**
+`DuskLightFadeScheduler` puts `config.getHueAppKey()` into the `JobDataMap`
+(`DuskLightFadeScheduler.java:83`). Under the in-memory RAMJobStore that lives only in RAM.
+Under a JDBC store Quartz serialises the map into `QRTZ_JOB_DETAILS.JOB_DATA`, so a
+credential that is currently transient becomes plaintext at rest — as a side effect of fixing
+alarm persistence, in a change whose PR title says nothing about secrets. Decide deliberately:
+store a reference and re-read the key at execution time, or accept it and say so.
+
+**Pending snoozes start surviving restarts.** A snooze is a one-shot Quartz job nine minutes
+out (`SchedulerService.java:98`). Today a restart discards it. With a JDBC store it persists
+and fires whenever the app comes back — potentially hours later, long after the morning it
+belonged to. That is a behaviour change nobody asked for; it needs either a misfire policy or
+explicit cleanup on startup.
+
+**Per-step Hue fade jobs become database writes.** A Dusk fade schedules one Quartz job per
+step across `musicDurationMinutes + 10` minutes, with a floor of 500ms between steps
+(`DuskLightFadeStepCalculator:31`). That is fine as in-memory objects and materially different
+as insert/delete churn against Postgres on every sleep session.
+
+Everywhere else the net is genuinely good — 0.88 line / 0.85 branch. The exception worth
+remembering is that **every controller and `SecurityConfig` are excluded from coverage
+measurement entirely** (see `pom.xml`), so a ripple that reaches the REST or auth layer is
+unmeasured. Fixes #2 and #4 touch services the controllers call straight into.
+
+---
+
 ## Order
 
 Sequenced by *could this make the alarm not play, with nobody told?* — not by effort.
