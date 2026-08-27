@@ -17,7 +17,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
-@MockitoSettings(strictness = Strictness.LENIENT)
+@MockitoSettings(strictness = Strictness.STRICT_STUBS)
 class HueFadeStepJobTest {
 
     @Mock
@@ -36,7 +36,9 @@ class HueFadeStepJobTest {
         chaosConfig = new HueChaosConfig();
 
         job = spy(new HueFadeStepJob());
-        doReturn(client).when(job).createClient(any(), any());
+        // lenient: the three "missing job data" tests below return before createClient is
+        // ever reached, so the stub is unused there; every other test in this class hits it.
+        lenient().doReturn(client).when(job).createClient(any(), any());
         job.setCircuitBreakerRegistry(registry);
         job.setHueChaosConfig(chaosConfig);
     }
@@ -87,6 +89,8 @@ class HueFadeStepJobTest {
     void execute_ignoresEmptyIdSegments() throws Exception {
         run(data("gl-1,,gl-2,", 200, 350, 20));
 
+        verify(client).setGroupLightState("gl-1", 200, 350, 20);
+        verify(client).setGroupLightState("gl-2", 200, 350, 20);
         verify(client, times(2)).setGroupLightState(anyString(), anyInt(), anyInt(), anyInt());
     }
 
