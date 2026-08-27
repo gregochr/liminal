@@ -704,6 +704,61 @@ still has a bare loop with no per-step error handling and no push alert.
 
 ---
 
+## What actually works end-to-end
+
+"Built" and "working" have drifted apart in this repo, so they are tracked separately.
+The list below is evidence-based — git history, config requirements, and code paths —
+not a reading of the feature list.
+
+### Verified working
+- **Sonos** — OAuth, multi-room group creation, session-based Classic FM playback, volume
+  control. 14 commits of iteration and the v0.1 notes claim real-hardware testing.
+- **ONE_OFF alarms** — `date` and `wakeTime` deserialise cleanly, so this path was never
+  affected by the bug below.
+- **Sleep flow** — no day-of-week involvement; ramp, curves and Dusk fade are independent.
+- **Auth, Test Bench, SSE** — exercised routinely in normal use.
+
+### Never worked until 2026-08-27: recurring alarms
+`frontend/src/constants.js` shipped `DAYS = ['Mon','Tue',…]` in the **initial release on
+15 March 2026** and was not touched again until the fix. `Alarm.days` is a
+`List<DayOfWeek>`, so Jackson rejected every one of those saves with a 400 that
+`saveAlarm`'s `catch { console.error }` discarded. For five months the modal simply sat
+there and no alarm was created.
+
+**The exception is the important part.** Selecting *no* days sent `days: []`, which
+deserialises fine — and `toCronDays([])` returns cron `"*"`. So the only recurring alarm
+the UI could ever create was one that **fires every single day**, whatever days were
+intended. If a recurring wake-up has seemed to work, that is why.
+
+Both are now fixed (enum names on the wire; Save disabled with no days selected), but
+**neither fix has been exercised against real hardware yet.**
+
+### Never worked: Spotify
+`/api/auth/spotify/callback` calls `resolveCurrentUserId()`, and a top-level browser
+redirect from Spotify carries no JWT — so it always 500s. The Sonos flow works only
+because it smuggles the user id through `state`. There are zero Spotify commits in the
+history, consistent with it never having been connected.
+
+### Never fired: push failure alerts
+`notifyAlarmFailure`, `notifyPlaybackStopped` and `notifyTokenRefreshFailed` exist and
+have **no callers anywhere in `src/main`**. `AlarmJob` still carries the `// TODO` where
+the call belongs. Separately, `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` default to empty,
+and `NotificationService.init()` logs *"VAPID keys not configured — push notifications
+disabled"* and no-ops when they are.
+
+So the safety net the design leans on has never operated. Worth knowing before trusting
+silence as good news.
+
+### Unverified: Philips Hue
+Three commits, and it needs a bridge IP and app key entered through Settings. Nothing in
+the repo shows whether it has run against a real bridge.
+
+### And it all resets on restart
+Whatever was working stopped at the next container restart until each alarm was re-saved
+— see the warning under "Scheduler Logic".
+
+---
+
 ## Known gaps
 
 Found by an architecture review on 2026-08-27 and verified against the source. Listed so
