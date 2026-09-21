@@ -120,7 +120,7 @@
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
-            <version>1.85.2</version>
+            <version>1.86</version>
         </dependency>
         <!--
             Both explicit because web-push 5.1.2 moved every one of its dependencies
