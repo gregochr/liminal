@@ -22,6 +22,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final SseTicketService sseTicketService;
 
+    /** Full API access, from a Bearer JWT. */
+    static final String ROLE_USER = "ROLE_USER";
+
+    /** The event stream and nothing else, from a short-lived ticket. */
+    static final String ROLE_STREAM = "ROLE_STREAM";
+
     public JwtAuthenticationFilter(JwtService jwtService, SseTicketService sseTicketService) {
         this.jwtService = jwtService;
         this.sseTicketService = sseTicketService;
@@ -42,30 +48,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
             if (jwtService.isValid(token)) {
-                authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token));
+                authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token), ROLE_USER);
             }
-        } else if (isEventStream(request)) {
+        } else {
             // EventSource cannot set headers, so the stream authenticates with a short-lived
             // ticket instead. The JWT itself is never accepted from a query parameter: it
             // lives seven days and would end up in access logs, browser history and Referer
-            // headers, none of which this application controls. And the fallback used to
-            // apply to EVERY endpoint, not just this one.
+            // headers, none of which this application controls.
+            //
+            // A ticket is granted ROLE_STREAM and nothing else, so it is accepted here on any
+            // path and still cannot reach anything but the event stream — SecurityConfig
+            // requires ROLE_USER everywhere else. The scope lives in the authorization rules
+            // rather than in a path comparison in this filter, which is both the right place
+            // for it and avoids deciding authentication from a user-controlled URI string.
             sseTicketService.resolve(request.getParameter("ticket"))
-                    .ifPresent(userId -> authenticate(userId, null));
+                    .ifPresent(userId -> authenticate(userId, null, ROLE_STREAM));
         }
 
         filterChain.doFilter(request, response);
     }
 
-    private void authenticate(Long userId, String username) {
+    private void authenticate(Long userId, String username, String role) {
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                userId, null, List.of(new SimpleGrantedAuthority("ROLE_USER")));
+                userId, null, List.of(new SimpleGrantedAuthority(role)));
         auth.setDetails(username);
         SecurityContextHolder.getContext().setAuthentication(auth);
-    }
-
-    /** The one endpoint that cannot send an Authorization header. */
-    private static boolean isEventStream(HttpServletRequest request) {
-        return "/api/events".equals(request.getRequestURI());
     }
 }
