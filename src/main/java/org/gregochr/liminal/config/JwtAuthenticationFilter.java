@@ -62,10 +62,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // request.getRequestURI() — was fixed rather than suppressed; see the
                 // ROLE_STREAM scoping below.
                 //
-                // The marker must sit on, or immediately above, the flagged line — CodeQL
-                // ignores it otherwise, which is why the first attempt at this changed
-                // nothing.
-                // codeql[java/user-controlled-bypass]
+                // Recorded in .github/codeql-accepted.json rather than with a
+                // `// codeql[...]` comment: those are applied by Code Scanning on upload,
+                // which this repo cannot do, so the marker is simply never evaluated.
                 authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token), ROLE_USER);
             }
         } else {

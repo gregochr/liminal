@@ -135,7 +135,9 @@ jobs:
           # and resolve by id. (Indexing driver.rules by ruleIndex, the obvious
           # reading of the spec, throws "Cannot index array with null" on every
           # file CodeQL actually produces.)
-          jq -r '
+          ACCEPTED=$(jq -c '[.accepted[] | {rule, file}]' .github/codeql-accepted.json)
+
+          jq -r --argjson accepted "$ACCEPTED" '
             [ .runs[]
               | ( [ (.tool.driver.rules // [])[],
                     ((.tool.extensions // [])[].rules // [])[] ]
@@ -144,12 +146,11 @@ jobs:
                                    sev: ((.properties."security-severity" // "0") | tonumber) } })
                   | from_entries ) as $rules
               | .results[]?
-              # Honour in-source suppressions. A `// codeql[rule-id]` comment emits a
-              # `suppressions` entry on the result, and without this filter that comment
-              # would be decorative — the gate would still fail and the only way past it
-              # would be raising the baseline, which hides genuine findings of the same rule
-              # elsewhere. A suppression is located, reviewable in the diff, and scoped to
-              # one line and one rule; that is the right tool for a false positive.
+              # In-source `// codeql[rule-id]` suppressions are applied by Code Scanning
+              # when it ingests alerts. This repo cannot upload, so they are never
+              # evaluated and the SARIF carries no suppressions — kept only so this works
+              # if upload is ever enabled. The accepted-findings file below is what
+              # actually excludes reviewed false positives.
               | select((.suppressions // []) | length == 0)
               | ($rules[.ruleId] // { level: (.level // "warning"), sev: 0 }) as $r
               | { level: $r.level,
@@ -157,7 +158,13 @@ jobs:
                   rule:  .ruleId,
                   msg:   .message.text,
                   loc:   ( .locations[0].physicalLocation
-                           | "\(.artifactLocation.uri):\(.region.startLine // 0)" ) }
+                           | "\(.artifactLocation.uri):\(.region.startLine // 0)" ),
+                  file:  .locations[0].physicalLocation.artifactLocation.uri } as $f
+              # Drop reviewed-and-accepted findings before anything counts them. Scoped to
+              # one rule in one file each — see .github/codeql-accepted.json for why this
+              # exists rather than a baseline bump.
+              | select(any($accepted[]; .rule == $f.rule and .file == $f.file) | not)
+              | $f
             ]' "$SARIF" > findings.json
 
           ERRORS=$(jq '[.[] | select(.level == "error")] | length' findings.json)
