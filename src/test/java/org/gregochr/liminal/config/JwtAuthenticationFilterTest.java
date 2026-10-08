@@ -86,7 +86,6 @@ class JwtAuthenticationFilterTest {
         String token = jwtService.generateToken(42L, "alice");
         when(request.getHeader("Authorization")).thenReturn(null);
         lenient().when(request.getParameter("token")).thenReturn(token);
-        when(request.getRequestURI()).thenReturn("/api/alarms");
 
         filter.doFilterInternal(request, response, filterChain);
 
@@ -94,52 +93,44 @@ class JwtAuthenticationFilterTest {
         verify(filterChain).doFilter(request, response);
     }
 
-    @Test
-    void aJwtInTheQueryStringDoesNotAuthenticateTheStreamEither() throws Exception {
-        String token = jwtService.generateToken(42L, "alice");
-        when(request.getHeader("Authorization")).thenReturn(null);
-        lenient().when(request.getParameter("token")).thenReturn(token);
-        when(request.getRequestURI()).thenReturn("/api/events");
-        when(request.getParameter("ticket")).thenReturn(null);
-
-        filter.doFilterInternal(request, response, filterChain);
-
-        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
-    }
-
     // -- Tickets authenticate the stream, and only the stream --
 
     @Test
-    void aValidTicketAuthenticatesTheEventStream() throws Exception {
+    void aValidTicketAuthenticatesWithTheStreamRoleOnly() throws Exception {
         String ticket = ticketService.issue(42L);
         when(request.getHeader("Authorization")).thenReturn(null);
-        when(request.getRequestURI()).thenReturn("/api/events");
         when(request.getParameter("ticket")).thenReturn(ticket);
 
         filter.doFilterInternal(request, response, filterChain);
 
-        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
-        assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal()).isEqualTo(42L);
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(auth).isNotNull();
+        assertThat(auth.getPrincipal()).isEqualTo(42L);
+
+        // This is what makes a leaked stream URL worthless against the rest of the API.
+        // SecurityConfig requires ROLE_USER on /api/** and allows ROLE_STREAM only on
+        // /api/events, so the scope is enforced by the authorization layer rather than by a
+        // path comparison in the filter — which is also why CodeQL's user-controlled-bypass
+        // finding against the old version was fair.
+        assertThat(auth.getAuthorities()).extracting("authority")
+                .containsExactly("ROLE_STREAM")
+                .doesNotContain("ROLE_USER");
     }
 
     @Test
-    void aTicketIsUselessAgainstTheRestApi() throws Exception {
-        // The point of a ticket over a token: even if the stream URL leaks, it grants the
-        // event stream and nothing else.
-        String ticket = ticketService.issue(42L);
-        when(request.getHeader("Authorization")).thenReturn(null);
-        when(request.getRequestURI()).thenReturn("/api/alarms");
-        lenient().when(request.getParameter("ticket")).thenReturn(ticket);
+    void aBearerJwtAuthenticatesWithTheFullUserRole() throws Exception {
+        String token = jwtService.generateToken(42L, "alice");
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
 
         filter.doFilterInternal(request, response, filterChain);
 
-        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getAuthorities())
+                .extracting("authority").containsExactly("ROLE_USER");
     }
 
     @Test
     void anUnknownTicketDoesNotAuthenticate() throws Exception {
         when(request.getHeader("Authorization")).thenReturn(null);
-        when(request.getRequestURI()).thenReturn("/api/events");
         when(request.getParameter("ticket")).thenReturn("forged");
 
         filter.doFilterInternal(request, response, filterChain);

@@ -58,7 +58,14 @@ public class SecurityConfig {
                         // only because application-prod.yml happens to disable the console, so
                         // the filter-chain hole outlived the thing it was for.
                         .requestMatchers(h2ConsoleMatchers()).permitAll()
-                        .requestMatchers("/api/**").authenticated()
+                        // The event stream is the one endpoint a ticket may reach. Listed
+                        // before /api/** so it wins, and it still accepts a normal JWT.
+                        .requestMatchers("/api/events").hasAnyRole("USER", "STREAM")
+                        // Everything else needs a real JWT. This is what makes a leaked
+                        // stream ticket worthless against the rest of the API — enforced
+                        // here, by the authorization layer, rather than by a path comparison
+                        // inside JwtAuthenticationFilter.
+                        .requestMatchers("/api/**").hasRole("USER")
                         .anyRequest().permitAll()
                 )
                 .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin())) // H2 console
