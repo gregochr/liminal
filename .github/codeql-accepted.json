@@ -1,0 +1,46 @@
+{
+  "_comment": [
+    "Error-severity CodeQL findings reviewed and accepted, excluded from the gate in",
+    ".github/workflows/codeql.yml before it counts against codeql-baseline.json.",
+    "",
+    "WHY THIS FILE EXISTS INSTEAD OF // codeql[rule-id] COMMENTS",
+    "",
+    "In-source suppression comments are applied by GitHub Code Scanning when it ingests",
+    "alerts. This repository cannot upload — code scanning needs Advanced Security on a",
+    "private repo — so the workflow analyses, writes SARIF to a file and gates on it",
+    "directly. Suppression comments are therefore never evaluated: verified by inspecting",
+    "the SARIF artifact, which carried zero `suppressions` entries after two attempts at",
+    "placing the marker. The comment did nothing; this does.",
+    "",
+    "WHY NOT JUST RAISE THE BASELINE",
+    "",
+    "The baseline is a count. Bumping it to absorb one accepted finding also silently",
+    "absorbs the next genuine finding of any rule, anywhere. An entry here is scoped to one",
+    "rule in one file and is visible in the diff that adds it.",
+    "",
+    "Keyed on rule + file rather than line, so ordinary edits do not silently re-arm it —",
+    "at the cost that a SECOND instance of the same rule in the same file would also be",
+    "accepted. Keep entries narrow and prefer fixing."
+  ],
+  "accepted": [
+    {
+      "rule": "java/user-controlled-bypass",
+      "file": "src/main/java/org/gregochr/liminal/config/JwtAuthenticationFilter.java",
+      "acceptedOn": "2026-10-08",
+      "reason": [
+        "Flags the `if (jwtService.isValid(token))` guard around the authenticate() call —",
+        "validating a bearer token and authenticating on the result is the entire job of a",
+        "JWT filter, so the 'user-controlled condition' is the signature check itself.",
+        "",
+        "Confirmed as a shape match, not a behavioural one: main reports 13 findings on the",
+        "same queries, and the identical logic did not trigger the rule while it was inlined",
+        "rather than extracted into a helper. Extracting the helper is better code.",
+        "",
+        "The genuine finding this rule raised against an earlier revision of the same branch",
+        "— authenticating based on a request.getRequestURI() comparison — was FIXED, by",
+        "scoping the ticket to ROLE_STREAM and enforcing it in SecurityConfig. Only the",
+        "residual false positive is accepted here."
+      ]
+    }
+  ]
+}
