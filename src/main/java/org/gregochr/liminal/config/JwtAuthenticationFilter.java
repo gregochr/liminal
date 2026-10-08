@@ -48,7 +48,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
             if (jwtService.isValid(token)) {
-                // codeql[java/user-controlled-bypass]
                 // Validating a bearer token and authenticating on the result is the entire
                 // job of this filter; the "user-controlled condition" is the signature check
                 // itself. CodeQL's heuristic matches a call to a method named like an auth
@@ -62,6 +61,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // version of this change — authenticating based on a comparison of
                 // request.getRequestURI() — was fixed rather than suppressed; see the
                 // ROLE_STREAM scoping below.
+                //
+                // The marker must sit on, or immediately above, the flagged line — CodeQL
+                // ignores it otherwise, which is why the first attempt at this changed
+                // nothing.
+                // codeql[java/user-controlled-bypass]
                 authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token), ROLE_USER);
             }
         } else {
