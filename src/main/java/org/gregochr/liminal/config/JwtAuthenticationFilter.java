@@ -48,6 +48,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
             if (jwtService.isValid(token)) {
+                // codeql[java/user-controlled-bypass]
+                // Validating a bearer token and authenticating on the result is the entire
+                // job of this filter; the "user-controlled condition" is the signature check
+                // itself. CodeQL's heuristic matches a call to a method named like an auth
+                // operation guarded by request-derived data, so it fires on any JWT filter
+                // written this way — note it did NOT fire when the same logic was inlined
+                // rather than extracted, which is a shape difference, not a security one.
+                //
+                // Suppressed here, at one line, for one rule, rather than raising the
+                // baseline: a baseline bump would also hide a genuine user-controlled bypass
+                // somewhere else. The real finding this rule raised against an earlier
+                // version of this change — authenticating based on a comparison of
+                // request.getRequestURI() — was fixed rather than suppressed; see the
+                // ROLE_STREAM scoping below.
                 authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token), ROLE_USER);
             }
         } else {
