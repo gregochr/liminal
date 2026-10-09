@@ -3,6 +3,8 @@ package org.gregochr.liminal.controller;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.LoginThrottleService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.gregochr.liminal.service.OAuthStateService;
 import java.util.Optional;
 import org.gregochr.liminal.service.SonosOAuthService;
@@ -29,17 +31,20 @@ public class AuthController {
     private final SpotifyOAuthService spotifyOAuthService;
     private final SonosOAuthService sonosOAuthService;
     private final OAuthStateService oAuthStateService;
+    private final LoginThrottleService loginThrottleService;
 
     public AuthController(UserService userService,
                           JwtService jwtService,
                           SpotifyOAuthService spotifyOAuthService,
                           SonosOAuthService sonosOAuthService,
-                          OAuthStateService oAuthStateService) {
+                          OAuthStateService oAuthStateService,
+                          LoginThrottleService loginThrottleService) {
         this.userService = userService;
         this.jwtService = jwtService;
         this.spotifyOAuthService = spotifyOAuthService;
         this.sonosOAuthService = sonosOAuthService;
         this.oAuthStateService = oAuthStateService;
+        this.loginThrottleService = loginThrottleService;
     }
 
     // -- Register & Login --
@@ -60,15 +65,31 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody Map<String, String> body) {
+    public ResponseEntity<?> login(@RequestBody Map<String, String> body,
+                                   HttpServletRequest request) {
         String username = body.get("username");
         String password = body.get("password");
+        String clientIp = request.getRemoteAddr();
+
+        // Checked before the password, so a throttled caller costs nothing to refuse — the
+        // whole point is not spending a bcrypt verification per guess.
+        if (loginThrottleService.isBlocked(username, clientIp)) {
+            long retryAfter = loginThrottleService.retryAfterSeconds(username, clientIp);
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", String.valueOf(retryAfter))
+                    .body(Map.of("error", "Too many failed attempts. Try again later."));
+        }
 
         try {
             User user = userService.authenticate(username, password);
+            loginThrottleService.recordSuccess(username, clientIp);
             String token = jwtService.generateToken(user.getId(), user.getUsername());
             return ResponseEntity.ok(Map.of("token", token));
         } catch (IllegalArgumentException e) {
+            loginThrottleService.recordFailure(username, clientIp);
+            // The message is whatever UserService produced and is deliberately not made more
+            // specific here: "no such user" versus "wrong password" is free account
+            // enumeration against an endpoint with open registration.
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", e.getMessage()));
         }
     }

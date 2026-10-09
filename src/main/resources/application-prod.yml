@@ -1,3 +1,14 @@
+server:
+  # Required for the login throttle to mean anything. Behind the Cloudflare Tunnel every
+  # request arrives from the tunnel's address, so getRemoteAddr() would be identical for all
+  # users — per-IP throttling would then lock out everyone at once instead of one attacker.
+  # "framework" makes Spring honour X-Forwarded-For so getRemoteAddr() is the real client.
+  #
+  # Only safe because the app is reachable solely through the tunnel: these headers are
+  # caller-supplied and trustworthy only when something in front overwrites them. If the
+  # container is ever exposed directly, this must be reconsidered.
+  forward-headers-strategy: framework
+
 spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:db}:${DB_PORT:5432}/${DB_NAME:liminal}

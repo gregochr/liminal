@@ -3,6 +3,7 @@ package org.gregochr.liminal.controller;
 import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.LoginThrottleService;
 import org.gregochr.liminal.service.OAuthStateService;
 import org.gregochr.liminal.service.SonosOAuthService;
 import org.gregochr.liminal.service.SpotifyOAuthService;
@@ -31,14 +32,22 @@ class AuthControllerTest {
 
     private AuthController controller;
     private OAuthStateService oAuthStateService;
+    private LoginThrottleService loginThrottleService;
+    private org.springframework.mock.web.MockHttpServletRequest request;
 
     @BeforeEach
     void setUp() {
         // Real OAuthStateService, not a mock: these tests assert that a forged state is
         // rejected, and a mock would happily return whatever the test told it to.
         oAuthStateService = new OAuthStateService("a-test-secret-that-is-at-least-32-bytes-long");
+        // Real throttle, not a mock: one of these tests asserts a 429 after repeated
+        // failures, which a mock would fake rather than demonstrate.
+        loginThrottleService = new LoginThrottleService();
         controller = new AuthController(userService, jwtService, spotifyOAuthService,
-                sonosOAuthService, oAuthStateService);
+                sonosOAuthService, oAuthStateService, loginThrottleService);
+
+        request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRemoteAddr("203.0.113.7");
     }
 
     // -- Register --
@@ -81,7 +90,7 @@ class AuthControllerTest {
         when(userService.authenticate("alice", "pass123")).thenReturn(user);
         when(jwtService.generateToken(1L, "alice")).thenReturn("jwt-token");
 
-        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "pass123"));
+        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "pass123"), request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         @SuppressWarnings("unchecked")
@@ -94,7 +103,7 @@ class AuthControllerTest {
         when(userService.authenticate("alice", "wrong"))
                 .thenThrow(new IllegalArgumentException("Invalid username or password"));
 
-        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "wrong"));
+        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "wrong"), request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
