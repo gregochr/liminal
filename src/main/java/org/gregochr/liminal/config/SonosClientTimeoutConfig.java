@@ -2,7 +2,7 @@ package org.gregochr.liminal.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.sonos.LiminalSonosClientFactory;
-import org.gregochr.sonos.SonosClient;
+import org.gregochr.sonos.LiminalSonosClient;
 import org.gregochr.sonos.model.SonosClientConfig;
 import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import java.time.Duration;
 
 /**
- * Replaces the autoconfigured {@link SonosClient} with one whose HTTP calls time out.
+ * Replaces the autoconfigured {@code SonosClient} with one whose HTTP calls time out.
  *
  * <p>sonos-java-client's {@code SonosAutoConfiguration} declares its {@code SonosClient} bean
  * {@code @ConditionalOnMissingBean}, so defining one here cleanly wins — no bean-override
@@ -32,7 +32,7 @@ public class SonosClientTimeoutConfig {
     static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
     @Bean
-    public SonosClient sonosClient(SonosClientConfig config, RestTemplateBuilder builder) {
+    public LiminalSonosClient sonosClient(SonosClientConfig config, RestTemplateBuilder builder) {
         log.info("Sonos HTTP client configured with connect={}s, read={}s (library default is infinite)",
                 CONNECT_TIMEOUT.toSeconds(), READ_TIMEOUT.toSeconds());
 

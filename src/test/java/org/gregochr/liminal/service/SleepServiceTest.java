@@ -451,6 +451,201 @@ class SleepServiceTest {
         verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:recovered"), any());
     }
 
+    // -- Hue failures must never interrupt the sleep flow --
+
+    @Test
+    void stopSleep_aFailedHueCommandDoesNotStopTheStopFromCompleting() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of("gl-1"));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        // HueService now throws on a failed command so that its breaker can record it
+        doThrow(new HueCommandException("setOn", List.of("gl-1")))
+                .when(hueService).setOn(List.of("gl-1"), false, config);
+
+        service.markActive(1L);
+        assertThatNoException().isThrownBy(() -> service.stopSleep(1L));
+
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+        verify(duskLightFadeScheduler).cancelFade(1L);
+        assertThat(service.isActive(1L)).isFalse();
+    }
+
+    @Test
+    void stopSleep_anOpenHueBreakerDoesNotStopTheStopFromCompleting() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of("gl-1"));
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+        CircuitBreaker openBreaker = CircuitBreaker.ofDefaults("hue-test");
+        openBreaker.transitionToOpenState();
+        doThrow(CallNotPermittedException.createCallNotPermittedException(openBreaker))
+                .when(hueService).setOn(List.of("gl-1"), false, config);
+
+        service.markActive(1L);
+        assertThatNoException().isThrownBy(() -> service.stopSleep(1L));
+
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+        assertThat(service.isActive(1L)).isFalse();
+    }
+
+    // -- Playback verification: "not playing" and "could not ask" are different answers --
+
+    @Test
+    void periodicVerification_doesNotRestartPlaybackWhenTheCheckErrors() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        // First call is the entry check (speaker idle, so playback starts). Every periodic
+        // verification after that errors, as when api.ws.sonos.com answers 503: the speaker is
+        // in fact still playing, and a restart would replay the stream from the top.
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config)))
+                .thenReturn(false)
+                .thenThrow(new RuntimeException("503 Service Unavailable"));
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Exactly one start — the entry one. Four verifications ran and none restarted anything.
+        verify(sonosPlaybackService, times(1)).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:dropped"), any());
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:recovered"), any());
+        // The ramp itself is unaffected
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+    }
+
+    @Test
+    void periodicVerification_doesNotRestartPlaybackWhenTheCircuitBreakerIsOpen() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+        CircuitBreaker openBreaker = CircuitBreaker.ofDefaults("sonos-test");
+        openBreaker.transitionToOpenState();
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config)))
+                .thenReturn(false)
+                .thenThrow(CallNotPermittedException.createCallNotPermittedException(openBreaker));
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Nothing was asked, so nothing is known — and startPlayback would be rejected by the
+        // same open breaker anyway.
+        verify(sonosPlaybackService, times(1)).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("playback:dropped"), any());
+    }
+
+    @Test
+    void periodicVerification_stillRestartsPlaybackThatGenuinelyStopped() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        when(sonosPlaybackService.getLastGroupId(config)).thenReturn("group-1");
+        // Sonos answers every time, and the answer is "not playing". Restart is correct here;
+        // the fix must not have traded one failure for the other.
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(false);
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        // Entry start + one restart per verification (steps 5, 10, 15, 20)
+        verify(sonosPlaybackService, times(5)).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sseEmitterService, times(4)).sendToUser(eq(1L), eq("playback:dropped"),
+                eq(Map.of("groupId", "group-1", "detectedBy", "verification")));
+        verify(sseEmitterService, times(4)).sendToUser(eq(1L), eq("playback:recovered"),
+                eq(Map.of("groupId", "group-1")));
+    }
+
+    @Test
+    void entryCheckThatErrorsStartsPlaybackRatherThanSkippingIt() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        // The fail-safe direction: not knowing whether the speaker is playing must not skip
+        // the start and leave the sleeper in silence.
+        when(sonosPlaybackService.isPlaying(eq(List.of("player-1", "player-2")), eq(config)))
+                .thenThrow(new RuntimeException("503 Service Unavailable"));
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        verify(sonosPlaybackService).startPlayback(
+                eq(new PlaybackSource.Stream("http://media-ice.musicradio.com/ClassicFMCalmMP3")),
+                eq(List.of("player-1", "player-2")), eq(config));
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("sleep:failed"), any());
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+    }
+
+    @Test
+    void volumeReadThatErrorsFallsBackToTheDefaultInsteadOfFailingTheRamp() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        // getVolume used to swallow its own errors and return 0, which this method turns into
+        // the default start volume. It now throws, so that outcome must be reached on purpose.
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config)))
+                .thenThrow(new RuntimeException("503 Service Unavailable"));
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("sleep:failed"), any());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:progress"),
+                eq(Map.of("volume", 40, "step", 0, "totalSteps",
+                        service.buildRampSchedule(FadeCurve.LOGARITHMIC, 40, 5).size())));
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+    }
+
+    // -- Circuit breaker opening mid-ramp (reachable now that read failures are recorded) --
+
+    @Test
+    void rampSkipsStepsWhileTheBreakerIsOpenWithoutRetryingThemAndRecoversWhenItCloses() {
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+        CircuitBreaker openBreaker = CircuitBreaker.ofDefaults("sonos-test");
+        openBreaker.transitionToOpenState();
+        CallNotPermittedException rejected = CallNotPermittedException.createCallNotPermittedException(openBreaker);
+
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
+        // The first six volume steps are rejected by an open breaker; the rest go through.
+        org.mockito.stubbing.Stubber rejectSix = doThrow(rejected);
+        for (int i = 1; i < 6; i++) {
+            rejectSix = rejectSix.doThrow(rejected);
+        }
+        rejectSix.doNothing()
+                .when(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), anyInt(), eq(config));
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        int steps = service.buildRampSchedule(FadeCurve.LOGARITHMIC, 20, 5).size();
+
+        // One call per step, rejected or not: an open breaker is never retried. If it were,
+        // the six rejected steps would each cost three calls.
+        verify(sonosPlaybackService, times(steps))
+                .setVolume(eq(List.of("player-1", "player-2")), anyInt(), eq(config));
+        // Five consecutive rejections raise the alert once, and the ramp then reports recovery.
+        verify(notificationService).sendToUser(eq(1L), eq("Sleep Ramp Struggling"), anyString());
+        verify(sseEmitterService).sendToUser(eq(1L), eq("ramp:recovered"), eq(Map.of()));
+        // Volume is absolute per step, so the ramp catches up and finishes at silence.
+        verify(sonosPlaybackService).setVolume(eq(List.of("player-1", "player-2")), eq(0), eq(config));
+        verify(sonosPlaybackService).pause(eq(List.of("player-1", "player-2")), eq(config));
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:stopped"), eq(Map.of("reason", "complete")));
+    }
+
     // -- Characterised defects (see PR description — not fixed in this phase) --
 
     @Test

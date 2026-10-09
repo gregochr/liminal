@@ -49,8 +49,11 @@ class HueServiceTest {
         });
 
         long start = System.nanoTime();
+        // A timeout is a failure the breaker must see, so it surfaces as an exception — but
+        // it must surface at the call timeout, not after the hung call completes.
         assertTimeoutPreemptively(HueService.CALL_TIMEOUT.multipliedBy(3),
-                () -> service.setBrightness(List.of("gl-1"), 200, config),
+                () -> assertThatThrownBy(() -> service.setBrightness(List.of("gl-1"), 200, config))
+                        .isInstanceOf(HueCommandException.class),
                 "a hung Hue call must be abandoned, not allowed to block the ramp");
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
@@ -70,7 +73,9 @@ class HueServiceTest {
         when(client.setBrightness(eq("gl-fast"), anyInt())).thenReturn(true);
 
         assertTimeoutPreemptively(HueService.CALL_TIMEOUT.multipliedBy(3),
-                () -> service.setBrightness(List.of("gl-slow", "gl-fast"), 200, config));
+                () -> assertThatThrownBy(() -> service.setBrightness(List.of("gl-slow", "gl-fast"), 200, config))
+                        .isInstanceOfSatisfying(HueCommandException.class, e ->
+                                assertThat(e.getFailedGroupedLightIds()).containsExactly("gl-slow")));
 
         // The bound is per light, so one unresponsive group must not starve the others.
         verify(client).setBrightness("gl-fast", 200);
@@ -158,6 +163,8 @@ class HueServiceTest {
     @Test
     void setBrightness_appliesToEveryGroupedLight() {
         doReturn(client).when(service).createClient(any());
+        when(client.setBrightness("gl-1", 42)).thenReturn(true);
+        when(client.setBrightness("gl-2", 42)).thenReturn(true);
 
         service.setBrightness(List.of("gl-1", "gl-2"), 42, config());
 
@@ -172,7 +179,9 @@ class HueServiceTest {
         when(client.setBrightness("gl-1", 42)).thenReturn(false);
         when(client.setBrightness("gl-2", 42)).thenReturn(true);
 
-        service.setBrightness(List.of("gl-1", "gl-2"), 42, config());
+        assertThatThrownBy(() -> service.setBrightness(List.of("gl-1", "gl-2"), 42, config()))
+                .isInstanceOfSatisfying(HueCommandException.class, e ->
+                        assertThat(e.getFailedGroupedLightIds()).containsExactly("gl-1"));
 
         verify(client).setBrightness("gl-2", 42);
     }
@@ -216,6 +225,8 @@ class HueServiceTest {
     @Test
     void setOn_appliesToEveryGroupedLight() {
         doReturn(client).when(service).createClient(any());
+        when(client.setOn("gl-1", true)).thenReturn(true);
+        when(client.setOn("gl-2", true)).thenReturn(true);
 
         service.setOn(List.of("gl-1", "gl-2"), true, config());
 
@@ -226,6 +237,8 @@ class HueServiceTest {
     @Test
     void setOn_offAppliesToEveryGroupedLight() {
         doReturn(client).when(service).createClient(any());
+        when(client.setOn("gl-1", false)).thenReturn(true);
+        when(client.setOn("gl-2", false)).thenReturn(true);
 
         service.setOn(List.of("gl-1", "gl-2"), false, config());
 
@@ -237,8 +250,11 @@ class HueServiceTest {
     void setOn_continuesAfterAFailedLight() {
         doReturn(client).when(service).createClient(any());
         when(client.setOn("gl-1", false)).thenReturn(false);
+        when(client.setOn("gl-2", false)).thenReturn(true);
 
-        service.setOn(List.of("gl-1", "gl-2"), false, config());
+        assertThatThrownBy(() -> service.setOn(List.of("gl-1", "gl-2"), false, config()))
+                .isInstanceOfSatisfying(HueCommandException.class, e ->
+                        assertThat(e.getFailedGroupedLightIds()).containsExactly("gl-1"));
 
         verify(client).setOn("gl-2", false);
     }

@@ -224,8 +224,11 @@ public class SleepService {
 
             int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
 
-            // Only start playback if not already playing — avoid audible restart
-            if (playbackService.isPlaying(deviceIds, config)) {
+            // Only start playback if not already playing — avoid audible restart. This is the
+            // direction that fails safe: UNKNOWN (the check errored) starts playback rather than
+            // skipping it. A sleeper left in silence by a failed check is the worse outcome here,
+            // and startPlayback is itself breaker-guarded, so it fails loudly if Sonos is down.
+            if (checkPlayback(playbackService, deviceIds, config, username) == PlaybackState.PLAYING) {
                 log.info("Sleep — speaker already playing, skipping startPlayback — user={}, devices=[{}]",
                         username, deviceLabel);
             } else {
@@ -245,7 +248,7 @@ public class SleepService {
             }
 
             // Read current speaker volume — ramp down from there
-            int startVolume = playbackService.getVolume(deviceIds, config);
+            int startVolume = readStartVolume(playbackService, deviceIds, config, username);
             if (startVolume <= 0) {
                 startVolume = DEFAULT_START_VOLUME;
                 log.warn("Could not read speaker volume — using default {}%", startVolume);
@@ -443,21 +446,65 @@ public class SleepService {
                                  PlaybackService playbackService, PlaybackSource source,
                                  List<String> deviceIds, PlaybackConfig config) {
         try {
-            boolean playing = playbackService.isPlaying(deviceIds, config);
-            if (playing) {
-                log.info("Playback verification ok — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
-            } else {
-                log.warn("Playback verification failed — user={}, group={}, not playing, attempting restart",
+            switch (checkPlayback(playbackService, deviceIds, config, username)) {
+                case PLAYING -> log.info("Playback verification ok — user={}, group={}",
                         username, sonosPlaybackService.describeGroup(groupId));
-                sseEmitterService.sendToUser(userId, "playback:dropped",
-                        Map.of("groupId", groupId, "detectedBy", "verification"));
-                playbackService.startPlayback(source, deviceIds, config);
-                log.info("Playback restarted after verification failure — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
-                sseEmitterService.sendToUser(userId, "playback:recovered",
-                        Map.of("groupId", groupId));
+                case NOT_PLAYING -> {
+                    log.warn("Playback verification failed — user={}, group={}, not playing, attempting restart",
+                            username, sonosPlaybackService.describeGroup(groupId));
+                    sseEmitterService.sendToUser(userId, "playback:dropped",
+                            Map.of("groupId", groupId, "detectedBy", "verification"));
+                    playbackService.startPlayback(source, deviceIds, config);
+                    log.info("Playback restarted after verification failure — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
+                    sseEmitterService.sendToUser(userId, "playback:recovered",
+                            Map.of("groupId", groupId));
+                }
+                // Deliberately inert. We could not ask, so we do not know the music stopped, and
+                // restarting it from the top at the ramp's current volume in a dark bedroom is
+                // far worse than waiting one more interval for the next check. If Sonos really
+                // is down, the ramp's own volume steps fail and raise the alert.
+                case UNKNOWN -> log.warn("Playback verification inconclusive — user={}, group={}, could not read "
+                        + "playback state, leaving playback alone",
+                        username, sonosPlaybackService.describeGroup(groupId));
             }
         } catch (Exception e) {
             log.warn("Playback verification error — user={}, group={}: {}", username, sonosPlaybackService.describeGroup(groupId), e.getMessage());
+        }
+    }
+
+    /**
+     * Asks the speaker whether it is playing, mapping a failed check to
+     * {@link PlaybackState#UNKNOWN} instead of letting it pose as an answer.
+     *
+     * <p>{@code isPlaying} throws when it cannot ask, so this is where "the call failed" is
+     * kept apart from "the speaker is not playing". An open circuit breaker
+     * ({@link CallNotPermittedException}) is UNKNOWN too — nothing was asked.
+     */
+    PlaybackState checkPlayback(PlaybackService playbackService, List<String> deviceIds,
+                                PlaybackConfig config, String username) {
+        try {
+            return playbackService.isPlaying(deviceIds, config) ? PlaybackState.PLAYING : PlaybackState.NOT_PLAYING;
+        } catch (CallNotPermittedException e) {
+            log.warn("Playback state unknown — circuit breaker open — user={}", username);
+            return PlaybackState.UNKNOWN;
+        } catch (Exception e) {
+            log.warn("Playback state unknown — check failed — user={}: {}", username, e.getMessage());
+            return PlaybackState.UNKNOWN;
+        }
+    }
+
+    /**
+     * Reads the speaker volume to ramp down from. A failed read yields 0, which the caller
+     * already treats as "unknown" and replaces with the default — the same outcome the
+     * library's swallowed {@code getVolume} used to produce, now reached on purpose.
+     */
+    private int readStartVolume(PlaybackService playbackService, List<String> deviceIds,
+                                PlaybackConfig config, String username) {
+        try {
+            return playbackService.getVolume(deviceIds, config);
+        } catch (Exception e) {
+            log.warn("Speaker volume read failed — user={}: {}", username, e.getMessage());
+            return 0;
         }
     }
 

@@ -98,22 +98,23 @@ public class SpotifyPlaybackService implements PlaybackService {
         return 0;
     }
 
+    /**
+     * Throws if Spotify could not be asked. This used to catch everything and return
+     * {@code false}, which made a failed check look like a speaker that had stopped — see
+     * {@link PlaybackService#isPlaying}. An empty body is Spotify's answer for "no active
+     * device" and stays {@code false}.
+     */
     @Override
+    @Retry(name = "spotify")
+    @CircuitBreaker(name = "spotify")
     public boolean isPlaying(List<String> deviceIds, PlaybackConfig config) {
-        try {
-            HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
-            ResponseEntity<JsonNode> response = restTemplate.exchange(
-                    API_BASE + "/me/player",
-                    HttpMethod.GET, request, JsonNode.class);
+        HttpEntity<Void> request = new HttpEntity<>(authHeaders(config.getSpotifyRefreshToken()));
+        ResponseEntity<JsonNode> response = restTemplate.exchange(
+                API_BASE + "/me/player",
+                HttpMethod.GET, request, JsonNode.class);
 
-            JsonNode body = response.getBody();
-            if (body != null) {
-                return body.path("is_playing").asBoolean(false);
-            }
-        } catch (Exception e) {
-            // Can't determine — assume not playing
-        }
-        return false;
+        JsonNode body = response.getBody();
+        return body != null && body.path("is_playing").asBoolean(false);
     }
 
     @Override

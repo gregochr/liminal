@@ -627,6 +627,35 @@ class AlarmJobTest {
     }
 
     @Test
+    void executeInternal_aFailedHueSetOnDoesNotSkipTheStartBrightnessOrTheRamp() throws Exception {
+        // HueService now throws when a command fails (so its circuit breaker can see it). The
+        // wake start used to issue setOn and setBrightness under one guard, so a failed setOn
+        // would have silently dropped the brightness command that follows it.
+        HueService hueService = mock(HueService.class);
+        job.setHueService(hueService);
+        PlaybackConfig config = sonosConfigWithHue();
+        doThrow(new HueCommandException("setOn", List.of("gl-1")))
+                .when(hueService).setOn(List.of("gl-1"), true, config);
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
+        when(schedulerService.isActive(ALARM_ID)).thenReturn(true);
+
+        assertThatNoException().isThrownBy(() -> job.executeInternal(ctx));
+
+        verify(hueService).setBrightness(eq(List.of("gl-1")), eq(10), eq(config));
+        verify(sonosPlaybackService).setVolume(eq(List.of("p1")), eq(12), eq(config));
+    }
+
+    private PlaybackConfig sonosConfigWithHue() {
+        PlaybackConfig config = sonosConfig();
+        config.setHueEnabled(true);
+        config.setHueRoomIds(List.of("gl-1"));
+        return config;
+    }
+
+    @Test
     void executeInternal_skipsHueWhenNoRoomsSelected() throws Exception {
         HueService hueService = mock(HueService.class);
         job.setHueService(hueService);

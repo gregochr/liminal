@@ -184,12 +184,19 @@ public class AlarmJob extends QuartzJobBean {
                 alarm.getId(), alarm.getStartVolume(), String.join(", ", deviceIds));
 
         if (config.isHueEnabled() && config.getHueRoomIds() != null && !config.getHueRoomIds().isEmpty()) {
+            // Two separate guards, not one. HueService throws on a failed command (so its circuit
+            // breaker can see it), which means a failed setOn must not skip the brightness
+            // command that follows — that is how it behaved when failure was a silent return.
             try {
                 hueService.setOn(config.getHueRoomIds(), true, config);
+            } catch (Exception e) {
+                log.warn("Hue setOn failed at wake start — alarmId={}: {}", alarm.getId(), e.getMessage());
+            }
+            try {
                 hueService.setBrightness(config.getHueRoomIds(), alarm.getStartVolume(), config);
                 log.info("Wake Hue lights on — alarmId={}, brightness={}%", alarm.getId(), alarm.getStartVolume());
             } catch (Exception e) {
-                log.warn("Hue setup failed at wake start — alarmId={}: {}", alarm.getId(), e.getMessage());
+                log.warn("Hue setBrightness failed at wake start — alarmId={}: {}", alarm.getId(), e.getMessage());
             }
         }
     }
