@@ -252,6 +252,66 @@ regression as a known gap.
 
 ---
 
+## Fixed in #86 + #88 (open, not merged) — item 4
+
+**#86** adds the harness: Vitest, jsdom, Testing Library, `npm test`, and a Test step in
+`ci.yml`'s frontend job. `vitest.config.js` is separate from `vite.config.js` so the PWA
+plugin never runs under test, and `passWithNoTests: false` means an empty run fails — which
+is the point, given this repo's history of wired-up-but-empty test machinery.
+
+**#88** is stacked on #86 (base `test/frontend-harness`), so **merge #86 first.** It adds
+`frontend/src/notify/` — provider, `useNotify`, `describeError` — mounted above `App`.
+Failed actions are persistent cards with a one-line consequence ("Sleep has not started. The
+volume will not fade."); failed background refreshes are quiet, grouped, self-clearing
+notices that never block the screen. Errors read as words, not HTTP codes. 62 tests, lint
+clean with no `eslint-disable` added — it removed one that was already in `App.jsx`.
+
+All 32 sites now surface. The actual split, verified against `main`, is **not** what this
+plan's brief assumed: `sse.js` 10, `SettingsScreen` 12, `TransitionsScreen` 4,
+`AlarmsScreen` 3, `App` 3. `TestBench`, `LoginScreen` and `api.js` have **none**.
+
+The brief also described the app as a dark PWA, which is wrong and was corrected against the
+source: `styles.css` is a light warm cream theme (`--bg: #F7F4F0`, `--accent: #C4A882` tan).
+Only the Sleep card (`--sleep: #4A5568`) and the Stop button are dark or red. CLAUDE.md's "UI
+Structure" section describes one dark card and one amber label, and the brief generalised
+those into a whole theme — worth noting for the doc pass, since that section reads as more
+dark-themed than the app is.
+
+---
+
+## Found while fixing these — not in the original four
+
+Three defects surfaced by the work above. None is in scope for the PR that found it.
+
+### LoginScreen reports the new login throttle as a wrong password — **new, caused by #83**
+
+`LoginScreen` shows "Invalid username or password" for every failure, including the server
+being down and, now, the **429 from `LoginThrottleService`**. So a throttled user is told
+their credentials are wrong when they are not, and retrying is exactly the wrong response —
+it extends the lockout. Security item 7 created this when it added the 429; nothing updated
+the one screen that renders the result.
+
+`LoginScreen` holds its own inline error and was not among the 32 `console.error` sites, so
+the error-surface work did not touch it. Small fix, real confusion, and it lands on the
+screen a locked-out user is staring at.
+
+### `handleNotificationToggle` fails silently when permission is denied
+
+The toggle stays visually on when notification permission is denied or unsupported. Same
+class as the 32 — an invisible failure — but a distinct code path, and it is on the
+**failure-alert safety net itself**: the user believes they have enabled the alerts that tell
+them an alarm did not fire. Compounds the VAPID keys still being unset.
+
+### CI tests on Node 20 while the image builds on Node 26
+
+`ci.yml` pins `node-version: '20'`; the Dockerfile uses `node:26-alpine` (Dependabot bumped
+the image in #6 and could not see the workflow pin). So the frontend is tested on one major
+version and shipped from another. Surfaced concretely here: Node 25+ ships a global
+`localStorage` stub that shadows jsdom's, which `src/test/setup.js` now works around — a
+difference that exists between the two versions in use.
+
+---
+
 ## Not in this plan
 
 The three structural items — JPA entities as the wire format, the two divergent ramp
