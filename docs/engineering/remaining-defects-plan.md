@@ -279,6 +279,84 @@ dark-themed than the app is.
 
 ---
 
+## The Sonos outage found while fixing these — fixed in #92 and #91
+
+**Sonos playback was completely non-functional on `main`.** Not degraded: every call failed
+before reaching the network. Sonos is the app's only working playback path, since Spotify has
+never been connected, so the app could not play anything at all.
+
+```
+isPlaying   -> java.lang.IncompatibleClassChangeError: Class org.springframework.http.HttpHeaders
+               does not implement the requested interface org.springframework.util.MultiValueMap
+getVolume   -> java.lang.IncompatibleClassChangeError  (same)
+pause       -> java.lang.IncompatibleClassChangeError  (same)
+getDevices  -> java.lang.IncompatibleClassChangeError  (same)
+```
+
+**Cause.** Dependabot #20 bumped `spring-boot-starter-parent` 3.3.5 → 4.1.1. Spring Framework 7
+removed `HttpHeaders implements MultiValueMap<String,String>` — on 7.0.9 it is
+`implements java.io.Serializable` only. The vendored `sonos-java-client` 0.1.1 is compiled
+against Spring 6 and its bytecode calls `HttpEntity.<init>(Lorg/springframework/util/MultiValueMap;)V`
+passing an `HttpHeaders`. That link no longer resolves.
+
+### Why nothing caught it
+
+Three independent safety nets all missed, and each failure is worth keeping:
+
+1. **CI could not see it.** Every Sonos test mocks `SonosClient`, so 513 tests passed against
+   a client incapable of making an HTTP call. The suite had no test that exercised the real
+   client even once.
+2. **The failure notification did not fire.** `IncompatibleClassChangeError` is an `Error`,
+   not an `Exception`, and both ramp handlers caught `Exception`. So `notifyAlarmFailure` was
+   never called and no `wake:failed` event was sent.
+3. **The alarm was recorded as having fired anyway.** The `finally` block runs for an `Error`
+   too, so a `ONE_OFF` alarm still got `enabled = false`.
+
+Net effect: the alarm does not play, nobody is told, and the record says it fired. That is
+precisely the failure this project exists to prevent, reached by a dependency bump that CI
+waved through as green.
+
+### The fixes
+
+**#92 — downgrade to Spring Boot 3.5.16.** The newest 3.x, so nearly all security patching is
+kept while staying on Spring Framework 6. Includes migrating 20 `tools.jackson` usages across
+12 files back to `com.fasterxml.jackson`, since Boot 4 brought Jackson 3.
+
+`.github/dependabot.yml` now ignores semver-major bumps of `spring-boot-starter-parent`, with
+a comment on what it protects. **Do not lift that ignore** until the Sonos library is rebuilt.
+
+**`SonosClientLinkageIT`** is the test CI was missing: it builds a *real* `SonosClient` and
+asserts the failure is a `ConnectException` and specifically **not** a `LinkageError`. Six
+methods covered. On `main` before the fix: 6 run, 6 failed. No Docker, no Spring context, no
+external network.
+
+**#91 — both ramp handlers now catch `Throwable`.** Independent of the downgrade, and the more
+durable half: no linkage error from any dependency can bypass the only notification the user
+gets. Four tests, all of which error when the handler is narrowed back to `Exception`. The
+sleep failure path had no test at all before this — nothing asserted `sleep:failed` is ever
+emitted.
+
+### The real fix is not available
+
+**There is no `sonos-java-client` source.** No repo under the `gregochr` GitHub account (only
+`hue-java-client` is there), and nothing on disk. It exists solely as a prebuilt jar in
+`local-repo/org/gregochr/sonos-java-client/0.1.1/`.
+
+So Boot 4 is blocked by an unbuildable dependency, which makes this the highest-value piece of
+technical debt in the project: it pins the whole application to a maintenance-branch Spring.
+The options are to recover the source, rebuild it from the jar, or reimplement the client in
+the app — it is a thin REST wrapper, and #90 already reimplemented two of its methods.
+
+### Latent trap for whoever revisits this
+
+The Dockerfile compiles with `eclipse-temurin:25-jdk-alpine` while the pom targets Java 17.
+Downgrading Boot also downgrades the managed Lombok, and Lombok before 1.18.38 fails on JDK
+23+ with around a hundred bogus "cannot find symbol: variable log" errors — annotation
+processing silently not running rather than broken source. Boot 3.5.16 happens to manage
+Lombok 1.18.46, so this is fine today. A downgrade to any older 3.x would not be.
+
+---
+
 ## Found while fixing these — not in the original four
 
 Three defects surfaced by the work above. None is in scope for the PR that found it.
