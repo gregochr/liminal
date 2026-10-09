@@ -3,6 +3,7 @@ package org.gregochr.liminal.controller;
 import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.OAuthStateService;
 import org.gregochr.liminal.service.SonosOAuthService;
 import org.gregochr.liminal.service.SpotifyOAuthService;
 import org.gregochr.liminal.service.UserService;
@@ -29,10 +30,15 @@ class AuthControllerTest {
     @Mock private SonosOAuthService sonosOAuthService;
 
     private AuthController controller;
+    private OAuthStateService oAuthStateService;
 
     @BeforeEach
     void setUp() {
-        controller = new AuthController(userService, jwtService, spotifyOAuthService, sonosOAuthService);
+        // Real OAuthStateService, not a mock: these tests assert that a forged state is
+        // rejected, and a mock would happily return whatever the test told it to.
+        oAuthStateService = new OAuthStateService("a-test-secret-that-is-at-least-32-bytes-long");
+        controller = new AuthController(userService, jwtService, spotifyOAuthService,
+                sonosOAuthService, oAuthStateService);
     }
 
     // -- Register --

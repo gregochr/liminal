@@ -3,6 +3,8 @@ package org.gregochr.liminal.controller;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.OAuthStateService;
+import java.util.Optional;
 import org.gregochr.liminal.service.SonosOAuthService;
 import org.gregochr.liminal.service.SpotifyOAuthService;
 import org.gregochr.liminal.service.UserService;
@@ -26,15 +28,18 @@ public class AuthController {
     private final JwtService jwtService;
     private final SpotifyOAuthService spotifyOAuthService;
     private final SonosOAuthService sonosOAuthService;
+    private final OAuthStateService oAuthStateService;
 
     public AuthController(UserService userService,
                           JwtService jwtService,
                           SpotifyOAuthService spotifyOAuthService,
-                          SonosOAuthService sonosOAuthService) {
+                          SonosOAuthService sonosOAuthService,
+                          OAuthStateService oAuthStateService) {
         this.userService = userService;
         this.jwtService = jwtService;
         this.spotifyOAuthService = spotifyOAuthService;
         this.sonosOAuthService = sonosOAuthService;
+        this.oAuthStateService = oAuthStateService;
     }
 
     // -- Register & Login --
@@ -72,8 +77,9 @@ public class AuthController {
 
     @GetMapping("/spotify/login")
     public void spotifyLogin(HttpServletResponse response) throws IOException {
-        String state = UUID.randomUUID().toString();
         Long userId = resolveCurrentUserId();
+        // Signed and expiring, so the callback can trust who started this.
+        String state = oAuthStateService.issue(userId);
         String authorizeUrl = spotifyOAuthService.buildAuthorizeUrl(userId, state);
         response.sendRedirect(authorizeUrl);
     }
@@ -82,9 +88,18 @@ public class AuthController {
     public ResponseEntity<String> spotifyCallback(
             @RequestParam("code") String code,
             @RequestParam("state") String state) {
+        // The user comes from the verified state, not the security context. This callback is
+        // a top-level browser redirect from Spotify with no Authorization header, so
+        // resolveCurrentUserId() could never succeed here — it failed every time, which is
+        // why Spotify has never actually connected.
+        Optional<Long> stateUser = oAuthStateService.verify(state);
+        if (stateUser.isEmpty()) {
+            log.warn("Spotify OAuth callback rejected — invalid or expired state");
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body("Spotify connection failed: invalid or expired authorization state.");
+        }
         try {
-            Long userId = resolveCurrentUserId();
-            spotifyOAuthService.exchangeCodeForTokens(userId, code);
+            spotifyOAuthService.exchangeCodeForTokens(stateUser.get(), code);
             return ResponseEntity.ok("Spotify connected successfully. You can close this window.");
         } catch (Exception e) {
             log.error("Spotify OAuth callback failed", e);
@@ -98,7 +113,10 @@ public class AuthController {
     @GetMapping("/sonos/login")
     public void sonosLogin(HttpServletResponse response) throws IOException {
         Long userId = resolveCurrentUserId();
-        String state = userId + ":" + UUID.randomUUID();
+        // Was userId + ":" + UUID, with the callback reading the id straight back out — so a
+        // caller holding a valid Sonos authorization code could name someone else's id and
+        // overwrite THEIR refresh token.
+        String state = oAuthStateService.issue(userId);
         String authorizeUrl = sonosOAuthService.buildAuthorizeUrl(state);
         response.sendRedirect(authorizeUrl);
     }
@@ -109,7 +127,9 @@ public class AuthController {
             @RequestParam("state") String state,
             HttpServletResponse response) throws IOException {
         try {
-            Long userId = extractUserIdFromState(state);
+            Long userId = oAuthStateService.verify(state)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Invalid or expired OAuth state parameter"));
             sonosOAuthService.exchangeCodeForTokens(userId, code);
             response.sendRedirect("/?sonos=connected");
         } catch (Exception e) {
@@ -118,13 +138,6 @@ public class AuthController {
         }
     }
 
-    private Long extractUserIdFromState(String state) {
-        try {
-            return Long.parseLong(state.split(":")[0]);
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid OAuth state parameter");
-        }
-    }
 
     // -- Helpers --
 
