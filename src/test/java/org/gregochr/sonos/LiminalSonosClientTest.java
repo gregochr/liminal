@@ -4,8 +4,10 @@ import org.gregochr.sonos.model.SonosClientConfig;
 import org.gregochr.sonos.model.SonosCredentials;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClientException;
@@ -15,6 +17,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -26,6 +30,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class LiminalSonosClientTest {
 
     private static final String API = "https://api.ws.sonos.com/control/api/v1";
+    private static final String GROUPS_URL = API + "/households/hh-77/groups";
     private static final String PLAYBACK_URL = API + "/groups/group-9/playback";
     private static final String VOLUME_URL = API + "/groups/group-9/groupVolume";
 
@@ -40,15 +45,18 @@ class LiminalSonosClientTest {
     void setUp() {
         RestTemplate restTemplate = new RestTemplate();
         server = MockRestServiceServer.bindTo(restTemplate).ignoreExpectOrder(true).build();
-        client = clientWithGroups(restTemplate, List.of("group-9"));
-    }
+        client = LiminalSonosClientFactory.withRestTemplate(
+                new SonosClientConfig("client-id", "client-secret", "https://example.test/cb", ""), restTemplate);
 
-    private static LiminalSonosClient clientWithGroups(RestTemplate restTemplate, List<String> groupIds) {
-        StubbedGroupSonosClient client = new StubbedGroupSonosClient(
-                new SonosClientConfig("client-id", "client-secret", "https://example.test/cb", ""),
-                restTemplate, groupIds);
-        SeededSonosToken.seed(client, CREDENTIALS.refreshToken(), "access-xyz");
-        return client;
+        // The library resolves the token and the group over HTTP before any status read
+        server.expect(requestTo("https://api.sonos.com/login/v3/oauth/access"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\":\"access-xyz\",\"expires_in\":3600}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(ExpectedCount.manyTimes(), requestTo(GROUPS_URL))
+                .andExpect(header("Authorization", "Bearer access-xyz"))
+                .andRespond(withSuccess("{\"groups\":[{\"id\":\"group-9\",\"name\":\"Bedroom\","
+                        + "\"playerIds\":[\"player-3\"]}]}", MediaType.APPLICATION_JSON));
     }
 
     // -- isPlayingOrThrow --
@@ -119,10 +127,8 @@ class LiminalSonosClientTest {
     @Test
     void isPlayingOrThrow_falseWhenNoGroupMatchesTheDevices() {
         // A successful answer ("none of your devices is a group, so nothing is playing"), not a
-        // failure — same as the library. No playback request is even made.
-        LiminalSonosClient noGroups = clientWithGroups(new RestTemplate(), List.of());
-
-        assertThat(noGroups.isPlayingOrThrow(DEVICES, CREDENTIALS)).isFalse();
+        // failure — same as the library. No playback request is made.
+        assertThat(client.isPlayingOrThrow(List.of("player-unknown"), CREDENTIALS)).isFalse();
     }
 
     // -- getVolumeOrThrow --

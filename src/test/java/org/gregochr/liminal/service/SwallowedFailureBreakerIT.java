@@ -9,26 +9,19 @@ import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
-import org.gregochr.sonos.LiminalSonosClient;
-import org.gregochr.sonos.SeededSonosToken;
-import org.gregochr.sonos.StubbedGroupSonosClient;
-import org.gregochr.sonos.model.SonosClientConfig;
 import org.gregochr.sonos.SonosClient;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
 
@@ -38,6 +31,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -57,35 +51,23 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
  */
 @SpringBootTest
 @ActiveProfiles("test")
-@Import(SwallowedFailureBreakerIT.StubbedSonosGroups.class)
 class SwallowedFailureBreakerIT {
 
     @Autowired private CircuitBreakerRegistry registry;
-
-    /**
-     * Swaps in a Sonos client whose group lookup is fixed. The library's own lookup cannot run
-     * under this project's Spring Framework 7 (see {@link StubbedGroupSonosClient}); everything
-     * after it — the status read, the breaker, the proxy, the YAML thresholds — is real.
-     */
-    @TestConfiguration
-    static class StubbedSonosGroups {
-        @Bean
-        @Primary
-        LiminalSonosClient stubbedGroupSonosClient(SonosClientConfig config, RestTemplateBuilder builder) {
-            return new StubbedGroupSonosClient(config, builder.build(), List.of("group-9"));
-        }
-    }
 
     // -- Sonos: sliding window 10, failure threshold 50% --
 
     @Nested
     class Sonos {
 
+        private static final String GROUPS_URL =
+                "https://api.ws.sonos.com/control/api/v1/households/hh-77/groups";
         private static final String PLAYBACK_URL =
                 "https://api.ws.sonos.com/control/api/v1/groups/group-9/playback";
         private static final String VOLUME_URL =
                 "https://api.ws.sonos.com/control/api/v1/groups/group-9/groupVolume";
 
+        @Autowired private CircuitBreakerRegistry registry;
         @Autowired private SonosPlaybackService sonosPlaybackService;
         @Autowired private SonosClient sonosClient;
 
@@ -105,7 +87,6 @@ class SwallowedFailureBreakerIT {
             // The RestTemplate belongs to a context other tests share; put it back afterwards
             originalRequestFactory = restTemplate.getRequestFactory();
             server = MockRestServiceServer.bindTo(restTemplate).ignoreExpectOrder(true).build();
-            SeededSonosToken.seed(sonosClient, "refresh-abc", "access-xyz");
         }
 
         @AfterEach
@@ -151,6 +132,7 @@ class SwallowedFailureBreakerIT {
             // not count against the breaker or throw.
             for (int i = 0; i < 10; i++) {
                 server.reset();
+                expectGroups();
                 server.expect(requestTo(PLAYBACK_URL)).andRespond(withSuccess(
                         "{\"playbackState\":\"PLAYBACK_STATE_PAUSED\"}", MediaType.APPLICATION_JSON));
                 assertThat(sonosPlaybackService.isPlaying(devices, config)).isFalse();
@@ -186,6 +168,7 @@ class SwallowedFailureBreakerIT {
         void tenFailedVolumeReadsOpenTheBreaker() {
             for (int i = 1; i <= 10; i++) {
                 server.reset();
+                expectGroups();
                 server.expect(requestTo(VOLUME_URL)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
                 try {
                     sonosPlaybackService.getVolume(devices, config);
@@ -213,12 +196,27 @@ class SwallowedFailureBreakerIT {
         }
 
         private void expectPlaybackRead(HttpStatus status) {
+            expectGroups();
             if (status == HttpStatus.OK) {
                 server.expect(requestTo(PLAYBACK_URL)).andRespond(withSuccess(
                         "{\"playbackState\":\"PLAYBACK_STATE_PLAYING\"}", MediaType.APPLICATION_JSON));
             } else {
                 server.expect(requestTo(PLAYBACK_URL)).andRespond(withStatus(status));
             }
+        }
+
+        /**
+         * The real library resolves the group (and, once, refreshes the token) over HTTP before
+         * the status read, so those two are answered here and the status read is the variable.
+         */
+        private void expectGroups() {
+            server.expect(ExpectedCount.manyTimes(), requestTo("https://api.sonos.com/login/v3/oauth/access"))
+                    .andExpect(method(HttpMethod.POST))
+                    .andRespond(withSuccess("{\"access_token\":\"access-xyz\",\"expires_in\":3600}",
+                            MediaType.APPLICATION_JSON));
+            server.expect(requestTo(GROUPS_URL)).andRespond(withSuccess(
+                    "{\"groups\":[{\"id\":\"group-9\",\"name\":\"Bedroom\",\"playerIds\":[\"player-3\"]}]}",
+                    MediaType.APPLICATION_JSON));
         }
 
         private static RestTemplate extractRestTemplate(SonosClient client) throws Exception {
@@ -237,6 +235,7 @@ class SwallowedFailureBreakerIT {
     @Nested
     class Hue {
 
+        @Autowired private CircuitBreakerRegistry registry;
         @Autowired private HueService hueService;
         @Autowired private SleepService sleepService;
         @Autowired private UserRepository userRepository;
