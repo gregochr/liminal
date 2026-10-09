@@ -103,7 +103,19 @@ resilience4j:
       spotify:
         max-attempts: 3
         wait-duration: 500ms
+        # The two enable-* flags are what switch the backoff on. exponential-backoff-multiplier
+        # and randomized-wait-factor only tune a mode that a flag has enabled: with the flags
+        # absent Resilience4j ignores both values without a warning and falls back to a flat
+        # wait-duration. That is exactly how this config sat for months looking like
+        # exponential backoff with jitter while retrying every 500ms. Do not remove a flag
+        # without removing the value it governs; Resilience4jConfigIT fails if the waits stop
+        # growing or stop being jittered.
+        #   enable-exponential-backoff: wait = wait-duration * multiplier^(attempt-1)
+        #   enable-randomized-wait:     wait is then spread +/- randomized-wait-factor
+        # With 500ms / 2 / 0.2: retry 1 waits 400-600ms, retry 2 waits 800-1200ms.
+        enable-exponential-backoff: true
         exponential-backoff-multiplier: 2
+        enable-randomized-wait: true
         randomized-wait-factor: 0.2
         ignore-exceptions:
           - java.lang.IllegalArgumentException
