@@ -34,7 +34,7 @@ public final class LiminalSonosClientFactory {
     private LiminalSonosClientFactory() {
     }
 
-    public static SonosClient withRestTemplate(SonosClientConfig config, RestTemplate restTemplate) {
-        return new SonosClient(config, restTemplate);
+    public static LiminalSonosClient withRestTemplate(SonosClientConfig config, RestTemplate restTemplate) {
+        return new LiminalSonosClient(config, restTemplate);
     }
 }
