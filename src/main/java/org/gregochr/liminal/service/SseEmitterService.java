@@ -1,6 +1,9 @@
 package org.gregochr.liminal.service;
 
-import tools.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -18,7 +21,14 @@ public class SseEmitterService {
 
     private final Map<Long, Set<SseEmitter>> emitters = new ConcurrentHashMap<>();
     private final Map<Long, String> usernames = new ConcurrentHashMap<>();
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // Built by hand, so java.time support must be registered by hand: a bare Jackson 2
+    // ObjectMapper throws on LocalTime / Instant. No payload carries one today, but the
+    // Jackson 3 mapper this replaced handled them, and an SSE event that fails to serialise
+    // is only logged. Dates as ISO strings, matching Spring Boot's own mapper.
+    private final ObjectMapper objectMapper = JsonMapper.builder()
+            .addModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
 
     public SseEmitter createEmitter(Long userId, String username) {
         SseEmitter emitter = new SseEmitter(0L); // no timeout — we manage via heartbeat
