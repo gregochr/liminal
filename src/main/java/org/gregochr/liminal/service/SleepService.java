@@ -371,10 +371,15 @@ public class SleepService {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.info("Sleep interrupted — user={}", username);
-        } catch (Exception e) {
-            log.error("Sleep failed — user={}: {}", username, e.getMessage(), e);
+        // Throwable for the same reason as AlarmJob's wake handler: a linkage Error is not an
+        // Exception, so this handler would not have run when the vendored Sonos client met
+        // Spring Framework 7 — the ramp would die without ever emitting sleep:failed, and the
+        // finally block below would still tear the session down, leaving the UI showing a fade
+        // that is not running.
+        } catch (Throwable t) {
+            log.error("Sleep failed — user={}: {}", username, t.getMessage(), t);
             sseEmitterService.sendToUser(userId, "sleep:failed",
-                    Map.of("error", String.valueOf(e.getMessage())));
+                    Map.of("error", String.valueOf(t.getMessage())));
         } finally {
             // Every exit path, not just normal completion. This used to sit at the end of the
             // happy path only, so a user-stop returned early and left the ramp context

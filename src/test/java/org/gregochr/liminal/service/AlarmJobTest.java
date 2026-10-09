@@ -106,6 +106,61 @@ class AlarmJobTest {
     }
 
     @Test
+    void executeInternal_sendsPushNotificationWhenPlaybackFailsWithALinkageError() throws Exception {
+        // Regression: a dependency upgrade left the vendored Sonos client throwing
+        // IncompatibleClassChangeError on every call. That is an Error, not an Exception, so a
+        // catch (Exception) handler never ran — the alarm failed with NO push notification and
+        // NO wake:failed event, while the finally block still disabled the one-off alarm, so it
+        // was recorded as having fired. An alarm that does not play is survivable; one that does
+        // not play and tells nobody is the failure this app exists to prevent.
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        doThrow(new IncompatibleClassChangeError(
+                        "Class org.springframework.http.HttpHeaders does not implement "
+                                + "the requested interface org.springframework.util.MultiValueMap"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        job.executeInternal(ctx);
+
+        verify(notificationService).notifyAlarmFailure(eq(USER_ID), eq(ALARM_ID),
+                contains("does not implement the requested interface"));
+    }
+
+    @Test
+    void executeInternal_emitsWakeFailedEventWhenPlaybackFailsWithALinkageError() throws Exception {
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        doThrow(new NoSuchMethodError("org.gregochr.sonos.SonosClient.startStream"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        job.executeInternal(ctx);
+
+        verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:failed"),
+                eq(Map.of("alarmId", ALARM_ID,
+                        "reason", "org.gregochr.sonos.SonosClient.startStream")));
+    }
+
+    @Test
+    void executeInternal_namesTheErrorClassWhenALinkageErrorCarriesNoMessage() throws Exception {
+        // describeFailure falls back to the class name. For a linkage Error that fallback is
+        // the only diagnostic the user gets, so it must not read as a blank failure.
+        Alarm alarm = buildAlarm(10, 12, 1);
+        JobExecutionContext ctx = mockContext(ALARM_ID);
+        when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
+        when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(classicFmConfig()));
+        doThrow(new NoClassDefFoundError())
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        job.executeInternal(ctx);
+
+        verify(notificationService).notifyAlarmFailure(USER_ID, ALARM_ID, "NoClassDefFoundError");
+    }
+
+    @Test
     void executeInternal_emitsWakeFailedEventWhenPlaybackFails() throws Exception {
         Alarm alarm = buildAlarm(10, 12, 1);
         JobExecutionContext ctx = mockContext(ALARM_ID);

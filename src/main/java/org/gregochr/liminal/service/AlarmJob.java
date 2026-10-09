@@ -103,11 +103,19 @@ public class AlarmJob extends QuartzJobBean {
                     alarmId, userId, targetVol, sseEmitterService.getEmitterCount(userId));
             sseEmitterService.sendToUser(userId, "wake:stopped",
                     Map.of("alarmId", alarmId, "reason", "complete"));
-        } catch (Exception e) {
-            log.error("Wake failed — alarmId={}, userId={}: {}", alarmId, userId, e.getMessage(), e);
-            notifyWakeFailure(userId, alarmId, e);
+        // Throwable, not Exception, deliberately. A linkage Error is exactly the kind of
+        // failure that must still reach the user, and it is not an Exception: when the
+        // vendored sonos-java-client met Spring Framework 7, every Sonos call threw
+        // IncompatibleClassChangeError, this handler did not run, and the alarm failed with
+        // no push notification and no wake:failed event — while the finally block below
+        // still disabled the one-off alarm, so it was recorded as having fired. An alarm
+        // that does not play is survivable; one that does not play and tells nobody is the
+        // failure this app exists to prevent, so the net is cast as wide as the JVM allows.
+        } catch (Throwable t) {
+            log.error("Wake failed — alarmId={}, userId={}: {}", alarmId, userId, t.getMessage(), t);
+            notifyWakeFailure(userId, alarmId, t);
             sseEmitterService.sendToUser(userId, "wake:failed",
-                    Map.of("alarmId", alarmId, "reason", describeFailure(e)));
+                    Map.of("alarmId", alarmId, "reason", describeFailure(t)));
         } finally {
             schedulerService.clearActive(alarmId);
             if (alarm.getAlarmType() == AlarmType.ONE_OFF) {
@@ -150,7 +158,7 @@ public class AlarmJob extends QuartzJobBean {
      * this only adds a line saying the alert could not be delivered, which is itself
      * diagnostic: it means the user was told nothing at all.
      */
-    private void notifyWakeFailure(Long userId, Long alarmId, Exception cause) {
+    private void notifyWakeFailure(Long userId, Long alarmId, Throwable cause) {
         if (notificationService == null) {
             log.error("Wake failure NOT notified — alarmId={}, userId={}: no NotificationService wired",
                     alarmId, userId);
@@ -158,15 +166,15 @@ public class AlarmJob extends QuartzJobBean {
         }
         try {
             notificationService.notifyAlarmFailure(userId, alarmId, describeFailure(cause));
-        } catch (Exception e) {
+        } catch (Throwable e) {
             log.error("Wake failure NOT notified — alarmId={}, userId={}: push failed: {}",
                     alarmId, userId, e.getMessage(), e);
         }
     }
 
-    private static String describeFailure(Exception e) {
-        String msg = e.getMessage();
-        return (msg == null || msg.isBlank()) ? e.getClass().getSimpleName() : msg;
+    private static String describeFailure(Throwable t) {
+        String msg = t.getMessage();
+        return (msg == null || msg.isBlank()) ? t.getClass().getSimpleName() : msg;
     }
 
     void startPlaybackForAlarm(Alarm alarm, PlaybackConfig config) {

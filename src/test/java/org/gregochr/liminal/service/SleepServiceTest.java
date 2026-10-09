@@ -54,6 +54,30 @@ class SleepServiceTest {
     // -- runSleepRamp --
 
     @Test
+    void runSleepRamp_reportsALinkageErrorInsteadOfDyingSilently() {
+        // Regression: a dependency upgrade left the vendored Sonos client throwing
+        // IncompatibleClassChangeError on every call. That is an Error, not an Exception, so the
+        // handler that emits sleep:failed never ran — the ramp died while the finally block still
+        // tore the session down, leaving the UI showing a fade that was not running. The user
+        // goes to bed believing the music will stop.
+        PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
+        config.setSleepRampMinutes(5);
+
+        doThrow(new IncompatibleClassChangeError(
+                        "Class org.springframework.http.HttpHeaders does not implement "
+                                + "the requested interface org.springframework.util.MultiValueMap"))
+                .when(sonosPlaybackService).startPlayback(any(), any(), any());
+
+        service.markActive(1L);
+        service.runSleepRamp(1L, "testuser", config);
+
+        verify(sseEmitterService).sendToUser(eq(1L), eq("sleep:failed"), argThat(payload ->
+                String.valueOf(((java.util.Map<?, ?>) payload).get("error"))
+                        .contains("does not implement the requested interface")));
+        verify(sseEmitterService, never()).sendToUser(eq(1L), eq("sleep:stopped"), any());
+    }
+
+    @Test
     void runSleepRamp_startsPlaybackAndRampsDownFromCurrentVolume() {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
