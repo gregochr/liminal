@@ -19,6 +19,22 @@ updates:
     ignore:
       - dependency-name: "org.gregochr:sonos-java-client"
       - dependency-name: "org.gregochr:hue-java-client"
+      # DO NOT REMOVE without reading this. Spring Boot 4 (Spring Framework 7) breaks Sonos
+      # completely, and nothing in the unit suite notices.
+      #
+      # sonos-java-client 0.1.1 is a vendored jar with no source anywhere, compiled against
+      # Spring Framework 6. Its bytecode calls HttpEntity.<init>(MultiValueMap) passing an
+      # HttpHeaders. Spring Framework 7 removed `HttpHeaders implements MultiValueMap`, so every
+      # SonosClient call dies with IncompatibleClassChangeError before it reaches the network.
+      # Sonos is the only playback path this app has ever had working, so the alarm would not
+      # play. Dependabot PR #20 bumped the parent from 3.3.5 to 4.1.1 and shipped exactly that;
+      # CI stayed green because every Sonos test mocks SonosClient.
+      #
+      # SonosClientLinkageIT now fails loudly if it happens again. Lift this ignore only once
+      # sonos-java-client has been rebuilt against Spring 7 (or replaced) and that IT passes on
+      # the new parent. Stays on the 3.x line (3.5.x) until then.
+      - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
+        update-types: ["version-update:semver-major"]
 
   # Frontend.
   #
