@@ -2,6 +2,7 @@ package org.gregochr.liminal.controller;
 
 import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.service.SonosEventReplayGuard;
 import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.sonos.SonosSignatureVerifier;
 import org.gregochr.sonos.autoconfigure.SonosProperties;
@@ -18,14 +19,17 @@ public class SonosCallbackController {
 
     private final SonosSignatureVerifier signatureVerifier;
     private final SonosEventService eventService;
+    private final SonosEventReplayGuard replayGuard;
     private final SonosProperties properties;
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     public SonosCallbackController(SonosSignatureVerifier signatureVerifier,
                                    SonosEventService eventService,
-                                   SonosProperties properties) {
+                                   SonosProperties properties,
+                                   SonosEventReplayGuard replayGuard) {
         this.signatureVerifier = signatureVerifier;
         this.eventService = eventService;
+        this.replayGuard = replayGuard;
         this.properties = properties;
     }
 
@@ -59,6 +63,14 @@ public class SonosCallbackController {
             log.warn("Sonos event signature invalid — rejecting (seqId={}, namespace={}, targetValue={})",
                     seqId, namespace, targetValue);
             return ResponseEntity.status(401).build();
+        }
+
+        // Freshness AFTER the signature check, deliberately: an unsigned event must never be
+        // able to advance the high-water mark and thereby suppress genuine ones.
+        if (!replayGuard.isFresh(targetValue, namespace, seqId)) {
+            // 200, not an error. Sonos retries on a failure status, and a replayed event is
+            // not something a retry fixes — the event has already been handled.
+            return ResponseEntity.ok().build();
         }
 
         // Return 200 immediately — Sonos requires response within 1 second
