@@ -14,5 +14,9 @@ export default defineConfig({
     // for months; the same must not be possible here.
     passWithNoTests: false,
     restoreMocks: true,
+    // vi.fn() mocks (module mocks for api.js and friends) keep their calls and
+    // implementations between tests unless told otherwise, which makes a test pass or
+    // fail depending on which ran before it.
+    mockReset: true,
   },
 })

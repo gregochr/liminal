@@ -5,6 +5,7 @@ import StreamPicker from '../components/StreamPicker.jsx';
 import DevicePicker from '../components/DevicePicker.jsx';
 import DuskCurveGraph from '../components/DuskCurveGraph.jsx';
 import HueLightPicker from '../components/HueLightPicker.jsx';
+import { useNotify } from '../notify/useNotify.js';
 
 export default function SettingsScreen({ playbackConfig, onConfigUpdate, currentUser, onLogout }) {
   const [healthStatus, setHealthStatus] = useState('checking');
@@ -27,6 +28,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
   const [hueAppKeyInput, setHueAppKeyInput] = useState('');
 
   const cfg = playbackConfig || {};
+  const notify = useNotify();
 
   const checkHealth = async () => {
     setHealthStatus('checking');
@@ -38,8 +40,12 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
     try {
       const d = await configApi.devices();
       setDevices(d || []);
-    } catch {
+    } catch (e) {
       setDevices([]);
+      notify.backgroundFailed("Couldn't load your speakers", e, {
+        key: 'load-devices',
+        consequence: 'The device list may be empty or out of date.',
+      });
     }
   };
 
@@ -47,8 +53,11 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
     try {
       const h = await configApi.households();
       setHouseholds(h || []);
-    } catch {
+    } catch (e) {
       setHouseholds([]);
+      notify.backgroundFailed("Couldn't load your Sonos households", e, {
+        key: 'load-households',
+      });
     }
   };
 
@@ -56,8 +65,11 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
     try {
       const r = await configApi.hueRooms();
       setHueRooms(r || []);
-    } catch {
+    } catch (e) {
       setHueRooms([]);
+      notify.backgroundFailed("Couldn't load your Hue rooms", e, {
+        key: 'load-hue-rooms',
+      });
     }
   };
 
@@ -83,8 +95,12 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       onConfigUpdate();
       if (enabled) loadHueRooms();
     } catch (e) {
-      if (e.status === 409) alert('Configure Hue bridge IP and app key first.');
-      console.error('Toggle Hue failed:', e);
+      notify.actionFailed(`Couldn't turn Philips Hue ${enabled ? 'on' : 'off'}`, e, {
+        // A 409 is the server saying the bridge isn't configured, which is more useful
+        // spelled out than as "Conflict". It replaces a blocking alert().
+        detail: e.status === 409 ? 'Set the Hue bridge IP and app key first.' : undefined,
+        consequence: 'Your lights setting was not changed.',
+      });
     }
   };
 
@@ -104,7 +120,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       onConfigUpdate();
       loadHueRooms();
     } catch (e) {
-      console.error('Configure Hue failed:', e);
+      notify.actionFailed("Couldn't save the Hue bridge", e, {
+        consequence: 'The bridge settings were not saved.',
+      });
     }
   };
 
@@ -114,7 +132,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setShowHueLightPicker(false);
       onConfigUpdate();
     } catch (e) {
-      console.error('Save Hue rooms failed:', e);
+      notify.actionFailed("Couldn't save your Hue rooms", e, {
+        consequence: 'Your room selection was not saved.',
+      });
     }
   };
 
@@ -125,7 +145,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       onConfigUpdate();
       loadDevices();
     } catch (e) {
-      console.error('Set household failed:', e);
+      notify.actionFailed("Couldn't switch Sonos household", e, {
+        consequence: 'The household was not changed.',
+      });
     }
   };
 
@@ -134,7 +156,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       await configApi.toggleSonos(enabled);
       onConfigUpdate();
     } catch (e) {
-      console.error('Toggle Sonos failed:', e);
+      notify.actionFailed(`Couldn't turn Sonos ${enabled ? 'on' : 'off'}`, e, {
+        consequence: 'Your Sonos setting was not changed.',
+      });
     }
   };
 
@@ -143,10 +167,10 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       await configApi.toggleSpotify(enabled);
       onConfigUpdate();
     } catch (e) {
-      if (e.status === 409) {
-        alert('Connect Spotify first via OAuth.');
-      }
-      console.error('Toggle Spotify failed:', e);
+      notify.actionFailed(`Couldn't turn Spotify ${enabled ? 'on' : 'off'}`, e, {
+        detail: e.status === 409 ? 'Connect Spotify first.' : undefined,
+        consequence: 'Your Spotify setting was not changed.',
+      });
     }
   };
 
@@ -168,7 +192,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setShowDevicePicker(false);
       onConfigUpdate();
     } catch (e) {
-      console.error('Save devices failed:', e);
+      notify.actionFailed("Couldn't save your playback device", e, {
+        consequence: 'Alarms and Sleep will keep using the previous device.',
+      });
     }
   };
 
@@ -183,7 +209,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setShowWakeStreamPicker(false);
       onConfigUpdate();
     } catch (e) {
-      console.error('Save wake stream failed:', e);
+      notify.actionFailed("Couldn't save the wake-up stream", e, {
+        consequence: 'Alarms will keep using the previous stream.',
+      });
     }
   };
 
@@ -198,7 +226,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setShowSleepStreamPicker(false);
       onConfigUpdate();
     } catch (e) {
-      console.error('Save sleep stream failed:', e);
+      notify.actionFailed("Couldn't save the sleep stream", e, {
+        consequence: 'Sleep will keep using the previous stream.',
+      });
     }
   };
 
@@ -212,7 +242,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
       setShowSleepEdit(false);
       onConfigUpdate();
     } catch (e) {
-      console.error('Save sleep defaults failed:', e);
+      notify.actionFailed("Couldn't save the sleep fade", e, {
+        consequence: 'The fade duration was not changed.',
+      });
     }
   };
 
@@ -229,7 +261,9 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
           });
           await notificationsApi.subscribe(sub.toJSON());
         } catch (e) {
-          console.error('Push subscribe failed:', e);
+          notify.actionFailed("Couldn't set up failure alerts on this device", e, {
+            consequence: "You won't be notified if an alarm fails to play.",
+          });
         }
       }
     }
@@ -450,7 +484,11 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
                       try {
                         await configApi.update({ ...cfg, sleepFadeCurve: curve, sleepRampMinutes: newRamp });
                         onConfigUpdate();
-                      } catch (e) { console.error('Save fade curve failed:', e); }
+                      } catch (e) {
+                        notify.actionFailed("Couldn't save the fade curve", e, {
+                          consequence: 'The fade curve was not changed.',
+                        });
+                      }
                     }}>
                     {curve === 'LINEAR' ? 'Simple' : 'Advanced'}
                     {curve === 'LOGARITHMIC' && (

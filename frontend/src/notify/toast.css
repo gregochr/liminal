@@ -1,0 +1,85 @@
+/* Notifications (see NotifyProvider.jsx) */
+.toast-region {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 0; right: 0;
+  /* Above the modal overlay (200): a failed Save inside a modal must be visible there. */
+  z-index: 400;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 0 12px;
+  /* The region spans the screen; only the toasts themselves take taps. */
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  width: 100%; max-width: 456px;
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 12px 12px 14px;
+  border-radius: var(--radius);
+  animation: toastIn 0.25s ease;
+}
+@keyframes toastIn { from { transform: translateY(-12px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+
+.toast-icon {
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.toast-body { flex: 1; min-width: 0; }
+.toast-title { font-size: 14px; font-weight: 600; line-height: 1.3; }
+.toast-detail { font-size: 13px; line-height: 1.4; margin-top: 2px; overflow-wrap: anywhere; }
+.toast-consequence { font-size: 13px; font-weight: 500; line-height: 1.4; margin-top: 4px; }
+.toast-meta {
+  display: flex; align-items: center; gap: 12px;
+  font-size: 11px; margin-top: 6px; letter-spacing: 0.2px;
+}
+.toast-retry {
+  background: none; border: none; padding: 0;
+  font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 600;
+  cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.toast-dismiss {
+  width: 28px; height: 28px;
+  border-radius: 50%; border: none;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; flex-shrink: 0;
+}
+
+/* A failed action: the same dark slate as the Sleep card, with the Stop button's red.
+   Stays until dismissed. */
+.toast-action {
+  background: #2D3748;
+  color: #FFFFFF;
+  border-left: 4px solid #E53E3E;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.06), var(--shadow-lg);
+}
+.toast-action .toast-icon { background: #E53E3E; color: #FFFFFF; }
+.toast-action .toast-detail { color: rgba(255,255,255,0.78); }
+.toast-action .toast-consequence { color: var(--accent); }
+.toast-action .toast-meta { color: rgba(255,255,255,0.5); }
+.toast-action .toast-retry { color: var(--accent); }
+.toast-action .toast-dismiss { background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.75); }
+.toast-action .toast-dismiss:hover { background: rgba(255,255,255,0.2); }
+
+/* Failed background refreshes: ONE light card with an amber edge, one row per failure. It
+   reports and gets out of the way, and each row clears itself. */
+.toast-background {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  box-shadow: var(--shadow-lg);
+}
+.toast-background .toast-icon { background: rgba(196,168,130,0.25); color: var(--accent-dark); }
+.notice-row { display: flex; align-items: flex-start; gap: 8px; }
+.notice-row + .notice-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.notice-text { flex: 1; min-width: 0; }
+.toast-background .toast-title { font-size: 13px; font-weight: 500; }
+.toast-background .toast-detail { font-size: 12px; color: var(--text-secondary); }
+.toast-background .toast-dismiss { background: var(--surface-2); color: var(--text-secondary); }
+.toast-background .toast-dismiss:hover { background: var(--border); }
+.toast-dismiss-sm { width: 24px; height: 24px; margin: -2px -4px 0 0; }
