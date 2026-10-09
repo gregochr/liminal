@@ -59,6 +59,51 @@ cron expression string. A test that checks the string contains a timezone proves
 about when Quartz fires. Cover a RECURRING 07:00 alarm inside BST and inside GMT, and a
 ONE_OFF inside BST.
 
+### Fixed in #87 (open, not merged)
+
+`liminal.timezone` (`SchedulingProperties`, env `LIMINAL_TIMEZONE`, default `Europe/London`),
+typed as a `ZoneId` so a bad value fails startup. Applied via `.inTimeZone(...)` on cron
+triggers and in place of `systemDefault()` for one-offs. `TZ` is set in Docker as cosmetic
+only, with comments saying so. 513 unit + 10 integration tests, gate untouched, CI green.
+
+**The reconciliation trap turned out not to apply.** `AlarmReconciler` calls `scheduleAlarm`
+for every enabled alarm, and `scheduleAlarm` already does `checkExists` → `deleteJob` →
+`scheduleJob`. So it rebuilds rather than skips, and the first boot after deploy replaces
+every stale UTC trigger. "Idempotent" in its javadoc means no duplicates, not no-op. Snoozes
+live in a different job and group (`snooze-<id>` / `snooze`) so the rebuild does not touch
+them. Pinned by two integration tests: a planted stale UTC trigger is replaced with a London
+one, and a snooze still counting down survives startup reconcile.
+
+Dusk fade is unaffected — `startFade` uses `Instant.now()` and the step calculator only adds
+millisecond offsets, so no zone appears in that path.
+
+### DST changeover behaviour — established, was recorded as untested
+
+Probed directly against Quartz 2.5.2 `CronExpression` with the London zone, which is the
+same mechanism `.inTimeZone()` uses. Using 2027 (spring forward 28 Mar, fall back 31 Oct):
+
+| Alarm | Behaviour |
+|---|---|
+| 07:00 weekdays, either side of spring forward | Correct — fires 07:00 local, `+01:00`. The realistic wake time is safe |
+| 01:30 daily, spring-forward day | **Silently skipped.** Next fire jumps from 27 Mar to 29 Mar — 01:30 does not exist on 28 Mar, so that morning has no alarm |
+| 01:30 daily, fall-back day | Fires **once**, at the second 01:30 (`01:30Z`). No double fire |
+| 02:30 daily, spring-forward day | Correct — 02:30 exists after the jump |
+
+So there is no double-fire hazard, and the only residual defect is that **an alarm set
+between 01:00 and 01:59 does not fire at all on spring-forward morning** — once a year,
+silently. Not worth blocking #87 for: it is pre-existing, it does not affect any plausible
+wake time, and the fix would be a deliberate choice about what "01:30 on a day without an
+01:30" should mean. Recorded rather than left as an unknown.
+
+### Worth a reviewer's eye in #87
+
+`pom.xml` now pins both surefire and failsafe JVMs to `-Duser.timezone=UTC`, matching the
+production container. It is a build-wide test-environment change, and it is the right one:
+this machine is in London, so the bug was invisible here, and the integration test needs a
+deterministic zone. Setting the zone inside the test instead corrupted the `LocalTime`
+round-trip through H2 (alarm times read an hour off), which is why it is pinned at the JVM
+level.
+
 ---
 
 ## 2. Retry backoff and jitter are inactive, and the docs describe them as working
