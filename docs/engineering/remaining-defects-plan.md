@@ -1,0 +1,182 @@
+# Remaining defects plan
+
+> **Status (2026-10-09): opened.** The four items here are what survived the reliability
+> plan (`defect-fix-plan.md`, all 7 fixed) and the security plan (`security-fix-plan.md`,
+> all 10 fixed). None of them was in either sequence — they were found by the August
+> architecture review, recorded in CLAUDE.md's "Known gaps", and then never scheduled.
+
+Re-verified against `78a6e3c` on 2026-10-09 by executing the build and reading the
+source, not carried forward on trust from the August review.
+
+Same working rules as the two plans before it:
+
+1. **One defect, one PR.** Individually reviewable, individually revertable.
+2. **A test that fails without the fix.** State in the PR body which test fails on
+   unmodified `main`. If none does, the fix is not covered.
+3. **Never lower a gate.** JaCoCo is 80% line / 80% branch. Add tests instead.
+4. **Read `test-standards.md` first.** It is binding, not advisory.
+
+---
+
+## 1. No timezone is set anywhere — **high, and the only remaining silent-wrong-time failure**
+
+A 07:00 alarm fires at 08:00 local through British Summer Time. Nothing logs or notifies,
+because from the JVM's point of view it fired exactly on time, so the logs, the health
+check and the new wake-failure notification all stay quiet.
+
+Verified today:
+
+- No `TZ` in `Dockerfile` or `docker-compose.yml`. The runtime image is
+  `eclipse-temurin:25-jre-alpine`, which defaults to UTC.
+- `SchedulerService.buildCronTrigger()` builds `"0 %d %d ? * %s"` with no
+  `.inTimeZone(...)`.
+- `SchedulerService.buildOneOffTrigger()` uses `ZoneId.systemDefault()`, which is that
+  same UTC.
+
+The fix is an explicit `liminal.timezone` property applied to both trigger builders, with
+`TZ` set in Docker as well so log timestamps read local. **The property is the fix and
+`TZ` is cosmetic.** Relying on the container environment alone means a later deployment
+change silently moves every alarm in the system — the same class of invisible failure as
+the bug.
+
+### The trap that makes this fix silently not work in production
+
+Quartz now uses a JDBC job store, so triggers persist. **Every trigger in a deployed
+database was built in UTC.** The startup reconciliation pass was deliberately written to
+be idempotent, which means that if it skips alarms whose trigger already exists, a
+deployed instance keeps its stale UTC triggers forever and this fix does nothing where it
+matters.
+
+So reconciliation probably has to *rebuild* rather than skip — decided deliberately, and
+without destroying pending snoozes (one-shot jobs in a different trigger group) or
+weakening `withMisfireHandlingInstructionDoNothing()`, which exists so a missed 07:00
+alarm is never blasted out at 09:00.
+
+### Tests
+
+Assert on the **computed next fire time** via `Trigger.getFireTimeAfter(...)`, not on the
+cron expression string. A test that checks the string contains a timezone proves nothing
+about when Quartz fires. Cover a RECURRING 07:00 alarm inside BST and inside GMT, and a
+ONE_OFF inside BST.
+
+---
+
+## 2. Retry backoff and jitter are inactive, and the docs describe them as working
+
+`application.yml:94-105` sets `exponential-backoff-multiplier: 2` and
+`randomized-wait-factor: 0.2`, but Resilience4j ignores both unless
+`enable-exponential-backoff: true` and `enable-randomized-wait: true` are also present —
+and they are not. The Spotify retry is three attempts at a flat 500ms.
+
+Two lines of YAML. It is on this list rather than dismissed as trivial because CLAUDE.md
+documents exponential backoff with jitter as a feature, so the next person to reason about
+retry behaviour reasons from something untrue.
+
+### Tests
+
+The honest test is on the **Resilience4j configuration itself** — resolve the `spotify`
+retry config from the registry and assert the interval function actually produces
+increasing, jittered waits. Asserting "three attempts happened" passes both before and
+after the fix and is therefore worthless here. Jitter makes exact values untestable, so
+assert bounds: attempt *n*'s wait must exceed attempt *n−1*'s, within the ±20% band.
+
+Also correct the CLAUDE.md caveat once the behaviour matches the claim.
+
+---
+
+## 3. Circuit breakers sit above libraries that swallow errors — **worse than first recorded**
+
+The August review recorded this as a metrics problem: breakers record success on failure
+and never open, so the `CallNotPermittedException` handlers written to catch them are
+unreachable. Re-verification today found a **user-visible consequence**, and corrected one
+detail of the original finding.
+
+### What is actually true (verified 2026-10-09)
+
+**Sonos — read methods only.** `SonosClient.startStream`, `setVolume` and `pause` return
+`void` and do throw, so the breaker *does* see write failures. The original finding was
+too broad. But `getVolume` and `isPlaying` each carry an internal
+`catch (java.lang.Exception)` — confirmed from the bytecode exception tables in
+`sonos-java-client` 0.1.1 — and return `0` / `false`.
+
+**Hue — every call.** `HueService.setBrightness` and `setOn` receive `ok == false` from
+`hue-java-client` 1.0.2, log a warning, and return normally. The enclosing
+`@CircuitBreaker(name = "hue")` records a success.
+
+### The consequence that raises the severity
+
+`SleepService.verifyPlayback` (line ~446) treats `isPlaying() == false` as "playback
+dropped". It emits `playback:dropped` to the UI and **calls `startPlayback`**.
+
+So a transient Sonos API error during a sleep ramp is indistinguishable from the speaker
+genuinely stopping, and the recovery path fires: **the music audibly restarts** at
+whatever volume the ramp has reached, for someone who is trying to fall asleep. The
+breaker meanwhile recorded a success and will never open.
+
+The inverse path fails safe, for the record: `startSleep` (line ~228) skips
+`startPlayback` when `isPlaying()` returns true, and an error returns `false`, so an error
+there causes a start rather than a silent no-op.
+
+### How to fix it
+
+Translate a swallowed failure into an exception *inside* the breaker boundary so the
+breaker records it — then catch at the call site, because the existing contract that a
+missed Hue step must never interrupt the sleep flow still holds. Getting that boundary
+right is the whole job: throwing without catching turns a cosmetic light failure into a
+broken sleep ramp, which is worse than the defect.
+
+For `isPlaying` specifically, a three-state result (playing / not playing / unknown) is
+worth considering over a boolean, so "unknown" stops triggering recovery.
+
+### Tests
+
+An error from the client must open the breaker after the configured threshold, and
+`verifyPlayback` must **not** restart playback when the check errored rather than
+genuinely returning "stopped". That second test is the one that matters.
+
+---
+
+## 4. The frontend swallows every failure into the console
+
+32 `console.error` sites across `frontend/src`; only `LoginScreen.jsx` holds any
+user-visible error state.
+
+Not cosmetic. This is the defect that hid a total outage: from the 15 March 2026 release
+until 27 August, every recurring alarm save failed with a 400 and the modal simply sat
+there, because `saveAlarm`'s catch block only called `console.error`. Five months, and one
+visible message would have caught it on day one.
+
+Live today: Sonos is down, the user taps the moon to start Sleep, nothing visible happens,
+and they go to bed assuming the fade is running. The backend now pushes a notification
+when a *wake* alarm fails; the sleep and settings paths are still silent.
+
+One shared mechanism — a context provider plus a hook — with all 32 sites routed through
+it. Not per-screen error state, and no new UI dependency. A failed action must read
+differently from a failed background refresh; blocking the screen because a device-list
+refresh failed would be worse than the current silence.
+
+### This one needs a test harness first
+
+**There is no frontend test runner at all** — no Vitest, no Jest, no test files, nothing
+in `package.json` beyond `dev` / `build` / `lint` / `preview`. So this lands as two PRs:
+the harness (Vitest + Testing Library, wired into `ci.yml`, with smoke tests so it is
+demonstrably running), then the error surface on top.
+
+The harness ships with real tests deliberately. This repo already has a cautionary case of
+Failsafe and Testcontainers being fully configured and running against **zero** `*IT.java`
+files for months while the build reported green.
+
+Tests must drive the failure through a screen, not assert that a toast component renders
+in isolation. Minimum: the Sleep start path and the alarm save path.
+
+---
+
+## Not in this plan
+
+The three structural items — JPA entities as the wire format, the two divergent ramp
+implementations, and in-process state blocking V1 clustering — are refactors, and
+refactoring is what the hardened suite now makes safe. They should follow these four.
+
+The DTO work is the one with a queue behind it: four separate fixes (`@JsonIgnore`, owner
+from the principal, a `WRITE_ONLY` field, two null guards) have now each patched a symptom
+of that single cause.
