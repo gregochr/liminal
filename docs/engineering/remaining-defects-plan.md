@@ -171,6 +171,42 @@ in isolation. Minimum: the Sleep start path and the alarm save path.
 
 ---
 
+## 5. The doc pass — closes this plan
+
+**Do this once, after all four fixes above have landed. Not incrementally as each merges.**
+
+CLAUDE.md is currently stale in the opposite direction from August: it was ahead of the code
+and described defects as working features, and it is now behind the code and describes fixed
+defects as open. Specifically, as of `78a6e3c` it still carries:
+
+- a `### ⚠️ Alarms do not survive a restart` section, fixed in #41
+- a "Known gaps" table of eleven entries, **seven of which are fixed** (#41, #42, #43/#44,
+  #45, #49, #50, #51)
+- test counts and coverage figures from before the hardening phases
+
+Four Known gaps entries are still true and should be all that survives: the timezone, the
+inactive retry flags, the breakers above error-swallowing reads, and the frontend's missing
+error surface — i.e. exactly items 1–4 of this plan, so after they land the section reduces
+to the structural causes alone.
+
+AGENTS.md needs the same pass, for the reason it was written: so an external review spends
+its findings on real defects instead of re-deriving that the docs are wrong, and so it does
+not accept a stale doc as evidence that a genuine bug is deliberate.
+
+On the pass: re-measure every number quoted rather than carrying it forward. The August
+review found the coverage gate silently failing at 74%/59% while this repo's own docs claimed
+it was met, which is the precedent for not trusting a quoted figure.
+
+### Why one pass and not seven
+
+Three partial passes leave the file wrong in between and cost three reviews. A single pass
+after the batch is cheaper and is never half-true. The cost of a stale file here is not
+tidiness: it is what a reviewer, human or AI, reads as ground truth, and a "Known gaps" table
+listing fixed defects as open invites the next session to re-fix them, or to accept a real
+regression as a known gap.
+
+---
+
 ## Not in this plan
 
 The three structural items — JPA entities as the wire format, the two divergent ramp
