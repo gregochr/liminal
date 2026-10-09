@@ -38,6 +38,12 @@ spring:
       org.quartz.jobStore.misfireThreshold: 60000
       org.quartz.scheduler.instanceId: AUTO
 
+# Zone in which alarm wall-clock times ("07:00") are interpreted. Explicit on purpose: the JVM
+# default is UTC in a container, which fired every alarm an hour late during British Summer
+# Time. Do not rely on TZ for this — see SchedulingProperties.
+liminal:
+  timezone: ${LIMINAL_TIMEZONE:Europe/London}
+
 sonos:
   client-id: ${SONOS_CLIENT_ID:}
   client-secret: ${SONOS_CLIENT_SECRET:}

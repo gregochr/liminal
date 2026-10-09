@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service;
 
+import org.gregochr.liminal.config.SchedulingProperties;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;
@@ -57,7 +58,7 @@ class SchedulerServiceTest {
     @BeforeEach
     void setUp() {
         service = new SchedulerService(scheduler, sonosPlaybackService, spotifyPlaybackService, configRepository,
-                alarmRepository, sseEmitterService);
+                alarmRepository, sseEmitterService, new SchedulingProperties());
     }
 
     // -- Scheduling --

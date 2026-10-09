@@ -2,6 +2,7 @@ package org.gregochr.liminal.service;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.config.SchedulingProperties;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;
@@ -31,6 +32,7 @@ public class SchedulerService {
     private final PlaybackConfigRepository configRepository;
     private final AlarmRepository alarmRepository;
     private final SseEmitterService sseEmitterService;
+    private final ZoneId alarmZone;
 
     private final Map<Long, WakeRampState> activeAlarms = new ConcurrentHashMap<>();
     private final Map<Long, JobKey> pendingSnoozes = new ConcurrentHashMap<>();
@@ -55,13 +57,17 @@ public class SchedulerService {
                             SpotifyPlaybackService spotifyPlaybackService,
                             PlaybackConfigRepository configRepository,
                             AlarmRepository alarmRepository,
-                            SseEmitterService sseEmitterService) {
+                            SseEmitterService sseEmitterService,
+                            SchedulingProperties schedulingProperties) {
         this.scheduler = scheduler;
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.configRepository = configRepository;
         this.alarmRepository = alarmRepository;
         this.sseEmitterService = sseEmitterService;
+        this.alarmZone = schedulingProperties.getTimezone();
+        log.info("Alarm times are interpreted in {} (JVM default zone is {}, which is not used)",
+                alarmZone, ZoneId.systemDefault());
     }
 
     // -- Job registration --
@@ -87,10 +93,17 @@ public class SchedulerService {
         }
 
         scheduler.scheduleJob(jobDetail, trigger);
-        log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min{}",
+        log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, zone={}, nextFire={}{}",
                 alarm.getId(), alarm.getAlarmType(), alarm.getWakeTime(),
                 alarm.getDays(), alarm.getStartVolume(), alarm.getTargetVolume(),
-                alarm.getRampDurationMinutes(), replaced ? " (replaced existing)" : "");
+                alarm.getRampDurationMinutes(), alarmZone,
+                nextFireLocal(trigger), replaced ? " (replaced existing)" : "");
+    }
+
+    /** Next firing rendered in the alarm zone, so a wrong-zone trigger is visible in the log. */
+    private String nextFireLocal(Trigger trigger) {
+        Date next = trigger.getFireTimeAfter(new Date());
+        return next == null ? "none" : next.toInstant().atZone(alarmZone).toString();
     }
 
     public void unscheduleAlarm(Long alarmId) throws SchedulerException {
@@ -344,7 +357,7 @@ public class SchedulerService {
 
         Instant fireTime = alarm.getDate()
                 .atTime(time)
-                .atZone(ZoneId.systemDefault())
+                .atZone(alarmZone)
                 .toInstant();
 
         return TriggerBuilder.newTrigger()
@@ -369,7 +382,11 @@ public class SchedulerService {
                         // back at 09:00. Harmless while the job store was in memory, because
                         // a restart discarded the trigger entirely; a live hazard now that
                         // triggers persist. Skip the missed firing, keep the schedule.
-                        .withMisfireHandlingInstructionDoNothing())
+                        .withMisfireHandlingInstructionDoNothing()
+                        // Without this Quartz uses the JVM default zone — UTC in a container —
+                        // and a 07:00 alarm fires at 08:00 local through British Summer Time.
+                        // The zone is DST-aware, so 07:00 stays 07:00 across both changeovers.
+                        .inTimeZone(TimeZone.getTimeZone(alarmZone)))
                 .build();
     }
 
