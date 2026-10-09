@@ -13,4 +13,8 @@ public class SonosReadException extends RuntimeException {
     public SonosReadException(String message) {
         super(message);
     }
+
+    public SonosReadException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

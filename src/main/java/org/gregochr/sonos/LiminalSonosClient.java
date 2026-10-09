@@ -5,8 +5,9 @@ import org.gregochr.sonos.model.SonosCredentials;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.web.client.RestTemplate;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
@@ -62,10 +63,10 @@ public class LiminalSonosClient extends SonosClient {
         }
         JsonNode body = get("/groups/" + groupIds.get(0) + "/playback", credentials);
         JsonNode state = body.get("playbackState");
-        if (state == null || state.asString("").isBlank()) {
+        if (state == null || state.asText("").isBlank()) {
             throw new SonosReadException("Sonos playback response carried no playbackState");
         }
-        String playbackState = state.asString();
+        String playbackState = state.asText();
         return "PLAYBACK_STATE_PLAYING".equals(playbackState) || "PLAYBACK_STATE_BUFFERING".equals(playbackState);
     }
 
@@ -94,6 +95,15 @@ public class LiminalSonosClient extends SonosClient {
         if (body == null || body.isBlank()) {
             throw new SonosReadException("Sonos returned an empty body for a group read");
         }
-        return JSON.readTree(body);
+        // Jackson 2's readTree(String) throws a checked JacksonException where Jackson 3's did
+        // not. Translated rather than declared: every caller of this class is a circuit-broken
+        // read whose contract is "throw SonosReadException on anything unusable", and a
+        // malformed body is exactly that — a read that cannot be trusted, which the breaker
+        // must record as a failure rather than a usable zero.
+        try {
+            return JSON.readTree(body);
+        } catch (JacksonException e) {
+            throw new SonosReadException("Sonos returned an unparseable body for a group read", e);
+        }
     }
 }
