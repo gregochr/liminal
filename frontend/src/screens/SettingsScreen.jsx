@@ -90,10 +90,14 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
 
   const configureHue = async () => {
     try {
+      // The app key is write-only server-side, so it is never prefilled. Sending it only
+      // when the user actually typed one means "change just the bridge IP" works: an
+      // omitted field leaves the stored value alone.
+      const key = hueAppKeyInput.trim();
       await configApi.update({
         ...cfg,
         hueBridgeIp: hueBridgeIpInput.trim(),
-        hueAppKey: hueAppKeyInput.trim(),
+        ...(key ? { hueAppKey: key } : {}),
         hueEnabled: true,
       });
       setShowHueConfigure(false);
@@ -353,7 +357,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
             )}
           </div>
           {hueConfigured && (
-            <div className="config-row actionable" onClick={() => { setHueBridgeIpInput(cfg.hueBridgeIp || ''); setHueAppKeyInput(cfg.hueAppKey || ''); setShowHueConfigure(true); }}>
+            <div className="config-row actionable" onClick={() => { setHueBridgeIpInput(cfg.hueBridgeIp || ''); setHueAppKeyInput(''); setShowHueConfigure(true); }}>
               <div className="config-icon" style={{background:'var(--surface-raised)'}}>
                 <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93A10 10 0 0 0 4.93 19.07M4.93 4.93A10 10 0 0 0 19.07 19.07"/></svg>
               </div>
@@ -599,7 +603,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
               <input
                 className="form-input"
                 type="text"
-                placeholder="Hue CLIP v2 app key"
+                placeholder={cfg.hueAppKeyConfigured ? 'Stored — leave blank to keep' : 'Hue CLIP v2 app key'}
                 value={hueAppKeyInput}
                 onChange={e => setHueAppKeyInput(e.target.value)}
               />
@@ -608,7 +612,7 @@ export default function SettingsScreen({ playbackConfig, onConfigUpdate, current
               <button className="btn btn-ghost" onClick={() => setShowHueConfigure(false)}>Cancel</button>
               <button
                 className="btn btn-primary"
-                disabled={!hueBridgeIpInput.trim() || !hueAppKeyInput.trim()}
+                disabled={!hueBridgeIpInput.trim() || (!hueAppKeyInput.trim() && !cfg.hueAppKeyConfigured)}
                 onClick={configureHue}
               >Save</button>
             </div>

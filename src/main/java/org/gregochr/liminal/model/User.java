@@ -1,5 +1,6 @@
 package org.gregochr.liminal.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -23,6 +24,18 @@ public class User {
     private String displayName;
 
     @Column(nullable = false)
+    /**
+     * BCrypt hash. {@code @JsonIgnore} in both directions on purpose.
+     *
+     * <p>Outbound: {@code Alarm} used to serialise its owner whole, so an alarm response
+     * carried this. Lazy loading and {@code open-in-view: false} meant it threw rather than
+     * leaked in practice — luck, not design, and one fetch-type change away from being a real
+     * disclosure.
+     *
+     * <p>Inbound: registration takes a raw password and hashes it in {@code UserService}, so
+     * nothing should ever be able to set a hash directly from a request body.
+     */
+    @JsonIgnore
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
