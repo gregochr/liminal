@@ -485,6 +485,10 @@ All pickers use **pending state** — selections highlight immediately but nothi
   while this file claimed otherwise. **Raise it, never lower it.**
 - **Mutation testing** — PIT scoped to `org.gregochr.liminal.service`; a quality signal,
   not a gate. Runs weekly, not on PRs.
+- **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
+  in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
+  screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
+  user sees a message — the regression that hid the five-month recurring-alarm outage.
 - **Integration tests — none exist yet.** Failsafe, the Testcontainers dependencies and
   the second JaCoCo agent are all wired up and all run against **zero** `*IT.java` files.
   A green build says nothing about integration behaviour. The machinery is left in place
@@ -794,10 +798,9 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 | **Alarm endpoints have no ownership check** | `AlarmController` / `AlarmService` | Any account can disable or delete another user's alarm; `POST` takes the owner from the body |
 | **Chaos endpoints ship to production** | `ChaosController` | No profile or role guard; the frontend gate is a username string comparison |
 | **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
-| **No JVM timezone is set** | `Dockerfile` / `docker-compose.yml` | Containers default to UTC, so a 07:00 alarm fires at 08:00 during BST |
 | **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
 | **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
-| **Frontend swallows every error** | all screens | `catch { console.error(...) }` with nothing shown to the user — this is what hid the recurring-alarm outage |
+| **Login reports every failure as bad credentials** | `LoginScreen.jsx` | Server down, throttled (429) and wrong password all read "Invalid username or password". Every other screen now reports failures through `useNotify` (`frontend/src/notify`) — a failed action is a persistent red card, a failed background refresh a quiet amber one. The Test Bench keeps its own on-screen log. |
 
 Two structural causes behind several of the above, worth fixing at the root:
 

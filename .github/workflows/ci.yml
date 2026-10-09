@@ -155,7 +155,7 @@ jobs:
   # ── Frontend ────────────────────────────────────────────────────────────────
   frontend:
     needs: changes
-    name: Frontend — Lint, Audit & Build
+    name: Frontend — Lint, Test, Audit & Build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -188,6 +188,13 @@ jobs:
       - name: Lint
         if: needs.changes.outputs.docs_only != 'true'
         run: cd frontend && npm run lint
+
+      # Vitest + Testing Library under jsdom. The config sets passWithNoTests: false,
+      # so this step fails if it ever finds nothing to run — a green check here must
+      # mean tests executed, not that a runner was wired up and left empty.
+      - name: Test
+        if: needs.changes.outputs.docs_only != 'true'
+        run: cd frontend && npm test
 
       # Runtime dependencies only. Dev-only advisories (vite dev-server file-read
       # issues and the like) do not describe the deployed artifact — the dev server

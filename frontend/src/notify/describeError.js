@@ -1,0 +1,61 @@
+// Turns whatever a failed request threw into one sentence a person can act on.
+//
+// api.js throws Error(message) with `.status` set for HTTP failures, where message is the
+// server's `error`/`message` field if it sent one and "HTTP <status>" otherwise. A failed
+// fetch() itself (offline, DNS, tunnel down) rejects with a bare TypeError.
+
+export const SESSION_EXPIRED = 'Unauthorized';
+
+export function isAuthError(error) {
+  return error?.status === 401 || error?.message === SESSION_EXPIRED;
+}
+
+function isNetworkError(error) {
+  // fetch() rejects with TypeError for every transport-level failure. Nothing the server
+  // returned ever has one, because api.js wraps those in Error with a status.
+  return error instanceof TypeError;
+}
+
+function fieldSummary(fields) {
+  if (!fields || typeof fields !== 'object') return '';
+  const parts = Object.entries(fields).map(([name, problem]) => `${name} ${problem}`);
+  return parts.join('; ');
+}
+
+export function describeError(error) {
+  if (!error) return '';
+
+  if (isAuthError(error)) return 'Your session has expired. Sign in again.';
+
+  if (isNetworkError(error)) {
+    return "Can't reach the Liminal server. Check your connection.";
+  }
+
+  const status = error.status;
+  const message = typeof error.message === 'string' ? error.message : '';
+  // When the app itself wrote the message ({"error": "..."}), it knows more than we can
+  // infer from the status code, so it wins. Otherwise the message is a proxy's HTML title
+  // or api.js's "HTTP <n>" fallback, which is the transport talking, not the app.
+  const fromServer = error.fromServer === true;
+
+  if (status === 400 && error.fields) {
+    const summary = fieldSummary(error.fields);
+    if (summary) return `${message || 'Invalid request'}: ${summary}`;
+  }
+
+  if (fromServer && message) {
+    return status >= 500 ? `${message} (HTTP ${status})` : message;
+  }
+
+  if (status === 502 || status === 503 || status === 504) {
+    return `The Liminal server isn't responding (HTTP ${status}).`;
+  }
+  if (status === 429) {
+    return 'Too many requests. Wait a moment and try again.';
+  }
+  if (status >= 500) {
+    return `The server hit an error (HTTP ${status}).`;
+  }
+
+  return message || 'Something went wrong.';
+}

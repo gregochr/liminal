@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { alarms as alarmsApi, sleep as sleepApi } from '../api.js';
 import { createEventSource } from '../sse.js';
 import { CLASSIC_FM_STREAMS } from '../constants.js';
+import { useNotify } from '../notify/useNotify.js';
 
 export default function TransitionsScreen({ playbackConfig }) {
   const [sleepStarted, setSleepStarted] = useState(false);
@@ -11,6 +12,7 @@ export default function TransitionsScreen({ playbackConfig }) {
   const [snoozeRestartTime, setSnoozeRestartTime] = useState(null);
   const [loading, setLoading] = useState(false);
   const esRef = useRef(null);
+  const notify = useNotify();
 
   const sleepRamp = playbackConfig?.sleepRampMinutes || 25;
   const sleepLabel = playbackConfig?.sleepServiceType === 'CLASSIC_FM'
@@ -30,6 +32,22 @@ export default function TransitionsScreen({ playbackConfig }) {
     let cancelled = false;
 
     createEventSource({
+      // Without the live stream nothing on this screen updates itself: Sleep could be
+      // running and the card would still say "Sleep?". Say so, and keep saying so.
+      onError: ({ kind, event, error }) => {
+        if (kind === 'ticket') {
+          notify.backgroundFailed("Live updates are off", error, {
+            key: 'sse-ticket',
+            persist: true,
+            consequence: "Sleep and alarm progress won't update on this screen. Reopen the app to reconnect.",
+          });
+        } else {
+          notify.backgroundFailed('Got an update the app could not read', error, {
+            key: 'sse-event',
+            detail: `The ${event} update was ignored.`,
+          });
+        }
+      },
       onState: (data) => {
         if (data.sleep) {
           setSleepStarted(true);
@@ -109,13 +127,17 @@ export default function TransitionsScreen({ playbackConfig }) {
       }
       es = source;
       esRef.current = source;
+      // Connected, so an earlier "live updates are off" no longer holds.
+      if (source) notify.clear('sse-ticket');
     });
 
     return () => {
       cancelled = true;
       if (es) es.close();
     };
-  }, []);
+    // `notify` is memoised by the provider and never changes, so this still opens the
+    // stream exactly once.
+  }, [notify]);
 
   const handleSleepStart = async () => {
     setLoading(true);
@@ -123,7 +145,9 @@ export default function TransitionsScreen({ playbackConfig }) {
       await sleepApi.start();
       // SSE will update state
     } catch (e) {
-      console.error('Sleep start failed:', e);
+      notify.actionFailed("Couldn't start Sleep", e, {
+        consequence: 'Sleep has not started. The volume will not fade.',
+      });
     } finally {
       setLoading(false);
     }
@@ -135,7 +159,9 @@ export default function TransitionsScreen({ playbackConfig }) {
       await sleepApi.stop();
       // SSE will update state
     } catch (e) {
-      console.error('Sleep stop failed:', e);
+      notify.actionFailed("Couldn't stop Sleep", e, {
+        consequence: 'Sleep may still be running.',
+      });
     } finally {
       setLoading(false);
     }
@@ -148,7 +174,9 @@ export default function TransitionsScreen({ playbackConfig }) {
       await alarmsApi.stop(activeAlarm.alarmId);
       // SSE will update state
     } catch (e) {
-      console.error('Stop failed:', e);
+      notify.actionFailed("Couldn't stop the alarm", e, {
+        consequence: 'The alarm may still be playing.',
+      });
     } finally {
       setLoading(false);
     }
@@ -162,9 +190,14 @@ export default function TransitionsScreen({ playbackConfig }) {
       // SSE will update state
     } catch (e) {
       if (e.status === 409) {
+        // Already snoozed: the server agrees with where the user wants to be, so there is
+        // nothing to report. Show the Snoozed card and be done.
         setSnoozed(true);
+        return;
       }
-      console.error('Snooze failed:', e);
+      notify.actionFailed("Couldn't snooze the alarm", e, {
+        consequence: 'The alarm is still playing.',
+      });
     } finally {
       setLoading(false);
     }
@@ -213,6 +246,7 @@ export default function TransitionsScreen({ playbackConfig }) {
                 type="button"
                 className={`sleep-moon-btn${sleepStarted ? ' sleep-icon-active' : ''}`}
                 disabled={loading || (!sleepStarted && !sleepReady)}
+                aria-label={sleepStarted ? 'Stop sleep' : 'Start sleep'}
                 onClick={sleepStarted ? handleSleepStop : handleSleepStart}
               >
                 <svg width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
@@ -253,6 +287,7 @@ export default function TransitionsScreen({ playbackConfig }) {
             <button
               className="snooze-btn"
               disabled={!alarmActive || loading}
+              aria-label="Snooze for 9 minutes"
               onClick={handleSnooze}
             >
               <svg width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">

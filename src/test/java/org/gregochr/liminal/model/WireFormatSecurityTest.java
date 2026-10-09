@@ -1,8 +1,7 @@
 package org.gregochr.liminal.model;
 
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.gregochr.liminal.support.ProductionObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,17 +25,9 @@ class WireFormatSecurityTest {
 
     @BeforeEach
     void setUp() {
-        // Jackson 3 (tools.jackson) bundles java.time natively — no module to register. Note
-        // the package: com.fasterxml.jackson is the Jackson 2 line and is also on the
-        // classpath, and importing that one fails on LocalTime.
-        //
-        // FAIL_ON_NULL_FOR_PRIMITIVES off to match Spring Boot's auto-configured mapper.
-        // A bare ObjectMapper rejects a PlaybackConfig body that omits its primitive
-        // booleans — reproduced against main's unmodified entity, so it is pre-existing and
-        // not something these changes introduced.
-        mapper = JsonMapper.builder()
-                .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                .build();
+        // The mapper production uses, not a lookalike. A bare Jackson 2 ObjectMapper has no
+        // java.time support, so it throws on Alarm's LocalTime.
+        mapper = ProductionObjectMapper.create();
     }
 
     @Test

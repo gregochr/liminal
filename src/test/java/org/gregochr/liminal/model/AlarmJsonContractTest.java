@@ -1,6 +1,7 @@
 package org.gregochr.liminal.model;
 
-import tools.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.gregochr.liminal.support.ProductionObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,9 +33,9 @@ class AlarmJsonContractTest {
 
     @BeforeEach
     void setUp() {
-        // Mirrors Spring Boot's auto-configured mapper. Jackson 3's databind
-        // bundles java.time support natively — no JavaTimeModule to register.
-        mapper = new ObjectMapper();
+        // The mapper production uses, not a lookalike: a bare Jackson 2 ObjectMapper has no
+        // java.time support and throws on Alarm's LocalTime / LocalDate.
+        mapper = ProductionObjectMapper.create();
     }
 
     @Test

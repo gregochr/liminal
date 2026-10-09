@@ -28,6 +28,9 @@ services:
       # but that is a single point of failure: override `command:` and the prod profile
       # vanishes, taking the chaos-endpoint and H2-console guards with it.
       SPRING_PROFILES_ACTIVE: prod
+      # Cosmetic: log timestamps read local. Alarm times are governed by liminal.timezone
+      # (LIMINAL_TIMEZONE, default Europe/London), which is deliberately independent of this.
+      TZ: Europe/London
       # :? fails `docker compose up` outright with this message when the variable is unset,
       # rather than passing an empty string through to the app. JwtService also refuses to
       # start on an empty or default secret under the prod profile — this just moves the

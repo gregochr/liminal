@@ -4,10 +4,16 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!--
+        Stay on Spring Boot 3.x. Boot 4 / Spring Framework 7 breaks the vendored
+        sonos-java-client 0.1.1 (Spring 6 bytecode; Spring 7 removed
+        HttpHeaders implements MultiValueMap), so every Sonos call fails with
+        IncompatibleClassChangeError. See SonosClientLinkageIT and .github/dependabot.yml.
+    -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -50,10 +56,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-restclient</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -166,12 +168,12 @@
         <!-- ==================== Resilience ==================== -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-spring-boot4</artifactId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
             <version>2.4.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aspectj</artifactId>
+            <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
 
         <!-- ==================== Utilities ==================== -->
@@ -263,7 +265,10 @@
                         <exclude>**/*IT.java</exclude>
                     </excludes>
                     <!-- Pass JaCoCo agent arg through to forked JVM -->
-                    <argLine>${surefire.jacoco.args}</argLine>
+                    <!-- Pinned to UTC to match the production container, so a bug that only shows
+                         when the JVM zone differs from the alarm zone cannot hide on a developer
+                         machine that happens to be in London. -->
+                    <argLine>${surefire.jacoco.args} -Duser.timezone=UTC</argLine>
                 </configuration>
             </plugin>
 
@@ -279,7 +284,8 @@
                     <includes>
                         <include>**/*IT.java</include>
                     </includes>
-                    <argLine>${failsafe.jacoco.args}</argLine>
+                    <!-- UTC for the same reason as surefire above. -->
+                    <argLine>${failsafe.jacoco.args} -Duser.timezone=UTC</argLine>
                 </configuration>
                 <executions>
                     <execution>
