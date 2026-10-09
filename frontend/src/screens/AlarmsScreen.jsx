@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { alarms as alarmsApi } from '../api.js';
 import { DAYS, CLASSIC_FM_STREAMS, dayShort, dayFull } from '../constants.js';
+import { useNotify } from '../notify/useNotify.js';
 
 function groupByDay(alarmList) {
   const grouped = {};
@@ -30,6 +31,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
   const [formTargetVol, setFormTargetVol] = useState(60);
   const [formRamp, setFormRamp] = useState(20);
   const [saving, setSaving] = useState(false);
+  const notify = useNotify();
 
   const wakeLabel = playbackConfig?.wakeServiceType === 'CLASSIC_FM'
     ? (CLASSIC_FM_STREAMS.find(s => s.id === playbackConfig?.wakeStreamId)?.name || 'Classic FM')
@@ -89,7 +91,10 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
       setShowAddModal(false);
       onRefresh();
     } catch (e) {
-      console.error('Save alarm failed:', e);
+      // The modal stays open with the user's input intact; the toast says why.
+      notify.actionFailed("Couldn't save the alarm", e, {
+        consequence: editAlarm ? 'Your changes were not saved.' : 'The alarm was not created.',
+      });
     } finally {
       setSaving(false);
     }
@@ -102,7 +107,9 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
       setShowAddModal(false);
       onRefresh();
     } catch (e) {
-      console.error('Delete alarm failed:', e);
+      notify.actionFailed("Couldn't delete the alarm", e, {
+        consequence: 'The alarm is still scheduled.',
+      });
     } finally {
       setSaving(false);
     }
@@ -113,8 +120,11 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
     try {
       await alarmsApi.toggleEnabled(id, !enabled);
       onRefresh();
-    } catch (e) {
-      console.error('Toggle failed:', e);
+    } catch (err) {
+      // The checkbox is controlled by alarm.enabled, so it has already snapped back.
+      notify.actionFailed(`Couldn't turn the alarm ${enabled ? 'off' : 'on'}`, err, {
+        consequence: `The alarm is still ${enabled ? 'on' : 'off'}.`,
+      });
     }
   };
 
@@ -138,7 +148,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
           <span className="section-title">Wake Up Alarms</span>
           <div style={{display:'flex', alignItems:'center', gap:8}}>
             <div className="btn-hint-inline">Add alarm</div>
-            <button className="add-btn" onClick={openAdd}>
+            <button className="add-btn" onClick={openAdd} aria-label="Add alarm">
               <svg width="14" height="14" fill="none" stroke="white" strokeWidth="2.5" viewBox="0 0 24 24">
                 <path d="M12 5v14M5 12h14"/>
               </svg>
@@ -182,7 +192,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, playbackConfig, set
                 </div>
                 <div className="alarm-actions">
                   <div style={{display:'flex', flexDirection:'column', alignItems:'center'}}>
-                    <button className="alarm-edit-btn" onClick={() => openEdit(alarm)}>
+                    <button className="alarm-edit-btn" onClick={() => openEdit(alarm)} aria-label="Edit alarm">
                       <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
