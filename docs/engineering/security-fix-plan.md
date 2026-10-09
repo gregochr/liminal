@@ -1,5 +1,33 @@
 # Security fix plan
 
+> **Status (2026-10-09): items 1–10 all fixed.** Kept as the record of what was wrong, how
+> exploitable each was, and why each fix took the shape it did.
+>
+> | Item | Fixed in |
+> |---|---|
+> | 1. Any account could control any other's alarms | #49 |
+> | 2. Fault injection live in production | #50 |
+> | 3. Committed JWT secret that failed open | #51 |
+> | 4. Long-lived tokens in the query string | #52 |
+> | 5. Credentials and hashes on the wire | #81 |
+> | 6. OAuth `state` not verified | #82 |
+> | 7. No brute-force protection on login | #83 |
+> | 8. Sonos callbacks replayable | #83 |
+> | 9. No input validation | #81 |
+> | 10. H2 console `permitAll` | #50 |
+>
+> **Two things these fixes did not cover, and a reader should not assume:**
+>
+> - A distributed login attack across many IPs defeats item 7's throttling, which is
+>   throttling rather than a guarantee.
+> - The SSE ticket, login counters and Sonos sequence marks are all held in memory, so each
+>   resets on restart and is per-node. V1 Quartz clustering will need shared state for all
+>   three.
+>
+> **Remaining known debt, tracked but not security items:** eleven pre-existing
+> `java/log-injection` findings in the CodeQL baseline. `LogSafe` (added in #83) is the tool
+> to retire them and drop the baseline below 13.
+
 The security items held back from `defect-fix-plan.md`, which deliberately excluded them:
 they are a different kind of work needing a different review. Same working rules as that
 plan — one item per PR, tests that fail without the fix, no lowering of gates.
