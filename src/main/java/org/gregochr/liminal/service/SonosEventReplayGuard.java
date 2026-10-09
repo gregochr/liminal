@@ -53,7 +53,8 @@ public class SonosEventReplayGuard {
     public boolean isFresh(String targetValue, String namespace, String seqId) {
         if (seqId == null || seqId.isBlank()) {
             log.warn("Sonos event has no sequence id — replay protection not applied "
-                    + "(namespace={}, targetValue={})", namespace, targetValue);
+                            + "(namespace={}, targetValue={})",
+                    LogSafe.value(namespace), LogSafe.value(targetValue));
             return true;
         }
 
@@ -62,7 +63,8 @@ public class SonosEventReplayGuard {
             seq = Long.parseLong(seqId.trim());
         } catch (NumberFormatException e) {
             log.warn("Sonos event sequence id is not numeric — replay protection not applied "
-                    + "(seqId={}, namespace={})", seqId, namespace);
+                            + "(seqId={}, namespace={})",
+                    LogSafe.value(seqId), LogSafe.value(namespace));
             return true;
         }
 
@@ -88,7 +90,7 @@ public class SonosEventReplayGuard {
         if (!advanced[0]) {
             log.warn("Sonos event rejected — sequence id {} not newer than {} "
                             + "(namespace={}, targetValue={}) — replay or out-of-order delivery",
-                    seq, previous[0], namespace, targetValue);
+                    seq, previous[0], LogSafe.value(namespace), LogSafe.value(targetValue));
         }
         return advanced[0];
     }

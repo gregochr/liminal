@@ -64,9 +64,11 @@ public class LoginThrottleService {
     }
 
     public void recordFailure(String username, String clientIp) {
-        bump(ipKey(clientIp), MAX_FAILURES_PER_IP, "ip=" + clientIp);
+        // LogSafe: both of these come straight from the request, and a username containing a
+        // newline could otherwise forge log entries.
+        bump(ipKey(clientIp), MAX_FAILURES_PER_IP, "ip=" + LogSafe.value(clientIp));
         bump(userKey(username, clientIp), MAX_FAILURES_PER_USER_AND_IP,
-                "user=" + username + " ip=" + clientIp);
+                "user=" + LogSafe.value(username) + " ip=" + LogSafe.value(clientIp));
     }
 
     /**
