@@ -26,7 +26,7 @@
         <jjwt.version>0.13.0</jjwt.version>
         <dependency-check.version>13.0.0</dependency-check.version>
         <httpcore.version>4.4.16</httpcore.version>
-        <jose4j.version>0.7.9</jose4j.version>
+        <jose4j.version>0.9.7</jose4j.version>
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
@@ -120,7 +120,7 @@
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>
-            <version>1.85.2</version>
+            <version>1.86</version>
         </dependency>
         <!--
             Both explicit because web-push 5.1.2 moved every one of its dependencies
