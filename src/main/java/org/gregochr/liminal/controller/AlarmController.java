@@ -1,6 +1,7 @@
 package org.gregochr.liminal.controller;
 
 import lombok.extern.slf4j.Slf4j;
+import jakarta.validation.Valid;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.service.AlarmService;
 import org.quartz.SchedulerException;
@@ -32,13 +33,13 @@ public class AlarmController {
     }
 
     @PostMapping
-    public ResponseEntity<Alarm> createAlarm(@RequestBody Alarm alarm) throws SchedulerException {
+    public ResponseEntity<Alarm> createAlarm(@Valid @RequestBody Alarm alarm) throws SchedulerException {
         Alarm created = alarmService.createAlarm(alarm, resolveCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/{id}")
-    public Alarm updateAlarm(@PathVariable Long id, @RequestBody Alarm alarm) throws SchedulerException {
+    public Alarm updateAlarm(@PathVariable Long id, @Valid @RequestBody Alarm alarm) throws SchedulerException {
         return alarmService.updateAlarm(id, resolveCurrentUserId(), alarm);
     }
 

@@ -1,6 +1,7 @@
 package org.gregochr.liminal.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -72,6 +73,19 @@ public class PlaybackConfig {
 
     private String hueBridgeIp;
 
+    /**
+     * Hue bridge application key — a credential.
+     *
+     * <p>WRITE_ONLY, not {@code @JsonIgnore}: it must still be settable from the Settings
+     * screen, but {@code GET /api/config} was returning it and the UI prefilled it into a
+     * visible input. The two OAuth refresh tokens beside it were already hidden; this one was
+     * missed.
+     *
+     * <p>Because it is no longer returned, the UI cannot prefill it — see
+     * {@link #isHueAppKeyConfigured()}. Omitting it from a save leaves the stored value
+     * alone, which {@code PlaybackConfigService.updateConfig} now guarantees.
+     */
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String hueAppKey;
 
     @ElementCollection(fetch = FetchType.EAGER)
@@ -92,6 +106,18 @@ public class PlaybackConfig {
     private String sleepFadeCurve = "LOGARITHMIC";
 
     // Auth
+    /**
+     * Whether a Hue app key is stored, without revealing it.
+     *
+     * <p>Derived and read-only. The Settings screen needs to know "is Hue already set up?"
+     * to decide whether Save may proceed without the user retyping the key — otherwise making
+     * the key write-only would force a full re-entry just to change the bridge IP.
+     */
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public boolean isHueAppKeyConfigured() {
+        return hueAppKey != null && !hueAppKey.isBlank();
+    }
+
     @JsonIgnore
     private String sonosRefreshToken;
 
