@@ -40,10 +40,18 @@ async function request(method, path, body) {
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     let message = `HTTP ${res.status}`;
+    let fields;
+    let fromServer = false;
     if (text) {
       try {
         const json = JSON.parse(text);
         message = json.error || json.message || text;
+        // The app wrote this message, as opposed to a proxy's HTML error page or our own
+        // "HTTP <n>" fallback. The UI shows the former verbatim.
+        fromServer = !!(json.error || json.message);
+        // ValidationErrorHandler answers 400 with { error, fields: { name: problem } }.
+        // Keeping the fields is what lets the UI say *which* input was rejected.
+        if (json.fields && typeof json.fields === 'object') fields = json.fields;
       } catch {
         // HTML error pages (e.g. Cloudflare) — extract title or truncate
         const titleMatch = text.match(/<title>(.*?)<\/title>/i);
@@ -52,6 +60,8 @@ async function request(method, path, body) {
     }
     const err = new Error(message);
     err.status = res.status;
+    if (fields) err.fields = fields;
+    if (fromServer) err.fromServer = true;
     throw err;
   }
 
