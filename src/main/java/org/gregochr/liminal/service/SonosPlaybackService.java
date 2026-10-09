@@ -3,7 +3,7 @@ package org.gregochr.liminal.service;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
-import org.gregochr.sonos.SonosClient;
+import org.gregochr.sonos.LiminalSonosClient;
 import org.gregochr.sonos.model.SonosCredentials;
 import org.springframework.stereotype.Service;
 
@@ -13,9 +13,9 @@ import java.util.Map;
 @Service
 public class SonosPlaybackService implements PlaybackService {
 
-    private final SonosClient sonosClient;
+    private final LiminalSonosClient sonosClient;
 
-    public SonosPlaybackService(SonosClient sonosClient) {
+    public SonosPlaybackService(LiminalSonosClient sonosClient) {
         this.sonosClient = sonosClient;
     }
 
@@ -37,13 +37,13 @@ public class SonosPlaybackService implements PlaybackService {
     @Override
     @CircuitBreaker(name = "sonos")
     public int getVolume(List<String> deviceIds, PlaybackConfig config) {
-        return sonosClient.getVolume(deviceIds, toCredentials(config));
+        return sonosClient.getVolumeOrThrow(deviceIds, toCredentials(config));
     }
 
     @Override
     @CircuitBreaker(name = "sonos")
     public boolean isPlaying(List<String> deviceIds, PlaybackConfig config) {
-        return sonosClient.isPlaying(deviceIds, toCredentials(config));
+        return sonosClient.isPlayingOrThrow(deviceIds, toCredentials(config));
     }
 
     @Override

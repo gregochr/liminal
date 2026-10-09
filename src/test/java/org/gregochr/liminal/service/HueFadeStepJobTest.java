@@ -1,6 +1,8 @@
 package org.gregochr.liminal.service;
 
 import gregochr.hue.client.HueBridgeClient;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker.State;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,7 @@ class HueFadeStepJobTest {
     private HueBridgeClient client;
 
     private CircuitBreakerRegistry registry;
+    private CircuitBreakerRegistry hueBreakers;
     private HueChaosConfig chaosConfig;
     private HueFadeStepJob job;
 
@@ -194,6 +197,100 @@ class HueFadeStepJobTest {
         verify(client).setGroupLightState("gl-1", 200, 350, 20);
     }
 
+    // -- Circuit breaker accounting: hue-java-client reports failure as false, not as an exception --
+
+    @Test
+    void execute_aRefusedCommandIsRecordedByTheBreakerAsAFailure() throws Exception {
+        when(client.setGroupLightState("gl-1", 200, 350, 20)).thenReturn(false);
+
+        run(data("gl-1", 200, 350, 20));
+
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfSuccessfulCalls()).isZero();
+    }
+
+    @Test
+    void execute_anAcceptedCommandIsRecordedByTheBreakerAsASuccess() throws Exception {
+        when(client.setGroupLightState("gl-1", 200, 350, 20)).thenReturn(true);
+
+        run(data("gl-1", 200, 350, 20));
+
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfSuccessfulCalls()).isEqualTo(1);
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isZero();
+    }
+
+    @Test
+    void execute_aRefusedTurnOffIsRecordedByTheBreakerAsAFailure() throws Exception {
+        // The final step of a fade takes the other client method; it needs the same accounting.
+        when(client.turnGroupLightOff("gl-1", 30)).thenReturn(false);
+
+        run(data("gl-1", 0, 500, 30));
+
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
+    }
+
+    @Test
+    void execute_aRefusedBrightnessOnlyCommandIsRecordedByTheBreakerAsAFailure() throws Exception {
+        chaosConfig.setCTRejected(true);
+        when(client.setBrightness("gl-1", 50)).thenReturn(false);
+
+        run(data("gl-1", 127, 350, 20));
+
+        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
+    }
+
+    @Test
+    void execute_aRefusedCommandStillDoesNotThrowOutOfTheJob() throws Exception {
+        // The contract the breaker accounting must not break: a missed Hue step never
+        // interrupts the sleep flow. The exception is thrown inside the breaker and stopped here.
+        when(client.setGroupLightState(anyString(), anyInt(), anyInt(), anyInt())).thenReturn(false);
+
+        assertThatNoException().isThrownBy(() -> run(data("gl-1,gl-2", 200, 350, 20)));
+
+        // and the second light is still attempted
+        verify(client).setGroupLightState("gl-2", 200, 350, 20);
+    }
+
+    @Test
+    void execute_tenRefusedStepsOpenTheBreakerAndTheEleventhNeverReachesTheBridge() throws Exception {
+        newHueRegistry();
+        when(client.setGroupLightState("gl-1", 200, 350, 20)).thenReturn(false);
+
+        for (int i = 1; i <= 9; i++) {
+            run(data("gl-1", 200, 350, 20));
+        }
+        assertThat(breakerState()).as("nine failures are below the ten-call window").isEqualTo(State.CLOSED);
+
+        run(data("gl-1", 200, 350, 20));
+        assertThat(breakerState()).as("the tenth failure fills the window at 100%% failure, over the 60%% threshold")
+                .isEqualTo(State.OPEN);
+
+        run(data("gl-1", 200, 350, 20));
+        verify(client, times(10)).setGroupLightState("gl-1", 200, 350, 20);
+    }
+
+    @Test
+    void execute_sixFailuresInTenOpenTheBreakerButFiveDoNot() throws Exception {
+        // The hue breaker's threshold is 60%: 5 of 10 stays closed, 6 of 10 opens.
+        newHueRegistry();
+        when(client.setGroupLightState("gl-1", 200, 350, 20))
+                .thenReturn(false, true, false, true, false, true, false, true, false, true);
+        for (int i = 0; i < 10; i++) {
+            run(data("gl-1", 200, 350, 20));
+        }
+        assertThat(breakerState()).as("5 failures in 10 calls is 50%%, under 60%%")
+                .isEqualTo(State.CLOSED);
+
+        newHueRegistry();
+        when(client.setGroupLightState("gl-2", 200, 350, 20))
+                .thenReturn(false, true, false, true, false, true, false, true, false, false);
+        for (int i = 0; i < 10; i++) {
+            run(data("gl-2", 200, 350, 20));
+        }
+        assertThat(breakerState()).as("6 failures in 10 calls is 60%%, which meets the threshold")
+                .isEqualTo(State.OPEN);
+    }
+
     // -- Chaos hooks --
 
     @Test
@@ -227,6 +324,24 @@ class HueFadeStepJobTest {
     }
 
     // -- Helpers --
+
+    /**
+     * A registry whose "hue" breaker has the production shape from application.yml: a 10-call
+     * window opening at 60% failures. (The default registry would need 100 calls to open.)
+     * {@code HueCircuitBreakerIT} checks these numbers against the real file.
+     */
+    private CircuitBreakerRegistry newHueRegistry() {
+        hueBreakers = CircuitBreakerRegistry.of(CircuitBreakerConfig.custom()
+                .slidingWindowSize(10)
+                .failureRateThreshold(60)
+                .build());
+        job.setCircuitBreakerRegistry(hueBreakers);
+        return hueBreakers;
+    }
+
+    private State breakerState() {
+        return hueBreakers.circuitBreaker("hue").getState();
+    }
 
     private void run(JobDataMap data) throws Exception {
         when(context.getMergedJobDataMap()).thenReturn(data);

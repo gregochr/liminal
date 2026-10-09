@@ -103,19 +103,27 @@ public class HueFadeStepJob extends QuartzJobBean {
                 }
 
                 final String glIdFinal = glId;
+                // The client reports failure as false, not by throwing, so an unchecked return
+                // would let the breaker record every failed step as a success. Throwing here,
+                // inside executeRunnable, is what lets it see them; the catch below stops that
+                // exception at this step, as the class contract requires.
                 cb.executeRunnable(() -> {
+                    boolean ok;
                     if (brightness == 0) {
-                        client.turnGroupLightOff(glIdFinal, transitionDs);
+                        ok = client.turnGroupLightOff(glIdFinal, transitionDs);
                         log.debug("Hue fade — off, glId={}, transition={}ds", glIdFinal, transitionDs);
                     } else if (rejectCt) {
                         // Chaos: strip colour temperature — send brightness only
                         int brightnessPct = Math.round(brightness * 100f / 254);
-                        client.setBrightness(glIdFinal, brightnessPct);
+                        ok = client.setBrightness(glIdFinal, brightnessPct);
                         log.warn("[CHAOS] Hue CT rejected — glId={}, brightness-only={}%", glIdFinal, brightnessPct);
                     } else {
-                        client.setGroupLightState(glIdFinal, brightness, colorTempMireds, transitionDs);
+                        ok = client.setGroupLightState(glIdFinal, brightness, colorTempMireds, transitionDs);
                         log.debug("Hue fade — bri={}, ct={}mir, glId={}, transition={}ds",
                                 brightness, colorTempMireds, glIdFinal, transitionDs);
+                    }
+                    if (!ok) {
+                        throw new HueCommandException("fade step", List.of(glIdFinal));
                     }
                 });
             } catch (CallNotPermittedException e) {

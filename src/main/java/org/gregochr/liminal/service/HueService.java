@@ -9,6 +9,7 @@ import org.gregochr.liminal.model.PlaybackConfig;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -88,12 +89,23 @@ public class HueService {
                 .toList();
     }
 
+    /**
+     * Sets brightness on every grouped light, then throws {@link HueCommandException} if any
+     * of them failed.
+     *
+     * <p>The throw is for the {@code hue} circuit breaker, which wraps this method: the
+     * client reports failure as {@code false}, and a normal return would be recorded as a
+     * success. Every light is still attempted before throwing — one dead room must not
+     * darken the others. <strong>Callers must catch</strong>: a missed light command must
+     * never interrupt a wake or sleep flow.
+     */
     @CircuitBreaker(name = "hue")
     public void setBrightness(List<String> groupedLightIds, int brightness, PlaybackConfig config) {
         if (!isConfigured(config) || !config.isHueEnabled() || groupedLightIds == null || groupedLightIds.isEmpty()) {
             return;
         }
         HueBridgeClient client = createClient(config);
+        List<String> failed = new ArrayList<>();
         for (String id : groupedLightIds) {
             // Bounded per light, not per batch: one unresponsive group must not consume the
             // whole budget and starve the rest.
@@ -101,22 +113,32 @@ public class HueService {
                     () -> client.setBrightness(id, brightness), false);
             if (!ok) {
                 log.warn("Hue setBrightness failed — roomId={}, brightness={}", id, brightness);
+                failed.add(id);
             }
+        }
+        if (!failed.isEmpty()) {
+            throw new HueCommandException("setBrightness", failed);
         }
     }
 
+    /** As {@link #setBrightness}: attempts every light, then throws if any failed. Callers must catch. */
     @CircuitBreaker(name = "hue")
     public void setOn(List<String> groupedLightIds, boolean on, PlaybackConfig config) {
         if (!isConfigured(config) || !config.isHueEnabled() || groupedLightIds == null || groupedLightIds.isEmpty()) {
             return;
         }
         HueBridgeClient client = createClient(config);
+        List<String> failed = new ArrayList<>();
         for (String id : groupedLightIds) {
             boolean ok = callWithTimeout("setOn roomId=" + id,
                     () -> client.setOn(id, on), false);
             if (!ok) {
                 log.warn("Hue setOn failed — roomId={}, on={}", id, on);
+                failed.add(id);
             }
+        }
+        if (!failed.isEmpty()) {
+            throw new HueCommandException("setOn", failed);
         }
     }
 

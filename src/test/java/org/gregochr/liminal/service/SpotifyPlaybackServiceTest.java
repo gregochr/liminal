@@ -193,6 +193,63 @@ class SpotifyPlaybackServiceTest {
         assertThat(volume).isEqualTo(0);
     }
 
+    // -- isPlaying: false means "answered, not playing"; a failed check throws --
+
+    @Test
+    void isPlaying_trueWhenSpotifyReportsPlaying() {
+        stubTokenRefresh();
+        service.ensureValidToken("test-refresh-token");
+        ObjectNode playerBody = mapper.createObjectNode();
+        playerBody.put("is_playing", true);
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(playerBody));
+
+        assertThat(service.isPlaying(List.of("device-1"), config)).isTrue();
+    }
+
+    @Test
+    void isPlaying_falseWhenSpotifyReportsPaused() {
+        stubTokenRefresh();
+        service.ensureValidToken("test-refresh-token");
+        ObjectNode playerBody = mapper.createObjectNode();
+        playerBody.put("is_playing", false);
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.ok(playerBody));
+
+        assertThat(service.isPlaying(List.of("device-1"), config)).isFalse();
+    }
+
+    @Test
+    void isPlaying_falseWhenSpotifyHasNoActiveDevice() {
+        // Spotify answers 204 with no body when nothing is active: an answer, not a failure
+        stubTokenRefresh();
+        service.ensureValidToken("test-refresh-token");
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenReturn(ResponseEntity.noContent().build());
+
+        assertThat(service.isPlaying(List.of("device-1"), config)).isFalse();
+    }
+
+    @Test
+    void isPlaying_throwsWhenSpotifyCannotBeAsked() {
+        // Used to be swallowed into false, which a caller reads as "the music stopped"
+        stubTokenRefresh();
+        service.ensureValidToken("test-refresh-token");
+        when(restTemplate.exchange(
+                eq(API_BASE + "/me/player"),
+                eq(HttpMethod.GET), any(), eq(JsonNode.class)))
+                .thenThrow(new org.springframework.web.client.ResourceAccessException("timed out"));
+
+        assertThatThrownBy(() -> service.isPlaying(List.of("device-1"), config))
+                .isInstanceOf(org.springframework.web.client.ResourceAccessException.class);
+    }
+
     // -- Pause --
 
     @Test
