@@ -20,6 +20,9 @@ RUN ./mvnw clean package -DskipTests -B
 # Stage 3: Run
 FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
+# Cosmetic: makes log timestamps read local. Alarm scheduling does NOT depend on this — it uses
+# the explicit liminal.timezone property, so a change here cannot move any alarm.
+ENV TZ=Europe/London
 COPY --from=backend-build /app/target/*.jar app.jar
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar", "--spring.profiles.active=prod"]

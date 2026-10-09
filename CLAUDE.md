@@ -794,7 +794,6 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 | **Alarm endpoints have no ownership check** | `AlarmController` / `AlarmService` | Any account can disable or delete another user's alarm; `POST` takes the owner from the body |
 | **Chaos endpoints ship to production** | `ChaosController` | No profile or role guard; the frontend gate is a username string comparison |
 | **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
-| **No JVM timezone is set** | `Dockerfile` / `docker-compose.yml` | Containers default to UTC, so a 07:00 alarm fires at 08:00 during BST |
 | **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
 | **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
 | **Frontend swallows every error** | all screens | `catch { console.error(...) }` with nothing shown to the user — this is what hid the recurring-alarm outage |

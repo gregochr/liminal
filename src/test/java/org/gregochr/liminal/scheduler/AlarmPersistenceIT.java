@@ -6,21 +6,31 @@ import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.UserRepository;
+import org.gregochr.liminal.service.AlarmJob;
 import org.gregochr.liminal.service.AlarmReconciler;
 import org.junit.jupiter.api.Test;
+import org.quartz.CronScheduleBuilder;
 import org.quartz.CronTrigger;
+import org.quartz.JobBuilder;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
+import org.quartz.TriggerBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Date;
 import java.util.List;
+import java.util.TimeZone;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -111,7 +121,86 @@ class AlarmPersistenceIT {
         assertThat(triggers.get(0).getNextFireTime()).isAfter(new Date());
     }
 
+    @Test
+    void reconcileReplacesAStaleUtcTriggerWithOneInTheAlarmZone() throws SchedulerException {
+        // The trap behind the timezone fix. Triggers now persist, so every deployed database
+        // holds triggers built in UTC before the fix. If reconcile skipped alarms whose
+        // trigger already exists, the fix would work for new alarms and do nothing for the
+        // ones that matter. Reproduce a pre-fix database: a trigger built in UTC.
+        Alarm alarm = persistAlarm(LocalTime.of(7, 0), List.of(DayOfWeek.WEDNESDAY));
+        JobKey jobKey = JobKey.jobKey("alarm-" + alarm.getId(), "alarms");
+        scheduler.scheduleJob(
+                JobBuilder.newJob(AlarmJob.class).withIdentity(jobKey)
+                        .usingJobData(AlarmJob.ALARM_ID_KEY, alarm.getId()).storeDurably().build(),
+                TriggerBuilder.newTrigger().withIdentity("trigger-" + alarm.getId(), "alarms")
+                        .withSchedule(CronScheduleBuilder.cronSchedule("0 0 7 ? * WED")
+                                .withMisfireHandlingInstructionDoNothing()
+                                .inTimeZone(TimeZone.getTimeZone("UTC")))
+                        .build());
+        // A July Wednesday in the future: a stored trigger reports no fire times before it
+        // was created, and July is the half of the year where UTC and London disagree.
+        LocalDate julyWednesday = LocalDate.now().plusYears(1).withMonth(7).withDayOfMonth(1)
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.WEDNESDAY));
+        Instant midnightUtc = julyWednesday.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant sevenUtc = midnightUtc.plus(7, ChronoUnit.HOURS);
+        Instant sevenBst = midnightUtc.plus(6, ChronoUnit.HOURS);
+        assertThat(onlyTriggerOf(jobKey).getFireTimeAfter(Date.from(midnightUtc)).toInstant())
+                .as("precondition: the stale trigger really is in UTC")
+                .isEqualTo(sevenUtc);
+
+        // The JVM default zone is pinned to UTC by failsafe (-Duser.timezone=UTC), matching the
+        // production container. Changing it inside the test would also corrupt the
+        // LocalTime round-trip through the database.
+        assertThat(TimeZone.getDefault().getID()).isEqualTo("UTC");
+        reconciler.reconcileAlarms(0);
+
+        Trigger rebuilt = onlyTriggerOf(jobKey);
+        assertThat(rebuilt.getFireTimeAfter(Date.from(midnightUtc)).toInstant())
+                .as("07:00 alarm must fire at 07:00 BST (06:00Z), not 07:00Z")
+                .isEqualTo(sevenBst);
+        assertThat(rebuilt.getMisfireInstruction())
+                .as("rebuilding must not weaken the never-fire-late policy")
+                .isEqualTo(CronTrigger.MISFIRE_INSTRUCTION_DO_NOTHING);
+    }
+
+    @Test
+    void reconcileLeavesAPendingSnoozeUntouched() throws SchedulerException {
+        // Rebuilding alarm triggers must not collaterally destroy a snooze that is still
+        // counting down. Snoozes live in their own job group and are only removed if expired.
+        Alarm alarm = persistAlarm(LocalTime.of(7, 0), List.of(DayOfWeek.WEDNESDAY));
+        JobKey snoozeKey = JobKey.jobKey("snooze-" + alarm.getId(), "snooze");
+        Date restartAt = Date.from(Instant.now().plusSeconds(9 * 60));
+        scheduler.scheduleJob(
+                JobBuilder.newJob(AlarmJob.class).withIdentity(snoozeKey)
+                        .usingJobData(AlarmJob.ALARM_ID_KEY, alarm.getId()).build(),
+                TriggerBuilder.newTrigger().withIdentity("snooze-trigger-" + alarm.getId(), "snooze")
+                        .startAt(restartAt).build());
+        try {
+            reconciler.reconcileOnStartup();
+
+            assertThat(scheduler.checkExists(snoozeKey))
+                    .as("a snooze due in nine minutes must survive reconcile")
+                    .isTrue();
+            assertThat(onlyTriggerOf(snoozeKey).getNextFireTime()).isEqualTo(restartAt);
+            assertThat(scheduler.checkExists(JobKey.jobKey("alarm-" + alarm.getId(), "alarms")))
+                    .as("while the alarm itself is still rebuilt")
+                    .isTrue();
+        } finally {
+            scheduler.deleteJob(snoozeKey);
+        }
+    }
+
+    private Trigger onlyTriggerOf(JobKey key) throws SchedulerException {
+        List<? extends Trigger> triggers = scheduler.getTriggersOfJob(key);
+        assertThat(triggers).hasSize(1);
+        return triggers.get(0);
+    }
+
     private Alarm persistAlarm(LocalTime wakeTime) {
+        return persistAlarm(wakeTime, List.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY));
+    }
+
+    private Alarm persistAlarm(LocalTime wakeTime, List<DayOfWeek> days) {
         User user = userRepository.save(User.builder()
                 .username("recon-" + System.nanoTime())
                 .displayName("Reconcile Test")
@@ -122,7 +211,7 @@ class AlarmPersistenceIT {
         return alarmRepository.save(Alarm.builder()
                 .user(user)
                 .alarmType(AlarmType.RECURRING)
-                .days(List.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY))
+                .days(days)
                 .wakeTime(wakeTime)
                 .startVolume(10)
                 .targetVolume(60)

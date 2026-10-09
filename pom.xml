@@ -263,7 +263,10 @@
                         <exclude>**/*IT.java</exclude>
                     </excludes>
                     <!-- Pass JaCoCo agent arg through to forked JVM -->
-                    <argLine>${surefire.jacoco.args}</argLine>
+                    <!-- Pinned to UTC to match the production container, so a bug that only shows
+                         when the JVM zone differs from the alarm zone cannot hide on a developer
+                         machine that happens to be in London. -->
+                    <argLine>${surefire.jacoco.args} -Duser.timezone=UTC</argLine>
                 </configuration>
             </plugin>
 
@@ -279,7 +282,8 @@
                     <includes>
                         <include>**/*IT.java</include>
                     </includes>
-                    <argLine>${failsafe.jacoco.args}</argLine>
+                    <!-- UTC for the same reason as surefire above. -->
+                    <argLine>${failsafe.jacoco.args} -Duser.timezone=UTC</argLine>
                 </configuration>
                 <executions>
                     <execution>
