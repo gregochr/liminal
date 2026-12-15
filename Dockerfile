@@ -17,7 +17,9 @@ COPY local-repo/ local-repo/
 RUN chmod +x mvnw && ./mvnw dependency:go-offline -B
 COPY src/ src/
 COPY --from=frontend-build /app/src/main/resources/static/ src/main/resources/static/
-RUN ./mvnw clean package -DskipTests -B
+# The image only packages: tests and the Checkstyle gate run in the Backend CI job (`./mvnw clean verify`), and
+# build-config/ is deliberately not copied into this stage.
+RUN ./mvnw clean package -DskipTests -Dcheckstyle.skip=true -B
 
 # Stage 3: Run
 FROM eclipse-temurin:25.0.5.1_2-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
