@@ -11,6 +11,63 @@ The name reflects the app's purpose: *liminal* describes the threshold state bet
 
 ---
 
+## Engineering standards
+
+The bar is **home-control's** (owner's rule, 2026-12-15: "whatever standards we apply to
+home-control should be applied to CineLight and liminal — we're only as good as our weakest
+link"). The reference is home-control's `CLAUDE.md` ("Engineering standards"), `AGENTS.md` and
+`docs/DEVELOPMENT.md`. Where liminal does not meet a standard yet, this file says so (see
+"Testing & CI") and a PR ratchets the gate up; a gate is raised, never lowered.
+
+Target gates: Checkstyle, SpotBugs with FindSecBugs, ArchUnit layering and cycle rules, Maven
+dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage threshold 85%;
+PIT on every PR with a threshold; SonarCloud quality gate on new code; CodeQL, OWASP
+Dependency-Check, Dependabot; linting for workflows, Dockerfiles, YAML and shell. `./mvnw clean
+verify` runs locally what CI runs.
+
+### Rules for every change
+
+- **Never lower a threshold, or add a suppression or an exclusion, to make a build pass without
+  asking the owner.** A new exclusion or suppression needs the owner's say-so and a written reason.
+- **Get it right, not fast** (owner, 2026-12-08). This app must wake someone every morning.
+  - Every review finding about behaviour is fixed in its own PR, including a speculative race, a
+    torn read or an ordering edge. **Behaviour is never a nit.** Only pure style or naming may be.
+  - Tests prove their claims deterministically: a test that can pass by luck of the schedule is a
+    should-fix. No Mockito `any()`/`anyX()` in `verify()` and no `lenient()` in new tests
+    (`docs/engineering/test-standards.md`).
+  - A PIT score at the threshold is not enough: kill the survivors that point at untested behaviour.
+- **Opus plans, Sonnet implements.** An Opus (or Fable) session plans and reviews and does not
+  edit source, tests, build files or workflows itself; docs-only edits (plans, this file) may be
+  written by the planning session. A Sonnet session builds, runs the gates until green and writes
+  the `changelog.d/` entry. The plan is reviewed adversarially before the build, and the diff is
+  reviewed read-only after it.
+- **How a change is made:** a feature branch off `main`, `./mvnw clean verify` and the frontend
+  checks green, a `changelog.d/` entry, a ready (not draft) PR, then fix what CI and Codex find.
+  Comment `@codex review` for another round.
+- **Merge rules.** Squash-merge only when **all** of these hold, re-checked just before merging:
+  1. CI is green.
+  2. SonarCloud shows **zero open issues** on the PR, code smells included, even when the quality
+     gate passes (the owner creates the free SonarCloud project; until then the "SonarCloud
+     Code Analysis" check fails on every PR and is ignored).
+  3. Codex has given 👍 on the **exact head commit**.
+  4. No unresolved review threads.
+- **Nits don't block, and are not behaviour.** A finding that changes nothing a user can see
+  (naming, a log line, a weak test name, an equivalent mutant) goes into `docs/NITS.md` under its
+  PR, in the same PR, and is fixed in a sweep. Anything that can lose state, fire or silence an
+  alarm wrongly, leak an identifier or flake a build is never a nit.
+- **`changelog.d/`**: every PR adds `changelog.d/YYYYMMDD-<slug>.md` (see its README).
+
+### The repo is public (owner, 2026-12-15)
+
+`gregochr/liminal` is public, as home-control is, so branch protection with required checks and
+free SonarCloud are available. The owner turns on branch protection once the new checks exist
+(the lint, coverage and architecture gates in the uplift PRs) and creates the SonarCloud project.
+Until protection is on, nothing in GitHub stops a merge with a red check, so **the merge rules
+above are enforced by the person (or agent) who merges**, and never `gh pr merge --auto` (it
+merges immediately when no check is required; see "Branch protection").
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -166,7 +223,7 @@ org.gregochr.liminal
 │   ├── NotificationController.java     # push subscription registration
 │   ├── SseController.java              # /api/events live stream
 │   ├── SonosCallbackController.java    # Sonos push events (unauthenticated, signed)
-│   └── ChaosController.java            # fault injection — NOT profile-guarded
+│   └── ChaosController.java            # fault injection — @Profile("!prod")
 ├── model/
 │   ├── User.java  Role.java
 │   ├── Alarm.java  AlarmType.java
@@ -213,11 +270,10 @@ components `BottomNav`, `StreamPicker`, `DevicePicker`, `HueLightPicker`, `DuskC
 
 All endpoints require JWT except `/api/auth/**` and the Sonos callback.
 
-**Only `GET /api/alarms` is scoped to the authenticated user.** Every id-based alarm
-mutation — update, delete, enable, snooze, cancel-snooze, stop — resolves by primary key
-with no ownership check, and `POST /api/alarms` takes the owner from the request body
-rather than the principal. Config and sleep endpoints *are* correctly principal-scoped.
-See "Known gaps" below.
+**Alarm endpoints are scoped to the authenticated user.** Ownership is enforced in
+`AlarmService` (every id-based mutation loads the alarm through the principal, and `POST`
+takes the owner from the principal, not the body); the security-fix-plan items 1-10 were
+fixed in #49-#83. Config and sleep endpoints are principal-scoped too.
 
 ### Auth & Users
 - `POST /api/auth/register`
@@ -279,10 +335,9 @@ See "Known gaps" below.
   set (`step-failure-rate`, `bridge-unreachable`, `kill-auth`, `reject-ct`,
   `external-override`).
 
-  ⚠️ **These ship in the production build with no profile or role guard.** They sit under
-  the `/api/**` → `authenticated()` rule, and registration is open, so any account that
-  can reach the public hostname can sabotage live alarms. The frontend hides the tab by
-  comparing the username against two hardcoded strings, which is decoration, not a control.
+  `ChaosController` is `@Profile("!prod")`, and production runs with
+  `--spring.profiles.active=prod`, so these endpoints do not exist in production. The
+  frontend hiding the tab by username is decoration; the profile is the control.
 
 ### Health
 - `GET /actuator/health` — used by frontend health indicator and watchdog sidecar
@@ -479,20 +534,23 @@ All pickers use **pending state** — selections highlight immediately but nothi
 
 ### Strategy
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
-  **388 tests across 28 classes**, all currently passing.
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage; build fails below
-  threshold. Genuinely met as of Aug 2026 — it had been silently failing at 74%/59%
-  while this file claimed otherwise. **Raise it, never lower it.**
-- **Mutation testing** — PIT scoped to `org.gregochr.liminal.service`; a quality signal,
-  not a gate. Runs weekly, not on PRs.
+  **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
+  **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
+- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule
+  (the whole project, not each class), with all controllers and more excluded. Measured
+  2026-12-15: bundle 83.7% lines / 80.1% branches, and **30 of 71 classes are below the
+  target of 95% lines / 90% branches per class**. That target is the standard (see
+  "Engineering standards"); the gate is being ratcheted up to it. **Raise it, never lower it.**
+- **Mutation testing** — PIT with the default mutators, scoped to `org.gregochr.liminal.service`
+  (829 mutations, 70% score measured 2026-12-15); it has **no threshold** and runs weekly, not
+  on PRs. The standard is a threshold on every PR (see "Engineering standards").
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
   user sees a message — the regression that hid the five-month recurring-alarm outage.
-- **Integration tests — none exist yet.** Failsafe, the Testcontainers dependencies and
-  the second JaCoCo agent are all wired up and all run against **zero** `*IT.java` files.
-  A green build says nothing about integration behaviour. The machinery is left in place
-  so the first `*IT.java` added needs no build change.
+- **Integration tests** — 34 `*IT.java` tests under Failsafe run against H2 (not Postgres,
+  although the Testcontainers dependencies are wired for it). Frontend coverage is about 41%
+  and CI does not measure it yet.
 
 **The gap that matters most:** every test builds its objects in Java, so nothing crosses
 the JSON boundary the browser actually posts across. That blind spot hid a total outage
@@ -582,7 +640,10 @@ never reports, and a required check that never reports blocks a PR permanently.
 
 ### Branch protection
 
-**Not configured** — unavailable on a private repo on this plan. Two consequences:
+**Not configured yet.** The repo became public on 2026-12-15, so protection and required checks
+are now available; the owner enables them once the new checks exist. Until then **the merge rules
+in "Engineering standards" are the gate**, enforced by whoever merges, not by GitHub. Two
+consequences while it is off:
 
 - No check can be marked required, so nothing actually blocks a merge.
 - `gh pr merge --auto` waits only for *required* checks, so with none defined it merges
@@ -613,8 +674,7 @@ defended.
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
 - `AlarmJsonContractTest.java` — request/response contract, real JSON through Jackson
-- `*IT.java` — integration test, `@SpringBootTest` + Testcontainers. **None exist yet**;
-  Failsafe is wired and waiting.
+- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (34 today, on H2).
 
 ---
 
@@ -687,7 +747,7 @@ docker-compose up -d
 - Sonos OAuth flow working end-to-end with real hardware
 - Session-based Sonos playback (create session → loadStreamUrl)
 - Test Bench: multi-device select, volume control, ramp testing, pause
-- 388 unit tests passing
+- 573 unit tests passing (at 2026-12-15; this line was 388 when V0.1 was written)
 
 ### V0.2 — Sonos Callbacks & Resilience — ⚠️ PARTIALLY BUILT
 
@@ -783,10 +843,12 @@ Whatever was working stopped at the next container restart until each alarm was 
 
 ---
 
-## Known gaps
+## Known gaps (work to fix, not accepted debt)
 
 Found by an architecture review on 2026-08-27 and verified against the source. Listed so
-this file stops reading as more finished than the code is. Severity is weighted by the
+this file stops reading as more finished than the code is. Under the owner's rule that
+behaviour is never a nit, **every row is a defect to fix, not debt to accept**; a row leaves
+this table only when a PR fixes it with a test that fails without the fix. Severity is weighted by the
 project's own bar: *could this make the alarm not play, with nobody told?*
 
 | Gap | Where | Why it matters |
@@ -795,8 +857,6 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 | **Wake failures are silent** | `AlarmJob` — still a `// TODO` | `NotificationService`'s notify methods have no callers; the sleep path got the implementation, the wake path did not |
 | **No HTTP timeouts on Sonos or Hue** | only `RestTemplateConfig` → Spotify has them | A hung call at wake time blocks the Quartz thread forever; the CB's slow-call threshold cannot help, as it only records calls that return |
 | **Snooze does not silence the ramp** | `SchedulerService.snooze()` | The current ramp keeps playing and a second `AlarmJob` fires 9 min later on the same alarm |
-| **Alarm endpoints have no ownership check** | `AlarmController` / `AlarmService` | Any account can disable or delete another user's alarm; `POST` takes the owner from the body |
-| **Chaos endpoints ship to production** | `ChaosController` | No profile or role guard; the frontend gate is a username string comparison |
 | **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
 | **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
 | **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
@@ -844,7 +904,7 @@ Two structural causes behind several of the above, worth fixing at the root:
 - [x] Dockerised deployment with Cloudflare Tunnel
 - [x] End-to-end tested with real Sonos hardware
 - [x] GitHub Actions CI pipeline — see "Testing & CI" for the current, much larger set
-- [x] 388 unit tests passing, JaCoCo 80% line/branch gate genuinely met
+- [x] unit tests passing (573 at 2026-12-15), JaCoCo 80% line/branch bundle gate met
 
 ### Also built since (was V0.2 / V2 on the roadmap)
 - [x] **Sleep flow** — `SleepService`, `/api/sleep/**`, curve-based wind-down with bounded
@@ -864,7 +924,7 @@ Two structural causes behind several of the above, worth fixing at the root:
       "Scheduler Logic". Highest-value work outstanding.
 - [ ] Wire up the wake-failure push notification (`AlarmJob` still has the `// TODO`)
 - [ ] HTTP timeouts on the Sonos and Hue clients
-- [ ] Ownership checks on alarm mutations; guard `ChaosController` behind a profile/role
+- [x] Ownership checks on alarm mutations (`AlarmService`); `ChaosController` is `@Profile("!prod")`
 - [ ] VAPID key generation + push notification testing on iOS
 - [ ] Spotify app registration + first OAuth connection (blocked on the callback bug)
 
