@@ -6,4 +6,15 @@
             https://raw.githubusercontent.com/spotbugs/spotbugs/master/spotbugs/etc/findbugsfilter.xsd">
 
     <!-- Every <Match> in this file needs a comment saying why the finding is a false positive here. -->
+
+    <!-- SPRING_CSRF_PROTECTION_DISABLED in SecurityConfig: a false positive here, approved by the owner 2026-12-15.
+         This is a stateless bearer-token API: the token lives in the browser's localStorage and goes in the
+         Authorization header, there is no cookie or session authentication, and the OAuth callbacks are protected
+         by their signed `state` parameter, so a cross-site request has no ambient credential to ride.
+         The premise is enforced by StatelessAuthIT (no Set-Cookie, no HttpSession, no unauthenticated write); if that
+         test ever fails, turn CSRF protection back on and delete this entry. -->
+    <Match>
+        <Class name="org.gregochr.liminal.config.SecurityConfig"/>
+        <Bug pattern="SPRING_CSRF_PROTECTION_DISABLED"/>
+    </Match>
 </FindBugsFilter>
