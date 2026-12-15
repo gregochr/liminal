@@ -36,24 +36,19 @@ class AlarmJobTest {
     @Mock private SchedulerService schedulerService;
     @Mock private SseEmitterService sseEmitterService;
     @Mock private NotificationService notificationService;
+    @Mock private HueService hueService;
 
     private AlarmJob job;
 
     @BeforeEach
     void setUp() {
-        job = new AlarmJob() {
+        job = new AlarmJob(alarmRepository, configRepository, sonosPlaybackService, spotifyPlaybackService,
+                schedulerService, sseEmitterService, hueService, notificationService) {
             @Override
             void sleep(long millis) {
                 // no-op in tests
             }
         };
-        job.setAlarmRepository(alarmRepository);
-        job.setConfigRepository(configRepository);
-        job.setSonosPlaybackService(sonosPlaybackService);
-        job.setSpotifyPlaybackService(spotifyPlaybackService);
-        job.setSchedulerService(schedulerService);
-        job.setSseEmitterService(sseEmitterService);
-        job.setNotificationService(notificationService);
     }
 
     // -- executeInternal --
@@ -635,8 +630,6 @@ class AlarmJobTest {
 
     @Test
     void executeInternal_bringsHueLightsUpWithTheVolume() throws Exception {
-        HueService hueService = mock(HueService.class);
-        job.setHueService(hueService);
         Alarm alarm = buildAlarm(10, 12, 1);
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
@@ -657,16 +650,12 @@ class AlarmJobTest {
     @Test
     void executeInternal_wakeContinuesWhenHueFails() throws Exception {
         // A dead bridge must never cost someone their alarm
-        HueService hueService = mock(HueService.class);
-        job.setHueService(hueService);
+        PlaybackConfig config = sonosConfigWithHue();
         doThrow(new RuntimeException("bridge unreachable"))
-                .when(hueService).setOn(any(), anyBoolean(), any());
+                .when(hueService).setOn(List.of("gl-1"), true, config);
         doThrow(new RuntimeException("bridge unreachable"))
-                .when(hueService).setBrightness(any(), anyInt(), any());
+                .when(hueService).setBrightness(eq(List.of("gl-1")), anyInt(), eq(config));
         Alarm alarm = buildAlarm(10, 12, 1);
-        PlaybackConfig config = sonosConfig();
-        config.setHueEnabled(true);
-        config.setHueRoomIds(List.of("gl-1"));
         JobExecutionContext ctx = mockContext(ALARM_ID);
         when(alarmRepository.findById(ALARM_ID)).thenReturn(Optional.of(alarm));
         when(configRepository.findByUserId(USER_ID)).thenReturn(Optional.of(config));
@@ -686,8 +675,6 @@ class AlarmJobTest {
         // HueService now throws when a command fails (so its circuit breaker can see it). The
         // wake start used to issue setOn and setBrightness under one guard, so a failed setOn
         // would have silently dropped the brightness command that follows it.
-        HueService hueService = mock(HueService.class);
-        job.setHueService(hueService);
         PlaybackConfig config = sonosConfigWithHue();
         doThrow(new HueCommandException("setOn", List.of("gl-1")))
                 .when(hueService).setOn(List.of("gl-1"), true, config);
@@ -712,8 +699,6 @@ class AlarmJobTest {
 
     @Test
     void executeInternal_skipsHueWhenNoRoomsSelected() throws Exception {
-        HueService hueService = mock(HueService.class);
-        job.setHueService(hueService);
         Alarm alarm = buildAlarm(10, 12, 1);
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
@@ -730,8 +715,6 @@ class AlarmJobTest {
 
     @Test
     void executeInternal_skipsHueWhenRoomsAreNull() throws Exception {
-        HueService hueService = mock(HueService.class);
-        job.setHueService(hueService);
         Alarm alarm = buildAlarm(10, 12, 1);
         PlaybackConfig config = sonosConfig();
         config.setHueEnabled(true);
