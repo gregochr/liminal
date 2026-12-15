@@ -2,7 +2,7 @@ package org.gregochr.liminal.service;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.gregochr.liminal.config.SchedulingProperties;
+import org.gregochr.liminal.properties.SchedulingProperties;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;

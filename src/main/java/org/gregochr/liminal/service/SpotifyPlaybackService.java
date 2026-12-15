@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import lombok.extern.slf4j.Slf4j;
-import org.gregochr.liminal.config.SpotifyProperties;
+import org.gregochr.liminal.properties.SpotifyProperties;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.StringJoiner;
 
 @Service
@@ -36,6 +37,11 @@ public class PlaybackConfigService {
         this.sonosPlaybackService = sonosPlaybackService;
         this.spotifyPlaybackService = spotifyPlaybackService;
         this.hueService = hueService;
+    }
+
+    /** The user's config if there is one; unlike {@link #getConfig} an absent config is not an error. */
+    public Optional<PlaybackConfig> findConfig(Long userId) {
+        return configRepository.findByUserId(userId);
     }
 
     public PlaybackConfig getConfig(Long userId) {

@@ -1,9 +1,9 @@
 package org.gregochr.liminal.controller;
 
-import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.service.ChaosConfig;
 import org.gregochr.liminal.service.HueChaosConfig;
 import org.gregochr.liminal.service.HueService;
+import org.gregochr.liminal.service.PlaybackConfigService;
 import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.liminal.service.SonosPlaybackService;
 import org.springframework.context.annotation.Profile;
@@ -36,20 +36,20 @@ public class ChaosController {
     private final SonosEventService sonosEventService;
     private final SonosPlaybackService sonosPlaybackService;
     private final HueService hueService;
-    private final PlaybackConfigRepository configRepository;
+    private final PlaybackConfigService configService;
 
     public ChaosController(ChaosConfig chaosConfig,
                            HueChaosConfig hueChaosConfig,
                            SonosEventService sonosEventService,
                            SonosPlaybackService sonosPlaybackService,
                            HueService hueService,
-                           PlaybackConfigRepository configRepository) {
+                           PlaybackConfigService configService) {
         this.chaosConfig = chaosConfig;
         this.hueChaosConfig = hueChaosConfig;
         this.sonosEventService = sonosEventService;
         this.sonosPlaybackService = sonosPlaybackService;
         this.hueService = hueService;
-        this.configRepository = configRepository;
+        this.configService = configService;
     }
 
     // -- Sonos chaos --
@@ -138,7 +138,7 @@ public class ChaosController {
         if (userId == null) {
             return ResponseEntity.badRequest().build();
         }
-        configRepository.findByUserId(userId).ifPresent(config ->
+        configService.findConfig(userId).ifPresent(config ->
                 hueService.sendExternalOverride(config));
         return ResponseEntity.ok().build();
     }

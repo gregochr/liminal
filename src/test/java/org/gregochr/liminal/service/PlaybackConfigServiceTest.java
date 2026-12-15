@@ -55,6 +55,21 @@ class PlaybackConfigServiceTest {
                 .hasMessageContaining("No PlaybackConfig found");
     }
 
+    @Test
+    void findConfig_returnsTheConfigWhenPresent() {
+        PlaybackConfig config = buildConfig();
+        when(configRepository.findByUserId(1L)).thenReturn(Optional.of(config));
+
+        assertThat(service.findConfig(1L)).containsSame(config);
+    }
+
+    @Test
+    void findConfig_isEmptyNotAnErrorWhenAbsent() {
+        when(configRepository.findByUserId(99L)).thenReturn(Optional.empty());
+
+        assertThat(service.findConfig(99L)).isEmpty();
+    }
+
     // -- updateConfig --
 
     @Test

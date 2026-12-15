@@ -1,7 +1,7 @@
 package org.gregochr.liminal.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.gregochr.liminal.config.VapidProperties;
+import org.gregochr.liminal.properties.VapidProperties;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PushSubscriptionRepository;

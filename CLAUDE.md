@@ -211,7 +211,9 @@ org.gregochr.liminal
 │   ├── SecurityConfig.java             # filter chain, permitAll paths, BCrypt
 │   ├── JwtAuthenticationFilter.java    # bearer header + ?token= fallback
 │   ├── RestTemplateConfig.java         # timeouts — Spotify only, see Known gaps
-│   ├── SseAsyncErrorHandler.java
+│   └── SseAsyncErrorHandler.java
+├── properties/                         # typed @ConfigurationProperties, below the services
+│   ├── SchedulingProperties.java
 │   ├── SpotifyProperties.java
 │   └── VapidProperties.java
 ├── controller/
@@ -571,9 +573,24 @@ an API test.
 | Dependency | Scope | Purpose |
 |---|---|---|
 | `spring-boot-starter-test` | test | JUnit 5, Mockito, AssertJ, MockMvc |
-| `testcontainers` (BOM) | test | Container lifecycle management |
-| `testcontainers:postgresql` | test | Real Postgres for integration tests |
-| `testcontainers:junit-jupiter` | test | `@Testcontainers` + `@Container` annotations |
+| `archunit` | test | `ArchitectureTest`: layering, package cycles, standard streams |
+
+Testcontainers was declared but unused (no test referenced it; the integration tests run on H2) and
+was removed when dependency analysis began failing the build. Add it back with the first Postgres IT.
+
+### Architecture and dependency rules
+
+- `ArchitectureTest` (ArchUnit) runs with the unit tests: controller → service → repository → model
+  only (`config` sits above services, `properties` below them); controllers never touch repositories;
+  `model` depends on nothing else; no package cycles; every class lives in a known package; no
+  `System.out`/`System.err`. Fix a violation by moving code, never by loosening the rule.
+- `maven-dependency-plugin:analyze-only` runs in `verify` with `failOnWarning`: every artifact the code
+  imports is declared, every declared one is used, test-only ones are test-scoped. The only ignores are
+  starters, JDBC drivers and runtime halves of an API (bytecode analysis cannot see them), each an exact
+  artifact with its reason in `pom.xml`.
+- Known, not yet enforced: Quartz jobs `AlarmJob` and `HueFadeStepJob` use `@Autowired` field injection
+  (ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION` finds 11 fields). It is the wake path, so changing it
+  needs its own PR with tests that prove the jobs still get their beans.
 
 ### Coverage thresholds (JaCoCo)
 
