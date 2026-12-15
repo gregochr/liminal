@@ -595,6 +595,9 @@ was removed when dependency analysis began failing the build. Add it back with t
 - Checkstyle runs in `validate` with home-control's style rules (`build-config/checkstyle.xml`) and fails the build.
   The size and complexity limits are not enabled yet. A new public type or method in `src/main` needs Javadoc.
 
+- SpotBugs with FindSecBugs runs in `verify` at effort Max, threshold High, `failOnError`, the same settings as
+  home-control. `build-config/spotbugs-exclude.xml` is empty; every entry needs a written reason and the owner's say-so.
+
 ### Coverage thresholds (JaCoCo)
 
 Two rules run in `verify` (`pom.xml`, the `check` execution):
