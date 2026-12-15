@@ -187,9 +187,20 @@ jobs:
       # Vitest + Testing Library under jsdom. The config sets passWithNoTests: false,
       # so this step fails if it ever finds nothing to run — a green check here must
       # mean tests executed, not that a runner was wired up and left empty.
-      - name: Test
+      #
+      # Run with coverage: vitest.config.js holds the thresholds (a floor today, ratcheted
+      # up towards 85%), and the run fails below them.
+      - name: Test with coverage
         if: needs.changes.outputs.docs_only != 'true'
-        run: cd frontend && npm test
+        run: cd frontend && npm run test:coverage
+
+      - name: Upload frontend coverage report
+        if: always() && needs.changes.outputs.docs_only != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 14
 
       # Runtime dependencies only. Dev-only advisories (vite dev-server file-read
       # issues and the like) do not describe the deployed artifact — the dev server

@@ -576,18 +576,18 @@ an API test.
 | `testcontainers:junit-jupiter` | test | `@Testcontainers` + `@Container` annotations |
 
 ### Coverage thresholds (JaCoCo)
-```xml
-<limit>
-  <counter>LINE</counter>
-  <value>COVEREDRATIO</value>
-  <minimum>0.80</minimum>
-</limit>
-<limit>
-  <counter>BRANCH</counter>
-  <value>COVEREDRATIO</value>
-  <minimum>0.80</minimum>
-</limit>
-```
+
+Two rules run in `verify` (`pom.xml`, the `check` execution):
+
+| Rule | Lines | Branches | Properties |
+|---|---|---|---|
+| `BUNDLE` (the whole project) | 0.80 | 0.80 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
+| `CLASS` (every class on its own) | 0.21 | 0.00 | `jacoco.class.line.coverage`, `jacoco.class.branch.coverage` |
+
+The per-class rule was added on 2026-12-15 and **frozen at the lowest class measured** (today
+`SonosPlaybackService`: 21.4% lines, 0% branches), so no class can get worse. The standard is **95%
+lines / 90% branches per class**; the floor is ratcheted up towards it in later PRs and is never
+lowered. Re-measure with `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
 
 Excluded from coverage: `LiminalApplication.java`, `model/*`, `repository/*` (JPA
 boilerplate) — **and also every `controller/*`, `SecurityConfig`, `RestTemplateConfig`,
@@ -595,10 +595,20 @@ boilerplate) — **and also every `controller/*`, `SecurityConfig`, `RestTemplat
 
 That second group is worth knowing about: the REST and auth surface is not measured at
 all, so the real figure for shipped code is below the headline number. Check `pom.xml`
-for the authoritative list rather than trusting this paragraph.
+for the authoritative list rather than trusting this paragraph. These exclusions predate the
+uplift and are to be removed (with tests) rather than added to.
+
+### Frontend coverage
+
+`npm run test:coverage` (Vitest, v8 provider, every file under `frontend/src`) runs in CI's frontend
+job and fails below the thresholds in `frontend/vitest.config.js`: statements 41, branches 40,
+functions 30, lines 44 (measured 2026-12-15: 41.26 / 40.23 / 30.96 / 44.86). The target is 85%;
+the floor only goes up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
-Initially scoped to service layer only — fast enough for CI:
+Scoped to the service layer (`org.gregochr.liminal.service.*`), default mutators, and run weekly
+by `pitest.yml`. It now has a **mutation threshold of 70** (`pit.mutation.threshold`, measured
+2026-12-15: 829 mutations), ratcheted up, never down:
 ```xml
 <targetClasses>
   <param>org.gregochr.liminal.service.*</param>

@@ -40,6 +40,13 @@
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
+        <!-- Per-class floor, frozen at the lowest class measured on 2026-12-15 (SonosPlaybackService: 21.4% lines,
+             0% branches). It stops any class getting worse. The standard is 95% lines / 90% branches per class
+             and these are ratcheted up towards it, never down. -->
+        <jacoco.class.line.coverage>0.21</jacoco.class.line.coverage>
+        <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>
+        <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down. -->
+        <pit.mutation.threshold>70</pit.mutation.threshold>
     </properties>
 
     <dependencyManagement>
@@ -436,6 +443,22 @@
                                         </limit>
                                     </limits>
                                 </rule>
+                                <!-- Per class, not just the bundle: a bundle average lets one class sit at 0%. -->
+                                <rule>
+                                    <element>CLASS</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.class.line.coverage}</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>${jacoco.class.branch.coverage}</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
                             </rules>
                         </configuration>
                     </execution>
@@ -507,6 +530,8 @@
                         <outputFormat>XML</outputFormat>
                     </outputFormats>
                     <timestampedReports>false</timestampedReports>
+                    <!-- Fails the run below this mutation score (percent). -->
+                    <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
                     <mutators>
                         <mutator>DEFAULTS</mutator>
                     </mutators>
