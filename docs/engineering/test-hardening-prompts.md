@@ -67,11 +67,10 @@ green. If yes, pin it.
 ## Verification — gate on exit codes, never on output
 
 ```bash
-JAVA_HOME=$(/usr/libexec/java_home -v 21) ./mvnw --batch-mode --no-transfer-progress clean verify
+JAVA_HOME=$(/usr/libexec/java_home -v 25) ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
-Build on **JDK 17 or 21**. Newer JDKs have worked since Lombok reached 1.18.46, but 21 is what
-these instructions assume. A green `verify` covers tests *and* the coverage gate.
+Build on **JDK 25**, which is what the pom, CI and the Dockerfile use. A green `verify` covers tests *and* the coverage gate.
 
 To see coverage without failing the build:
 
