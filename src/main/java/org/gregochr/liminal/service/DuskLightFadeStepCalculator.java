@@ -32,6 +32,7 @@ public class DuskLightFadeStepCalculator {
 
     private final DuskLightFadeCalculator calculator;
 
+    /** Creates the calculator with the fade calculator it takes its curve from. */
     public DuskLightFadeStepCalculator(DuskLightFadeCalculator calculator) {
         this.calculator = calculator;
     }

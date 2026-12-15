@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Keeps track of Sonos fades that are running and reacts to the playback events the speakers report. */
 @Service
 @Slf4j
 public class SonosEventService {
@@ -24,6 +25,7 @@ public class SonosEventService {
     // Chaos mode
     private volatile Instant callbackBlockedUntil = Instant.MIN;
 
+    /** Creates the service with the Sonos playback service and the push service. */
     public SonosEventService(SonosPlaybackService sonosPlaybackService,
                              SseEmitterService sseEmitterService,
                              NotificationService notificationService) {
@@ -32,6 +34,7 @@ public class SonosEventService {
         this.notificationService = notificationService;
     }
 
+    /** Handles one verified Sonos event for a target that has a fade running. */
     public void handleEvent(String namespace, String type, String targetType,
                             String targetValue, String householdId, JsonNode body) {
         ActiveRampContext ctx = activeRamps.get(targetValue);
@@ -54,7 +57,9 @@ public class SonosEventService {
     }
 
     private void handlePlaybackEvent(String groupId, ActiveRampContext ctx, JsonNode body) {
-        if (body == null) return;
+        if (body == null) {
+            return;
+        }
 
         String state = body.path("playbackState").asText("");
         if ("PLAYBACK_STATE_PAUSED".equals(state) || "PLAYBACK_STATE_IDLE".equals(state)) {
@@ -84,7 +89,9 @@ public class SonosEventService {
     }
 
     private void handleVolumeEvent(String groupId, ActiveRampContext ctx, JsonNode body) {
-        if (body == null) return;
+        if (body == null) {
+            return;
+        }
         int volume = body.path("volume").asInt(-1);
         if (volume >= 0) {
             log.debug("Sonos volume event — user={}, groupId={}, volume={}%", ctx.username(), groupId, volume);
@@ -93,6 +100,7 @@ public class SonosEventService {
 
     // -- Ramp context management --
 
+    /** Registers a running fade so events for its group are acted on. */
     public void registerRamp(String groupId, ActiveRampContext context) {
         activeRamps.put(groupId, context);
         lastCallbackReceived.put(groupId, Instant.now());
@@ -100,6 +108,7 @@ public class SonosEventService {
                 context.username(), groupId, context.isSleepRamp());
     }
 
+    /** Forgets a fade once it has finished. */
     public void deregisterRamp(String groupId) {
         ActiveRampContext removed = activeRamps.remove(groupId);
         lastCallbackReceived.remove(groupId);
@@ -108,6 +117,7 @@ public class SonosEventService {
         }
     }
 
+    /** Tells whether a fade is running for the group. */
     public boolean hasActiveRamp(String groupId) {
         return activeRamps.containsKey(groupId);
     }
@@ -122,23 +132,29 @@ public class SonosEventService {
 
     // -- Stale callback detection --
 
+    /** Tells whether no callback has arrived for the group within the staleness window. */
     public boolean isCallbackStale(String groupId) {
         Instant last = lastCallbackReceived.get(groupId);
-        if (last == null) return false;
+        if (last == null) {
+            return false;
+        }
         return Instant.now().isAfter(last.plusSeconds(300)); // 5 minutes
     }
 
+    /** Records that a callback has just arrived for the group. */
     public void markCallbackReceived(String groupId) {
         lastCallbackReceived.put(groupId, Instant.now());
     }
 
     // -- Chaos mode --
 
+    /** Rejects incoming callbacks for the given number of seconds, for fault injection. */
     public void blockCallbacks(int durationSeconds) {
         callbackBlockedUntil = Instant.now().plusSeconds(durationSeconds);
         log.info("Chaos injected — type=block-callbacks, duration={}s", durationSeconds);
     }
 
+    /** Ends the callback block. */
     public void clearChaos() {
         callbackBlockedUntil = Instant.MIN;
     }
@@ -149,6 +165,7 @@ public class SonosEventService {
 
     // -- Context record --
 
+    /** What a running fade needs when an event arrives for its group. */
     public record ActiveRampContext(
             Long userId,
             String username,

@@ -4,7 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
@@ -56,6 +55,7 @@ public class SseTicketService {
         }
     }
 
+    /** Issues a random ticket, valid for a minute, that lets the user's browser open the event stream. */
     public String issue(Long userId) {
         purgeExpired();
 

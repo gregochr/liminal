@@ -14,13 +14,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
-import java.util.UUID;
 
+/** Registration, login and the Spotify and Sonos OAuth hand-offs. */
 @RestController
 @RequestMapping("/api/auth")
 @Slf4j
@@ -33,22 +38,24 @@ public class AuthController {
     private final OAuthStateService oAuthStateService;
     private final LoginThrottleService loginThrottleService;
 
+    /** Creates the controller with the user, token, OAuth and login-throttling services. */
     public AuthController(UserService userService,
                           JwtService jwtService,
                           SpotifyOAuthService spotifyOAuthService,
                           SonosOAuthService sonosOAuthService,
-                          OAuthStateService oAuthStateService,
+                          OAuthStateService stateService,
                           LoginThrottleService loginThrottleService) {
         this.userService = userService;
         this.jwtService = jwtService;
         this.spotifyOAuthService = spotifyOAuthService;
         this.sonosOAuthService = sonosOAuthService;
-        this.oAuthStateService = oAuthStateService;
+        this.oAuthStateService = stateService;
         this.loginThrottleService = loginThrottleService;
     }
 
     // -- Register & Login --
 
+    /** Registers a new user and returns a token for them. */
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody Map<String, String> body) {
         String username = body.get("username");
@@ -64,6 +71,7 @@ public class AuthController {
         }
     }
 
+    /** Checks a username and password and returns a token, or 401, or 429 once the login throttle trips. */
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> body,
                                    HttpServletRequest request) {
@@ -96,6 +104,7 @@ public class AuthController {
 
     // -- Spotify OAuth --
 
+    /** Redirects the signed-in user to Spotify's authorisation page. */
     @GetMapping("/spotify/login")
     public void spotifyLogin(HttpServletResponse response) throws IOException {
         Long userId = resolveCurrentUserId();
@@ -105,6 +114,7 @@ public class AuthController {
         response.sendRedirect(authorizeUrl);
     }
 
+    /** Receives Spotify's redirect, checks the signed state and stores the user's tokens. */
     @GetMapping("/spotify/callback")
     public ResponseEntity<String> spotifyCallback(
             @RequestParam("code") String code,
@@ -131,6 +141,7 @@ public class AuthController {
 
     // -- Sonos OAuth --
 
+    /** Redirects the signed-in user to Sonos's authorisation page. */
     @GetMapping("/sonos/login")
     public void sonosLogin(HttpServletResponse response) throws IOException {
         Long userId = resolveCurrentUserId();
@@ -142,6 +153,7 @@ public class AuthController {
         response.sendRedirect(authorizeUrl);
     }
 
+    /** Receives Sonos's redirect, checks the signed state and stores the user's tokens. */
     @GetMapping("/sonos/callback")
     public void sonosCallback(
             @RequestParam("code") String code,

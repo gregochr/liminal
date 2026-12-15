@@ -41,12 +41,16 @@ public enum FadeCurve {
      * a given target volume. Used to derive variable time intervals.
      */
     public double progressForVolume(int startVolume, int targetVolume) {
-        if (startVolume <= 0) return 1.0;
+        if (startVolume <= 0) {
+            return 1.0;
+        }
         switch (this) {
             case LINEAR:
                 return 1.0 - (double) targetVolume / startVolume;
             case LOGARITHMIC:
-                if (targetVolume <= 0) return 1.0;
+                if (targetVolume <= 0) {
+                    return 1.0;
+                }
                 // volume = start × e^(-rate × progress)
                 // progress = -ln(volume/start) / rate
                 return -Math.log((double) targetVolume / startVolume) / 4.0;

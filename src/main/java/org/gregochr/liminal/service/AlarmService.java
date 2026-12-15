@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
+/** Business rules for a user's alarms; keeps the stored alarm and its schedule in step. */
 @Service
 @Slf4j
 public class AlarmService {
@@ -18,15 +19,18 @@ public class AlarmService {
     private final AlarmRepository alarmRepository;
     private final SchedulerService schedulerService;
 
+    /** Creates the service with the alarm store and the scheduler. */
     public AlarmService(AlarmRepository alarmRepository, SchedulerService schedulerService) {
         this.alarmRepository = alarmRepository;
         this.schedulerService = schedulerService;
     }
 
+    /** Lists a user's alarms. */
     public List<Alarm> getAlarmsForUser(Long userId) {
         return alarmRepository.findByUserId(userId);
     }
 
+    /** Finds one of a user's alarms, if it exists and is theirs. */
     public Optional<Alarm> getAlarm(Long id, Long userId) {
         return alarmRepository.findByIdAndUserId(id, userId);
     }
@@ -43,6 +47,7 @@ public class AlarmService {
                 .orElseThrow(() -> new AlarmNotFoundException(id));
     }
 
+    /** Saves a new alarm for the user and schedules it. */
     public Alarm createAlarm(Alarm alarm, Long userId) throws SchedulerException {
         // The owner comes from the authenticated principal, never the request body. Alarm.user
         // is nullable=false, so the body had to carry a user — and could carry anyone's,
@@ -54,13 +59,15 @@ public class AlarmService {
 
         Alarm saved = alarmRepository.save(alarm);
         schedulerService.scheduleAlarm(saved);
-        log.info("Alarm created — alarmId={}, userId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, enabled={}",
+        log.info("Alarm created — alarmId={}, userId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, "
+                        + "enabled={}",
                 saved.getId(), saved.getUser().getId(), saved.getAlarmType(), saved.getWakeTime(),
                 saved.getDays(), saved.getStartVolume(), saved.getTargetVolume(),
                 saved.getRampDurationMinutes(), saved.getEnabled());
         return saved;
     }
 
+    /** Updates one of the user's alarms and reschedules it. */
     public Alarm updateAlarm(Long id, Long userId, Alarm updated) throws SchedulerException {
         Alarm existing = requireOwned(id, userId);
 
@@ -87,6 +94,7 @@ public class AlarmService {
         return saved;
     }
 
+    /** Deletes one of the user's alarms and unschedules it. */
     public void deleteAlarm(Long id, Long userId) throws SchedulerException {
         Alarm alarm = requireOwned(id, userId);
         schedulerService.unscheduleAlarm(id);
@@ -95,6 +103,7 @@ public class AlarmService {
                 id, userId, alarm.getAlarmType(), alarm.getWakeTime(), alarm.getDays());
     }
 
+    /** Enables or disables one of the user's alarms, scheduling or unscheduling it to match. */
     public Alarm setEnabled(Long id, Long userId, boolean enabled) throws SchedulerException {
         Alarm alarm = requireOwned(id, userId);
 
@@ -106,22 +115,26 @@ public class AlarmService {
         return saved;
     }
 
+    /** Returns the id of the user's alarm that is ringing now, if any. */
     public Optional<Long> getActiveAlarmId(Long userId) {
         // Was global: it returned the first active alarm of ANY user, so one household member
         // saw another's alarm as their own — and the UI's Stop button then acted on it.
         return schedulerService.getActiveAlarmIdForUser(userId);
     }
 
+    /** Snoozes the user's ringing alarm and returns when it will ring again. */
     public Instant snooze(Long id, Long userId) throws SchedulerException {
         requireOwned(id, userId);
         return schedulerService.snooze(id);
     }
 
+    /** Cancels a snooze the user has pending on an alarm. */
     public void cancelSnooze(Long id, Long userId) throws SchedulerException {
         requireOwned(id, userId);
         schedulerService.cancelSnooze(id);
     }
 
+    /** Stops the user's ringing alarm. */
     public void stop(Long id, Long userId) throws SchedulerException {
         requireOwned(id, userId);
         schedulerService.stop(id);

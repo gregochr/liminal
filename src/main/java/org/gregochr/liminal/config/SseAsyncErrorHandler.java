@@ -1,7 +1,6 @@
 package org.gregochr.liminal.config;
 
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -22,6 +21,10 @@ import java.io.IOException;
 @Slf4j
 public class SseAsyncErrorHandler {
 
+    /**
+     * Swallows a broken pipe on the event stream, which only means the client went away, and rethrows any other I/O
+     * failure.
+     */
     @ExceptionHandler(IOException.class)
     public ResponseEntity<Void> handleBrokenPipe(IOException ex, HttpServletRequest request) {
         String message = ex.getMessage();

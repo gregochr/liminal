@@ -23,15 +23,18 @@ import org.springframework.web.client.RestTemplate;
 import java.util.List;
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class SpotifyOAuthServiceTest {
 
     private static final String TOKEN_URL = "https://accounts.spotify.com/api/token";
-    private static final ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Mock
     private RestTemplate restTemplate;
@@ -67,7 +70,7 @@ class SpotifyOAuthServiceTest {
 
     @Test
     void exchangeCodeForTokens_storesRefreshTokenAndSetsConnected() {
-        ObjectNode tokenBody = mapper.createObjectNode();
+        ObjectNode tokenBody = MAPPER.createObjectNode();
         tokenBody.put("access_token", "access-123");
         tokenBody.put("refresh_token", "refresh-789");
         tokenBody.put("expires_in", 3600);
@@ -107,7 +110,7 @@ class SpotifyOAuthServiceTest {
 
     @Test
     void exchangeCodeForTokens_throwsWhenNoConfig() {
-        ObjectNode tokenBody = mapper.createObjectNode();
+        ObjectNode tokenBody = MAPPER.createObjectNode();
         tokenBody.put("access_token", "access-123");
         tokenBody.put("refresh_token", "refresh-789");
         tokenBody.put("expires_in", 3600);

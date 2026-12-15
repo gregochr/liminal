@@ -12,11 +12,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
 
+/** REST endpoints for the signed-in user's playback settings and device tests. */
 @RestController
 @RequestMapping("/api/config")
 public class PlaybackConfigController {
@@ -25,6 +32,7 @@ public class PlaybackConfigController {
     private final SonosPlaybackService sonosPlaybackService;
     private final SpotifyPlaybackService spotifyPlaybackService;
 
+    /** Creates the controller with the settings service and the Sonos and Spotify playback services. */
     public PlaybackConfigController(PlaybackConfigService configService,
                                      SonosPlaybackService sonosPlaybackService,
                                      SpotifyPlaybackService spotifyPlaybackService) {
@@ -38,17 +46,20 @@ public class PlaybackConfigController {
         return configService.getConfig(resolveCurrentUserId());
     }
 
+    /** Replaces the signed-in user's playback settings. */
     @PutMapping
     public PlaybackConfig updateConfig(@RequestBody PlaybackConfig config) {
         return configService.updateConfig(resolveCurrentUserId(), config);
     }
 
+    /** Turns Sonos on or off for the signed-in user. */
     @PatchMapping("/services/sonos")
     public PlaybackConfig toggleSonos(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
         return configService.toggleSonos(resolveCurrentUserId(), enabled);
     }
 
+    /** Turns Hue on or off for the signed-in user. */
     @PatchMapping("/services/hue")
     public ResponseEntity<?> toggleHue(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", false);
@@ -65,6 +76,7 @@ public class PlaybackConfigController {
         return configService.getHueRooms(resolveCurrentUserId());
     }
 
+    /** Turns Spotify on or off for the signed-in user. */
     @PatchMapping("/services/spotify")
     public ResponseEntity<?> toggleSpotify(@RequestBody Map<String, Boolean> body) {
         boolean enabled = body.getOrDefault("enabled", true);
@@ -86,6 +98,7 @@ public class PlaybackConfigController {
         return configService.getHouseholds(resolveCurrentUserId());
     }
 
+    /** Records which Sonos household the signed-in user plays in. */
     @PatchMapping("/household")
     public PlaybackConfig setHousehold(@RequestBody Map<String, String> body) {
         String householdId = body.get("householdId");
@@ -93,6 +106,7 @@ public class PlaybackConfigController {
         return configService.setHousehold(resolveCurrentUserId(), householdId, householdName);
     }
 
+    /** Starts a short test playback on the chosen devices. */
     @PostMapping("/test-playback")
     public ResponseEntity<?> testPlayback(@RequestBody Map<String, Object> body) {
         String type = (String) body.getOrDefault("type", "CLASSIC_FM");
@@ -134,6 +148,7 @@ public class PlaybackConfigController {
         }
     }
 
+    /** Sets the volume on the chosen devices, to test them. */
     @PostMapping("/test-volume")
     public ResponseEntity<?> testVolume(@RequestBody Map<String, Object> body) {
         List<String> deviceIds = resolveDeviceIds(body);
@@ -159,6 +174,7 @@ public class PlaybackConfigController {
         }
     }
 
+    /** Pauses the chosen devices, to end a test playback. */
     @PostMapping("/test-pause")
     public ResponseEntity<?> testPause(@RequestBody Map<String, Object> body) {
         List<String> deviceIds = resolveDeviceIds(body);

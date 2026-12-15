@@ -8,7 +8,12 @@ import org.gregochr.liminal.service.SonosEventService;
 import org.gregochr.liminal.service.SonosPlaybackService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
@@ -38,6 +43,7 @@ public class ChaosController {
     private final HueService hueService;
     private final PlaybackConfigService configService;
 
+    /** Creates the controller with the fault-injection switches and the services they act on. */
     public ChaosController(ChaosConfig chaosConfig,
                            HueChaosConfig hueChaosConfig,
                            SonosEventService sonosEventService,
@@ -54,18 +60,21 @@ public class ChaosController {
 
     // -- Sonos chaos --
 
+    /** Sets the probability that a Sonos volume step fails. */
     @PostMapping("/failure-rate")
     public ResponseEntity<Void> setFailureRate(@RequestBody Map<String, Double> body) {
         chaosConfig.setFailureRate(body.getOrDefault("rate", 0.0));
         return ResponseEntity.ok().build();
     }
 
+    /** Makes the next given number of Sonos steps fail. */
     @PostMapping("/fail-next")
     public ResponseEntity<Void> setFailNext(@RequestBody Map<String, Integer> body) {
         chaosConfig.setFailNextSteps(body.getOrDefault("steps", 0));
         return ResponseEntity.ok().build();
     }
 
+    /** Pauses the given Sonos devices, simulating playback dropping out. */
     @PostMapping("/drop-playback")
     public ResponseEntity<Void> dropPlayback(@RequestBody Map<String, Object> body) {
         @SuppressWarnings("unchecked")
@@ -82,18 +91,21 @@ public class ChaosController {
         return ResponseEntity.ok().build();
     }
 
+    /** Makes Sonos calls fail as if the refresh token had been revoked. */
     @PostMapping("/kill-token")
     public ResponseEntity<Void> killToken() {
         chaosConfig.killToken();
         return ResponseEntity.ok().build();
     }
 
+    /** Fails every Sonos call for the given number of seconds. */
     @PostMapping("/network-blackout")
     public ResponseEntity<Void> networkBlackout(@RequestBody Map<String, Integer> body) {
         chaosConfig.setNetworkBlackout(body.getOrDefault("durationSeconds", 30));
         return ResponseEntity.ok().build();
     }
 
+    /** Rejects incoming Sonos callbacks for the given number of seconds. */
     @PostMapping("/block-callbacks")
     public ResponseEntity<Void> blockCallbacks(@RequestBody Map<String, Integer> body) {
         sonosEventService.blockCallbacks(body.getOrDefault("durationSeconds", 300));
@@ -102,36 +114,42 @@ public class ChaosController {
 
     // -- Hue chaos --
 
+    /** Sets the probability that a Hue fade step fails. */
     @PostMapping("/hue/step-failure-rate")
     public ResponseEntity<Void> hueSetStepFailureRate(@RequestBody Map<String, Double> body) {
         hueChaosConfig.setStepFailureRate(body.getOrDefault("rate", 0.0));
         return ResponseEntity.ok().build();
     }
 
+    /** Makes the next given number of Hue steps fail. */
     @PostMapping("/hue/fail-next")
     public ResponseEntity<Void> hueFailNext(@RequestBody Map<String, Integer> body) {
         hueChaosConfig.setFailNextSteps(body.getOrDefault("steps", 0));
         return ResponseEntity.ok().build();
     }
 
+    /** Makes the Hue bridge look unreachable for the given number of seconds. */
     @PostMapping("/hue/bridge-unreachable")
     public ResponseEntity<Void> hueBridgeUnreachable(@RequestBody Map<String, Integer> body) {
         hueChaosConfig.setBridgeUnreachable(body.getOrDefault("seconds", 60));
         return ResponseEntity.ok().build();
     }
 
+    /** Makes Hue calls fail as if the application key had been revoked. */
     @PostMapping("/hue/kill-auth")
     public ResponseEntity<Void> hueKillAuth() {
         hueChaosConfig.killAuth();
         return ResponseEntity.ok().build();
     }
 
+    /** Toggles whether the bridge rejects colour-temperature commands. */
     @PostMapping("/hue/reject-ct")
     public ResponseEntity<Void> hueRejectCt() {
         hueChaosConfig.setCTRejected(!hueChaosConfig.isCtRejected());
         return ResponseEntity.ok().build();
     }
 
+    /** Simulates someone changing a user's lights by hand during a fade. */
     @PostMapping("/hue/external-override")
     public ResponseEntity<Void> hueExternalOverride(@RequestBody Map<String, Long> body) {
         Long userId = body.get("userId");
@@ -143,6 +161,7 @@ public class ChaosController {
         return ResponseEntity.ok().build();
     }
 
+    /** Clears every Hue fault. */
     @DeleteMapping("/hue")
     public ResponseEntity<Void> clearHueChaos() {
         hueChaosConfig.clearAll();
@@ -151,6 +170,7 @@ public class ChaosController {
 
     // -- Clear all (Sonos + Hue) --
 
+    /** Clears every Sonos and Hue fault. */
     @DeleteMapping
     public ResponseEntity<Void> clearAll() {
         chaosConfig.clearAll();

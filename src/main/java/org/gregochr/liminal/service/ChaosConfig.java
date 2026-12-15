@@ -33,6 +33,7 @@ public class ChaosConfig {
 
     // -- Failure rate --
 
+    /** Sets the probability, clamped to 0 to 1, that a Sonos step fails. */
     public void setFailureRate(double rate) {
         this.failureRate = Math.max(0, Math.min(1, rate));
         log.info("Chaos injected — type=volume-failure, rate={}%", Math.round(failureRate * 100));
@@ -42,12 +43,14 @@ public class ChaosConfig {
         return failureRate;
     }
 
+    /** Rolls the dice against the configured failure rate. */
     public boolean shouldFailByRate() {
         return failureRate > 0 && ThreadLocalRandom.current().nextDouble() < failureRate;
     }
 
     // -- Fail next N --
 
+    /** Makes the next given number of Sonos steps fail. */
     public void setFailNextSteps(int steps) {
         failNextSteps.set(steps);
         log.info("Chaos injected — type=fail-next, steps={}", steps);
@@ -57,6 +60,7 @@ public class ChaosConfig {
         return failNextSteps.get();
     }
 
+    /** Consumes one of the forced failures, returning whether this step must fail. */
     public boolean shouldFailNext() {
         if (failNextSteps.get() > 0) {
             int remaining = failNextSteps.decrementAndGet();
@@ -68,6 +72,7 @@ public class ChaosConfig {
 
     // -- Kill token --
 
+    /** Makes Sonos calls fail as if the token had been revoked. */
     public void killToken() {
         tokenKilled = true;
         log.info("Chaos injected — type=kill-token");
@@ -77,12 +82,14 @@ public class ChaosConfig {
         return tokenKilled;
     }
 
+    /** Ends the simulated token revocation. */
     public void restoreToken() {
         tokenKilled = false;
     }
 
     // -- Network blackout --
 
+    /** Fails every Sonos call for the given number of seconds. */
     public void setNetworkBlackout(int durationSeconds) {
         networkBlackoutUntil = Instant.now().plusSeconds(durationSeconds);
         log.info("Chaos injected — type=network-blackout, duration={}s", durationSeconds);
@@ -101,15 +108,23 @@ public class ChaosConfig {
                 || Instant.now().isBefore(networkBlackoutUntil);
     }
 
+    /** Tells whether this Sonos step must fail: during a blackout, a forced failure or a rate-based roll. */
     public boolean shouldFail() {
-        if (isNetworkBlackedOut()) return true;
-        if (shouldFailNext()) return true;
-        if (shouldFailByRate()) return true;
+        if (isNetworkBlackedOut()) {
+            return true;
+        }
+        if (shouldFailNext()) {
+            return true;
+        }
+        if (shouldFailByRate()) {
+            return true;
+        }
         return false;
     }
 
     // -- Clear all --
 
+    /** Clears every injected Sonos fault. */
     public void clearAll() {
         failureRate = 0.0;
         failNextSteps.set(0);

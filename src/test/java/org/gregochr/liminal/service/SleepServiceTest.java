@@ -19,9 +19,23 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.calls;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class SleepServiceTest {
@@ -313,7 +327,8 @@ class SleepServiceTest {
         PlaybackConfig config = buildSleepConfig("CLASSIC_FM", "classicfm-calm", null);
         config.setSleepRampMinutes(5);
 
-        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20); // 10 steps
+        // 10 steps
+        when(sonosPlaybackService.getVolume(eq(List.of("player-1", "player-2")), eq(config))).thenReturn(20);
 
         // Fail all setVolume calls regardless of the target volume
         doThrow(new RuntimeException("always fail"))
@@ -338,7 +353,9 @@ class SleepServiceTest {
         long intervalMs = 5000; // 5 seconds
 
         // Always fail
-        Runnable alwaysFails = () -> { throw new RuntimeException("fail"); };
+        Runnable alwaysFails = () -> {
+            throw new RuntimeException("fail");
+        };
 
         long start = System.currentTimeMillis();
         boolean result = service.executeWithBoundedRetry(alwaysFails, intervalMs, "test", 10, 8, 1, 5);

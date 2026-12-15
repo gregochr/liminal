@@ -18,9 +18,11 @@ import org.springframework.http.ResponseEntity;
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PlaybackConfigControllerTest {
@@ -145,7 +147,8 @@ class PlaybackConfigControllerTest {
         ));
 
         // No playlistId in the body, so the resolved source carries a null playlist id
-        verify(spotifyPlaybackService).startPlayback(eq(new PlaybackSource.Playlist(null)), eq(List.of("echo-1")), eq(config));
+        verify(spotifyPlaybackService).startPlayback(
+                eq(new PlaybackSource.Playlist(null)), eq(List.of("echo-1")), eq(config));
         verify(spotifyPlaybackService).setVolume(eq(List.of("echo-1")), eq(50), eq(config));
     }
 

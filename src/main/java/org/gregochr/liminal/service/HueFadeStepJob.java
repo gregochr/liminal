@@ -79,7 +79,8 @@ public class HueFadeStepJob extends QuartzJobBean {
         String appKey   = config != null ? config.getHueAppKey()   : null;
 
         if (bridgeIp == null || appKey == null || groupedLightIds == null) {
-            log.warn("HueFadeStepJob skipped — missing Hue config (userId={}, bridgeIp={}, appKey={}, groupedLightIds={})",
+            log.warn("HueFadeStepJob skipped — missing Hue config "
+                            + "(userId={}, bridgeIp={}, appKey={}, groupedLightIds={})",
                     userId, bridgeIp, appKey != null ? "***" : null, groupedLightIds);
             return;
         }

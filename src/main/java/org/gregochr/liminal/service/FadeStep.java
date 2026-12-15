@@ -14,6 +14,7 @@ public class FadeStep {
     private final Instant timestamp;    // when this step should fire
     private long transitionTimeMs;      // time to reach next step; set after all steps computed
 
+    /** Creates one step of a Hue fade: the brightness and colour temperature to reach, when, and over how long. */
     public FadeStep(int brightness, int colorTempMireds, Instant timestamp, long transitionTimeMs) {
         this.brightness = brightness;
         this.colorTempMireds = colorTempMireds;
@@ -21,9 +22,19 @@ public class FadeStep {
         this.transitionTimeMs = transitionTimeMs;
     }
 
-    public int getBrightness() { return brightness; }
-    public int getColorTempMireds() { return colorTempMireds; }
-    public Instant getTimestamp() { return timestamp; }
-    public long getTransitionTimeMs() { return transitionTimeMs; }
-    public void setTransitionTimeMs(long transitionTimeMs) { this.transitionTimeMs = transitionTimeMs; }
+    public int getBrightness() {
+        return brightness;
+    }
+    public int getColorTempMireds() {
+        return colorTempMireds;
+    }
+    public Instant getTimestamp() {
+        return timestamp;
+    }
+    public long getTransitionTimeMs() {
+        return transitionTimeMs;
+    }
+    public void setTransitionTimeMs(long transitionTimeMs) {
+        this.transitionTimeMs = transitionTimeMs;
+    }
 }

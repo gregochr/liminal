@@ -83,7 +83,8 @@ final class SonosPacts {
             body.integerType("to", 40);
             body.integerType("durationMs", 1_200_000);
         });
-        // After a restart liminal re-posts the sleep ramp with the state's original startAt and the resolved from (O10).
+        // After a restart liminal re-posts the sleep ramp with the state's original startAt and the resolved
+        // from (O10).
         // The past instant comes from the provider state ({startAt: now - 20 minutes}).
         PactBodies.postRamp(builder, REPOST, RESTARTED, REPOST_PATH, body -> {
             body.stringMatcher("rampKey", PactBodies.RAMP_KEY_REGEX, SLEEP_KEY);

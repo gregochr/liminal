@@ -44,6 +44,7 @@ public class HueChaosConfig {
 
     // -- Step failure rate --
 
+    /** Sets the probability, clamped to 0 to 1, that a Hue step fails. */
     public void setStepFailureRate(double rate) {
         this.stepFailureRate = Math.max(0, Math.min(1, rate));
         log.warn("[CHAOS] Hue step failure rate set — rate={}%", Math.round(stepFailureRate * 100));
@@ -53,6 +54,7 @@ public class HueChaosConfig {
         return stepFailureRate;
     }
 
+    /** Rolls the dice against the configured step failure rate. */
     public boolean shouldFailByRate() {
         if (stepFailureRate > 0 && ThreadLocalRandom.current().nextDouble() < stepFailureRate) {
             log.warn("[CHAOS] Hue step failed — random, rate={}%", Math.round(stepFailureRate * 100));
@@ -63,6 +65,7 @@ public class HueChaosConfig {
 
     // -- Fail next N --
 
+    /** Makes the next given number of Hue steps fail. */
     public void setFailNextSteps(int steps) {
         failNextSteps.set(steps);
         log.warn("[CHAOS] Hue fail-next set — steps={}", steps);
@@ -72,6 +75,7 @@ public class HueChaosConfig {
         return failNextSteps.get();
     }
 
+    /** Consumes one of the forced failures, returning whether this step must fail. */
     public boolean shouldFailNext() {
         if (failNextSteps.get() > 0) {
             int remaining = failNextSteps.decrementAndGet();
@@ -83,6 +87,7 @@ public class HueChaosConfig {
 
     // -- Bridge unreachable --
 
+    /** Makes the bridge look unreachable for the given number of seconds. */
     public void setBridgeUnreachable(int durationSeconds) {
         bridgeUnreachableUntil = Instant.now().plusSeconds(durationSeconds);
         log.warn("[CHAOS] Hue bridge unreachable for {}s", durationSeconds);
@@ -94,6 +99,7 @@ public class HueChaosConfig {
 
     // -- Auth killed --
 
+    /** Makes Hue calls fail as if the application key had been revoked. */
     public void killAuth() {
         authKilled = true;
         log.warn("[CHAOS] Hue auth killed");
@@ -105,6 +111,7 @@ public class HueChaosConfig {
 
     // -- CT rejection --
 
+    /** Sets whether the bridge rejects colour-temperature commands. */
     public void setCTRejected(boolean rejected) {
         ctRejected = rejected;
         if (rejected) {
@@ -120,6 +127,7 @@ public class HueChaosConfig {
 
     // -- Combined shouldFail (priority: unreachable → fail-next → rate) --
 
+    /** Tells whether this Hue step must fail, for any injected reason. */
     public boolean shouldFail() {
         if (isBridgeUnreachable()) {
             log.warn("[CHAOS] Hue step failed — bridge unreachable");
@@ -129,8 +137,12 @@ public class HueChaosConfig {
             log.warn("[CHAOS] Hue step failed — auth killed");
             return true;
         }
-        if (shouldFailNext()) return true;
-        if (shouldFailByRate()) return true;
+        if (shouldFailNext()) {
+            return true;
+        }
+        if (shouldFailByRate()) {
+            return true;
+        }
         return false;
     }
 
@@ -146,6 +158,7 @@ public class HueChaosConfig {
 
     // -- Clear all --
 
+    /** Clears every injected Hue fault. */
     public void clearAll() {
         stepFailureRate = 0.0;
         failNextSteps.set(0);

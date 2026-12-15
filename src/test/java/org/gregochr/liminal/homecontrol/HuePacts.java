@@ -15,8 +15,8 @@ import au.com.dius.pact.core.model.V4Pact;
  * What liminal sends to and reads from hue-service about ramps (STEP-9, section 4, "liminal"): one pact of six
  * requests and seven messages. The requests are the dusk fade's start, the wake ramp's start, the restart re-post (to
  * a zone, with a provider-supplied past start), the cancel of a wake ramp (with the 404 that means the ramp had
- * already ended) and the off that ends a dusk fade; the messages are the states a progress display and the "struggling" push read, and the
- * {@code command} events that end a ramp.
+ * already ended) and the off that ends a dusk fade; the messages are the states a progress display and the
+ * "struggling" push read, and the {@code command} events that end a ramp.
  *
  * <p>The provider states are read by {@code HueExternalPactTest} in home-control's hue-service.
  */

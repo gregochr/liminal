@@ -16,6 +16,7 @@ import jakarta.servlet.DispatcherType;
 import java.io.IOException;
 import java.util.List;
 
+/** Authenticates a request from its bearer token, or from a short-lived stream ticket on the event stream. */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
@@ -28,6 +29,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     /** The event stream and nothing else, from a short-lived ticket. */
     static final String ROLE_STREAM = "ROLE_STREAM";
 
+    /** Creates the filter with the services that validate a bearer token and resolve a stream ticket. */
     public JwtAuthenticationFilter(JwtService jwtService, SseTicketService sseTicketService) {
         this.jwtService = jwtService;
         this.sseTicketService = sseTicketService;

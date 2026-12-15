@@ -31,6 +31,7 @@ public class SonosClientTimeoutConfig {
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
+    /** Builds the Sonos client on a {@link RestTemplate} with finite connect and read timeouts. */
     @Bean
     public LiminalSonosClient sonosClient(SonosClientConfig config, RestTemplateBuilder builder) {
         log.info("Sonos HTTP client configured with connect={}s, read={}s (library default is infinite)",

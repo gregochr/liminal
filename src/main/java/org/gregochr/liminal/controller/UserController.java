@@ -10,16 +10,19 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/** Endpoints about the signed-in user. */
 @RestController
 @RequestMapping("/api/users")
 public class UserController {
 
     private final UserService userService;
 
+    /** Creates the controller with the user service. */
     public UserController(UserService userService) {
         this.userService = userService;
     }
 
+    /** Returns the signed-in user's profile. */
     @GetMapping("/me")
     public Map<String, Object> me() {
         Long userId = resolveCurrentUserId();

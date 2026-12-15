@@ -34,6 +34,7 @@ public final class LiminalSonosClientFactory {
     private LiminalSonosClientFactory() {
     }
 
+    /** Builds a Sonos client that makes its calls through the given {@link RestTemplate}. */
     public static LiminalSonosClient withRestTemplate(SonosClientConfig config, RestTemplate restTemplate) {
         return new LiminalSonosClient(config, restTemplate);
     }

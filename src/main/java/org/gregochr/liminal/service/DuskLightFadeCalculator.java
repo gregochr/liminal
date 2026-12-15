@@ -25,6 +25,7 @@ public class DuskLightFadeCalculator {
     /** Colour temperature at fade end (warm candlelight). */
     static final int CT_END_MIREDS = 500;
 
+    /** The curve a dusk light fade follows: the advanced one or the simple one. */
     public enum Curve { ADVANCED, SIMPLE }
 
     /**
@@ -35,8 +36,12 @@ public class DuskLightFadeCalculator {
      * <br>SIMPLE:   {@code progress = 1 − targetBri / startBri} (linear)
      */
     public double progressForBrightness(int startBri, int targetBri, Curve curve) {
-        if (startBri <= 0) return 1.0;
-        if (targetBri <= 0) return 1.0;
+        if (startBri <= 0) {
+            return 1.0;
+        }
+        if (targetBri <= 0) {
+            return 1.0;
+        }
         double fraction = (double) targetBri / startBri;
         return switch (curve) {
             case ADVANCED -> 1.0 - Math.cbrt(fraction);

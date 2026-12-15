@@ -2,11 +2,26 @@ package org.gregochr.liminal.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.OneToOne;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.util.List;
 
+/** A user's playback settings: wake and sleep sources, devices and the Hue lights to brighten. */
 @Entity
 @Table(name = "playback_configs")
 @Getter
@@ -56,7 +71,8 @@ public class PlaybackConfig {
     private List<String> sonosDeviceIds;
 
     @ElementCollection(fetch = FetchType.EAGER)
-    @CollectionTable(name = "playback_config_sonos_device_names", joinColumns = @JoinColumn(name = "playback_config_id"))
+    @CollectionTable(name = "playback_config_sonos_device_names",
+            joinColumns = @JoinColumn(name = "playback_config_id"))
     @Column(name = "sonos_device_name")
     private List<String> sonosDeviceNames;
 

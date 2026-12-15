@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
+/** Holds each user's open event streams and sends them wake and sleep events. */
 @Service
 @Slf4j
 public class SseEmitterService {
@@ -30,6 +31,7 @@ public class SseEmitterService {
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
 
+    /** Opens an event stream for the user, remembering the username for logs. */
     public SseEmitter createEmitter(Long userId, String username) {
         SseEmitter emitter = new SseEmitter(0L); // no timeout — we manage via heartbeat
 
@@ -50,10 +52,12 @@ public class SseEmitterService {
     }
 
     // Overload for tests that don't care about username
+    /** Opens an event stream for the user. */
     public SseEmitter createEmitter(Long userId) {
         return createEmitter(userId, null);
     }
 
+    /** Sends an event to every stream the user has open, dropping any that fail. */
     public void sendToUser(Long userId, String eventType, Object data) {
         Set<SseEmitter> set = emitters.get(userId);
         if (set == null || set.isEmpty()) {
@@ -109,6 +113,7 @@ public class SseEmitterService {
         return name != null ? name : "user-" + userId;
     }
 
+    /** Sends a heartbeat on every open stream, which also clears the ones that have gone away. */
     @Scheduled(fixedRate = 25_000)
     public void heartbeat() {
         emitters.forEach((userId, set) -> {

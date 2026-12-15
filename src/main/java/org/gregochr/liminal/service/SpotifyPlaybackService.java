@@ -8,16 +8,23 @@ import org.gregochr.liminal.properties.SpotifyProperties;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Spotify playback on a user's Spotify Connect device. */
 @Service
 @Slf4j
 public class SpotifyPlaybackService implements PlaybackService {
@@ -34,6 +41,7 @@ public class SpotifyPlaybackService implements PlaybackService {
 
     private final Map<String, CachedToken> tokenCache = new ConcurrentHashMap<>();
 
+    /** Creates the service with the HTTP client, the Spotify settings and the settings store. */
     public SpotifyPlaybackService(RestTemplate restTemplate,
                                   SpotifyProperties properties,
                                   PlaybackConfigRepository configRepository) {

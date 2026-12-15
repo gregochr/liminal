@@ -5,6 +5,7 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+/** VAPID keys that identify this server to browser push services, bound from configuration. */
 @Component
 @ConfigurationProperties(prefix = "vapid")
 @Getter

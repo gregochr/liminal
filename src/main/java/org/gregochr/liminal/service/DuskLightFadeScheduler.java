@@ -2,7 +2,15 @@ package org.gregochr.liminal.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PlaybackConfig;
-import org.quartz.*;
+import org.quartz.JobBuilder;
+import org.quartz.JobDataMap;
+import org.quartz.JobDetail;
+import org.quartz.JobKey;
+import org.quartz.Scheduler;
+import org.quartz.SchedulerException;
+import org.quartz.SimpleTrigger;
+import org.quartz.Trigger;
+import org.quartz.TriggerBuilder;
 import org.quartz.impl.matchers.GroupMatcher;
 import org.springframework.stereotype.Service;
 
@@ -35,6 +43,7 @@ public class DuskLightFadeScheduler {
     private final Scheduler scheduler;
     private final DuskLightFadeStepCalculator stepCalculator;
 
+    /** Creates the scheduler with the Quartz scheduler and the step calculator. */
     public DuskLightFadeScheduler(Scheduler scheduler, DuskLightFadeStepCalculator stepCalculator) {
         this.scheduler = scheduler;
         this.stepCalculator = stepCalculator;
@@ -64,7 +73,8 @@ public class DuskLightFadeScheduler {
                 startBrightness, fadeDurationMs, DuskLightFadeCalculator.Curve.ADVANCED, fadeStart);
 
         if (steps.isEmpty()) {
-            log.warn("Dusk fade — no steps calculated (startBrightness={}), skipping — user={}", startBrightness, userId);
+            log.warn("Dusk fade — no steps calculated (startBrightness={}), skipping — user={}",
+                    startBrightness, userId);
             return;
         }
 

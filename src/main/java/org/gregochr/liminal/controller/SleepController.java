@@ -5,20 +5,26 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/** Starts, stops and reports the signed-in user's sleep fade. */
 @RestController
 @RequestMapping("/api/sleep")
 public class SleepController {
 
     private final SleepService sleepService;
 
+    /** Creates the controller with the sleep service. */
     public SleepController(SleepService sleepService) {
         this.sleepService = sleepService;
     }
 
+    /** Starts the signed-in user's sleep fade. */
     @PostMapping("/start")
     public ResponseEntity<?> startSleep() {
         Long userId = resolveCurrentUserId();
@@ -30,6 +36,7 @@ public class SleepController {
         }
     }
 
+    /** Stops the signed-in user's sleep fade. */
     @PostMapping("/stop")
     public ResponseEntity<Void> stopSleep() {
         Long userId = resolveCurrentUserId();
@@ -37,6 +44,7 @@ public class SleepController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Reports whether the signed-in user has a sleep fade running. */
     @GetMapping("/active")
     public ResponseEntity<?> isActive() {
         Long userId = resolveCurrentUserId();
