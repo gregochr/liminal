@@ -86,4 +86,16 @@ class ArchitectureTest {
     void nothingWritesToStandardStreams() {
         GeneralCodingRules.NO_CLASSES_SHOULD_ACCESS_STANDARD_STREAMS.check(production);
     }
+
+    @Test
+    void noClassInjectsIntoFields() {
+        // Collaborators arrive through constructors, so a class cannot be built half-wired. This is what Quartz's
+        // job factory relies on for AlarmJob and HueFadeStepJob, and there are no exclusions. It covers every
+        // production package, the vendored-client adapters under org.gregochr.sonos included.
+        JavaClasses everything = new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages("org.gregochr");
+
+        GeneralCodingRules.NO_CLASSES_SHOULD_USE_FIELD_INJECTION.check(everything);
+    }
 }

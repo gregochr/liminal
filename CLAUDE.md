@@ -445,7 +445,7 @@ ignores both unless `enable-exponential-backoff: true` and `enable-randomized-wa
 are also set — and they are not. Retries currently fire at a flat 500ms. Add the two
 flags to get the documented behaviour. `IllegalArgumentException` and `IllegalStateException` are not retried (coding errors, not transient failures).
 
-**Hue programmatic CB** (`HueFadeStepJob`) — Quartz jobs run outside Spring AOP proxy, so annotations don't apply. `CircuitBreakerRegistry` is injected via `@Autowired`, and each bridge call is wrapped in `cb.executeRunnable(...)`. `CallNotPermittedException` is caught and logged separately — a skipped step is logged at WARN; the loop continues to the next grouped-light ID.
+**Hue programmatic CB** (`HueFadeStepJob`) — Quartz jobs run outside Spring AOP proxy, so annotations don't apply. `CircuitBreakerRegistry` is injected through the constructor, and each bridge call is wrapped in `cb.executeRunnable(...)`. `CallNotPermittedException` is caught and logged separately — a skipped step is logged at WARN; the loop continues to the next grouped-light ID.
 
 **`SleepService.executeWithBoundedRetry`** — catches `CallNotPermittedException` before the generic `Exception` handler. When the CB is open, returns `false` immediately (no retry delay wasted, no budget consumed).
 
@@ -588,10 +588,9 @@ was removed when dependency analysis began failing the build. Add it back with t
   imports is declared, every declared one is used, test-only ones are test-scoped. The only ignores are
   starters, JDBC drivers and runtime halves of an API (bytecode analysis cannot see them), each an exact
   artifact with its reason in `pom.xml`.
-- Known, not yet enforced: field injection. `AlarmJob` now takes its collaborators through its constructor
-  (`AlarmJobFiringIT` fires one through the real Quartz scheduler to prove it). `HueFadeStepJob` still uses
-  `@Autowired` fields; step 9g deletes it, so ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION` is not added until
-  the owner approves excluding it (or it is gone).
+- No field injection anywhere in `src/main` (ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION`, no exclusions).
+  `AlarmJob` and `HueFadeStepJob` take their collaborators through constructors; `AlarmJobFiringIT` and
+  `HueFadeStepJobFiringIT` fire each through the real Quartz scheduler and Spring context to prove it.
 
 ### Coverage thresholds (JaCoCo)
 

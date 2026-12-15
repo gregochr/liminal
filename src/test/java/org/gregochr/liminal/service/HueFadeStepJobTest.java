@@ -12,6 +12,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.gregochr.liminal.model.PlaybackConfig;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
@@ -37,19 +39,14 @@ class HueFadeStepJobTest {
     private CircuitBreakerRegistry hueBreakers;
     private HueChaosConfig chaosConfig;
     private HueFadeStepJob job;
+    private final List<String> clientRequests = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         registry = CircuitBreakerRegistry.ofDefaults();
         chaosConfig = new HueChaosConfig();
 
-        job = spy(new HueFadeStepJob());
-        // lenient: the three "missing job data" tests below return before createClient is
-        // ever reached, so the stub is unused there; every other test in this class hits it.
-        lenient().doReturn(client).when(job).createClient(any(), any());
-        job.setCircuitBreakerRegistry(registry);
-        job.setHueChaosConfig(chaosConfig);
-        job.setConfigRepository(configRepository);
+        job = newJob(registry, chaosConfig);
         // The credential is resolved per execution now; most tests want it to resolve.
         lenient().when(configRepository.findByUserId(1L))
                 .thenReturn(Optional.of(hueConfig("192.168.1.50", "app-key")));
@@ -66,7 +63,7 @@ class HueFadeStepJobTest {
 
         run(data("gl-1", 200, 350, 20));
 
-        verify(job, never()).createClient(any(), any());
+        assertThat(clientRequests).isEmpty();
     }
 
     @Test
@@ -76,7 +73,7 @@ class HueFadeStepJobTest {
 
         run(data("gl-1", 200, 350, 20));
 
-        verify(job, never()).createClient(any(), any());
+        assertThat(clientRequests).isEmpty();
     }
 
     @Test
@@ -85,14 +82,14 @@ class HueFadeStepJobTest {
 
         run(data("gl-1", 200, 350, 20));
 
-        verify(job, never()).createClient(any(), any());
+        assertThat(clientRequests).isEmpty();
     }
 
     @Test
     void execute_skipsWhenGroupedLightIdsMissing() throws Exception {
         run(dataWithout(HueFadeStepJob.KEY_GROUPED_LIGHT_IDS));
 
-        verify(job, never()).createClient(any(), any());
+        assertThat(clientRequests).isEmpty();
     }
 
     // -- Grouped light ID parsing --
@@ -181,7 +178,7 @@ class HueFadeStepJobTest {
     @Test
     void execute_worksWithoutACircuitBreakerRegistry() throws Exception {
         // Quartz can instantiate the job before Spring injection completes
-        job.setCircuitBreakerRegistry(null);
+        job = newJob(null, chaosConfig);
 
         run(data("gl-1", 200, 350, 20));
 
@@ -190,7 +187,7 @@ class HueFadeStepJobTest {
 
     @Test
     void execute_worksWithoutChaosConfig() throws Exception {
-        job.setHueChaosConfig(null);
+        job = newJob(registry, null);
 
         run(data("gl-1", 200, 350, 20));
 
@@ -335,7 +332,7 @@ class HueFadeStepJobTest {
                 .slidingWindowSize(10)
                 .failureRateThreshold(60)
                 .build());
-        job.setCircuitBreakerRegistry(hueBreakers);
+        job = newJob(hueBreakers, chaosConfig);
         return hueBreakers;
     }
 
@@ -363,6 +360,17 @@ class HueFadeStepJobTest {
         JobDataMap data = data("gl-1", 200, 350, 20);
         data.remove(key);
         return data;
+    }
+
+    /** A job built the way Spring builds one, whose bridge client is the mock and whose requests are recorded. */
+    private HueFadeStepJob newJob(CircuitBreakerRegistry breakers, HueChaosConfig chaos) {
+        return new HueFadeStepJob(breakers, configRepository, new HueBridgeClientFactory(), chaos) {
+            @Override
+            HueBridgeClient createClient(String bridgeIp, String appKey) {
+                clientRequests.add(bridgeIp + "/" + appKey);
+                return client;
+            }
+        };
     }
 
     private static PlaybackConfig hueConfig(String bridgeIp, String appKey) {
