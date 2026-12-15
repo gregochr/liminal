@@ -96,7 +96,8 @@ const server = http.createServer(async (req, res) => {
   const url = req.url.split('?')[0];
   const method = req.method;
 
-  console.log(`${method} ${url}`);
+  // Newlines in a request path must not be able to forge a log line.
+  console.log(`${method} ${url.replace(/[\r\n]/g, '')}`);
 
   // Health
   if (url === '/actuator/health') {

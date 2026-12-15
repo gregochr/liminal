@@ -111,8 +111,8 @@ public class SchedulerService {
         scheduler.scheduleJob(jobDetail, trigger);
         log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, zone={}, "
                         + "nextFire={}{}",
-                alarm.getId(), alarm.getAlarmType(), alarm.getWakeTime(),
-                alarm.getDays(), alarm.getStartVolume(), alarm.getTargetVolume(),
+                alarm.getId(), LogSafe.value(alarm.getAlarmType()), LogSafe.value(alarm.getWakeTime()),
+                LogSafe.value(alarm.getDays()), alarm.getStartVolume(), alarm.getTargetVolume(),
                 alarm.getRampDurationMinutes(), alarmZone,
                 nextFireLocal(trigger), replaced ? " (replaced existing)" : "");
     }

@@ -135,7 +135,7 @@ public class AuthController {
         } catch (Exception e) {
             log.error("Spotify OAuth callback failed", e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Spotify connection failed: " + e.getMessage());
+                    .body("Spotify connection failed. Please try again.");
         }
     }
 

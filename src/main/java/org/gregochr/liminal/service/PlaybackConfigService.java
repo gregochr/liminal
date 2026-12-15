@@ -21,6 +21,9 @@ import java.util.StringJoiner;
 @Slf4j
 public class PlaybackConfigService {
 
+    /** A settings change can touch many fields, so its log line is allowed more than the default cap. */
+    private static final int DIFF_LOG_LENGTH = 1000;
+
     private final PlaybackConfigRepository configRepository;
     private final UserRepository userRepository;
     private final SonosPlaybackService sonosPlaybackService;
@@ -130,7 +133,7 @@ public class PlaybackConfigService {
 
         PlaybackConfig saved = configRepository.save(existing);
         String diff = changes.length() > 0 ? changes.toString() : "no changes";
-        log.info("Config updated — user={}, changed: {}", username, diff);
+        log.info("Config updated — user={}, changed: {}", username, LogSafe.value(diff, DIFF_LOG_LENGTH));
         return saved;
     }
 
@@ -198,7 +201,7 @@ public class PlaybackConfigService {
         config.setSonosHouseholdId(householdId);
         config.setSonosHouseholdName(householdName);
         String label = (householdName != null && !householdName.isBlank()) ? householdName : householdId;
-        log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), label);
+        log.info("Config updated — user={}, changed: sonosHousehold→{}", resolveUsername(userId), LogSafe.value(label));
         return configRepository.save(config);
     }
 

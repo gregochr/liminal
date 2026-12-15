@@ -24,9 +24,8 @@
 >   resets on restart and is per-node. V1 Quartz clustering will need shared state for all
 >   three.
 >
-> **Remaining known debt, tracked but not security items:** eleven pre-existing
-> `java/log-injection` findings in the CodeQL baseline. `LogSafe` (added in #83) is the tool
-> to retire them and drop the baseline below 13.
+> **Remaining known debt:** none from CodeQL. The pre-existing `java/log-injection` findings
+> were retired through `LogSafe` and the gate is now zero.
 
 The security items held back from `defect-fix-plan.md`, which deliberately excluded them:
 they are a different kind of work needing a different review. Same working rules as that

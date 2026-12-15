@@ -1,5 +1,6 @@
 package org.gregochr.liminal.controller;
 
+import org.gregochr.liminal.service.LogSafe;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.service.SonosEventReplayGuard;
@@ -56,13 +57,13 @@ public class SonosCallbackController {
 
         if (eventService.isCallbackBlocked()) {
             log.info("Sonos event rejected — callbacks blocked by chaos mode (seqId={}, namespace={})",
-                    seqId, namespace);
+                    LogSafe.value(seqId), LogSafe.value(namespace));
             return ResponseEntity.status(410).build();
         }
 
         if (namespace == null || signature == null) {
             log.warn("Sonos event rejected — missing required headers (namespace={}, signature={})",
-                    namespace, signature != null ? "present" : "null");
+                    LogSafe.value(namespace), signature != null ? "present" : "null");
             return ResponseEntity.badRequest().build();
         }
 
@@ -73,7 +74,7 @@ public class SonosCallbackController {
 
         if (!valid) {
             log.warn("Sonos event signature invalid — rejecting (seqId={}, namespace={}, targetValue={})",
-                    seqId, namespace, targetValue);
+                    LogSafe.value(seqId), LogSafe.value(namespace), LogSafe.value(targetValue));
             return ResponseEntity.status(401).build();
         }
 

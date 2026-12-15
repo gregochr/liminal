@@ -106,4 +106,38 @@ class AuthControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
+
+    // -- Spotify callback --
+
+    @Test
+    void spotifyCallback_connectsTheUserNamedByTheVerifiedState() {
+        String state = oAuthStateService.issue(9L);
+
+        ResponseEntity<String> response = controller.spotifyCallback("auth-code", state);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(spotifyOAuthService).exchangeCodeForTokens(9L, "auth-code");
+    }
+
+    @Test
+    void spotifyCallback_doesNotLeakTheExceptionMessageWhenTheExchangeFails() {
+        String state = oAuthStateService.issue(9L);
+        doThrow(new IllegalStateException("token endpoint https://accounts.spotify.example/api/token said client_secret=abc"))
+                .when(spotifyOAuthService).exchangeCodeForTokens(9L, "auth-code");
+
+        ResponseEntity<String> response = controller.spotifyCallback("auth-code", state);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(response.getBody())
+                .isEqualTo("Spotify connection failed. Please try again.")
+                .doesNotContain("client_secret");
+    }
+
+    @Test
+    void spotifyCallback_rejectsAForgedState() {
+        ResponseEntity<String> response = controller.spotifyCallback("auth-code", "forged");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verifyNoInteractions(spotifyOAuthService);
+    }
 }
