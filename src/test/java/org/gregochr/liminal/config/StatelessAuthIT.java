@@ -100,6 +100,7 @@ class StatelessAuthIT {
                                 + "\"password\":\"correct-horse-battery\"}"))
                 .andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertNoCookieAndNoSession(result);
         JsonNode body = JSON.readTree(result.getResponse().getContentAsString());
         return body.get("token").asText();
     }
