@@ -47,8 +47,8 @@ verify` runs locally what CI runs.
 - **Merge rules.** Squash-merge only when **all** of these hold, re-checked just before merging:
   1. CI is green.
   2. SonarCloud shows **zero open issues** on the PR, code smells included, even when the quality
-     gate passes (once the SonarCloud project exists; until then the "SonarCloud Code Analysis"
-     check fails on every PR and is ignored, and that is an owner action).
+     gate passes (the owner creates the free SonarCloud project; until then the "SonarCloud
+     Code Analysis" check fails on every PR and is ignored).
   3. Codex has given 👍 on the **exact head commit**.
   4. No unresolved review threads.
 - **Nits don't block, and are not behaviour.** A finding that changes nothing a user can see
@@ -57,13 +57,14 @@ verify` runs locally what CI runs.
   alarm wrongly, leak an identifier or flake a build is never a nit.
 - **`changelog.d/`**: every PR adds `changelog.d/YYYYMMDD-<slug>.md` (see its README).
 
-### Checks cannot be required (no GitHub Pro)
+### The repo is public (owner, 2026-12-15)
 
-On a private repo without GitHub Pro, branch protection and required checks are unavailable, so
-nothing in GitHub stops a merge with a red check. **The merge rules above are enforced by the
-person (or agent) who merges.** The owner will decide between GitHub Pro, making the repo public
-(as home-control is), or leaving the gates advisory. Until then, never `gh pr merge --auto`
-(it merges immediately when no check is required; see "Branch protection").
+`gregochr/liminal` is public, as home-control is, so branch protection with required checks and
+free SonarCloud are available. The owner turns on branch protection once the new checks exist
+(the lint, coverage and architecture gates in the uplift PRs) and creates the SonarCloud project.
+Until protection is on, nothing in GitHub stops a merge with a red check, so **the merge rules
+above are enforced by the person (or agent) who merges**, and never `gh pr merge --auto` (it
+merges immediately when no check is required; see "Branch protection").
 
 ---
 
@@ -222,7 +223,7 @@ org.gregochr.liminal
 │   ├── NotificationController.java     # push subscription registration
 │   ├── SseController.java              # /api/events live stream
 │   ├── SonosCallbackController.java    # Sonos push events (unauthenticated, signed)
-│   └── ChaosController.java            # fault injection — NOT profile-guarded
+│   └── ChaosController.java            # fault injection — @Profile("!prod")
 ├── model/
 │   ├── User.java  Role.java
 │   ├── Alarm.java  AlarmType.java
@@ -269,11 +270,10 @@ components `BottomNav`, `StreamPicker`, `DevicePicker`, `HueLightPicker`, `DuskC
 
 All endpoints require JWT except `/api/auth/**` and the Sonos callback.
 
-**Only `GET /api/alarms` is scoped to the authenticated user.** Every id-based alarm
-mutation — update, delete, enable, snooze, cancel-snooze, stop — resolves by primary key
-with no ownership check, and `POST /api/alarms` takes the owner from the request body
-rather than the principal. Config and sleep endpoints *are* correctly principal-scoped.
-See "Known gaps" below.
+**Alarm endpoints are scoped to the authenticated user.** Ownership is enforced in
+`AlarmService` (every id-based mutation loads the alarm through the principal, and `POST`
+takes the owner from the principal, not the body); the security-fix-plan items 1-10 were
+fixed in #49-#83. Config and sleep endpoints are principal-scoped too.
 
 ### Auth & Users
 - `POST /api/auth/register`
@@ -335,10 +335,9 @@ See "Known gaps" below.
   set (`step-failure-rate`, `bridge-unreachable`, `kill-auth`, `reject-ct`,
   `external-override`).
 
-  ⚠️ **These ship in the production build with no profile or role guard.** They sit under
-  the `/api/**` → `authenticated()` rule, and registration is open, so any account that
-  can reach the public hostname can sabotage live alarms. The frontend hides the tab by
-  comparing the username against two hardcoded strings, which is decoration, not a control.
+  `ChaosController` is `@Profile("!prod")`, and production runs with
+  `--spring.profiles.active=prod`, so these endpoints do not exist in production. The
+  frontend hiding the tab by username is decoration; the profile is the control.
 
 ### Health
 - `GET /actuator/health` — used by frontend health indicator and watchdog sidecar
@@ -641,9 +640,10 @@ never reports, and a required check that never reports blocks a PR permanently.
 
 ### Branch protection
 
-**Not configured** — unavailable on a private repo without GitHub Pro (owner decision pending:
-Pro, make the repo public, or stay advisory). Until then **the merge rules in "Engineering
-standards" are the gate**, enforced by whoever merges, not by GitHub. Two consequences:
+**Not configured yet.** The repo became public on 2026-12-15, so protection and required checks
+are now available; the owner enables them once the new checks exist. Until then **the merge rules
+in "Engineering standards" are the gate**, enforced by whoever merges, not by GitHub. Two
+consequences while it is off:
 
 - No check can be marked required, so nothing actually blocks a merge.
 - `gh pr merge --auto` waits only for *required* checks, so with none defined it merges
@@ -857,8 +857,6 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 | **Wake failures are silent** | `AlarmJob` — still a `// TODO` | `NotificationService`'s notify methods have no callers; the sleep path got the implementation, the wake path did not |
 | **No HTTP timeouts on Sonos or Hue** | only `RestTemplateConfig` → Spotify has them | A hung call at wake time blocks the Quartz thread forever; the CB's slow-call threshold cannot help, as it only records calls that return |
 | **Snooze does not silence the ramp** | `SchedulerService.snooze()` | The current ramp keeps playing and a second `AlarmJob` fires 9 min later on the same alarm |
-| **Alarm endpoints have no ownership check** | `AlarmController` / `AlarmService` | Any account can disable or delete another user's alarm; `POST` takes the owner from the body |
-| **Chaos endpoints ship to production** | `ChaosController` | No profile or role guard; the frontend gate is a username string comparison |
 | **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
 | **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
 | **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
@@ -926,7 +924,7 @@ Two structural causes behind several of the above, worth fixing at the root:
       "Scheduler Logic". Highest-value work outstanding.
 - [ ] Wire up the wake-failure push notification (`AlarmJob` still has the `// TODO`)
 - [ ] HTTP timeouts on the Sonos and Hue clients
-- [ ] Ownership checks on alarm mutations; guard `ChaosController` behind a profile/role
+- [x] Ownership checks on alarm mutations (`AlarmService`); `ChaosController` is `@Profile("!prod")`
 - [ ] VAPID key generation + push notification testing on iOS
 - [ ] Spotify app registration + first OAuth connection (blocked on the callback bug)
 

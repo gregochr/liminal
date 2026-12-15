@@ -90,9 +90,8 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   are below the per-class standard (95% lines / 90% branches). PIT scores 70% (829
   mutations, `service.*` only) with no threshold. These gates are being ratcheted up to
   the standard; do not report them as broken, and never suggest lowering them.
-- **"Alarm endpoints are scoped to the authenticated user"** — only `GET
-  /api/alarms` is. Every id-based mutation resolves by primary key alone, and
-  `POST` takes the owner from the request body. Still open.
+- **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
+  version of this file listed it as open.
 - **"Push notification on alarm failure"** — `NotificationService`'s failure
   methods have no callers; `AlarmJob` has a `// TODO` where the call belongs.
 - **Retry with "exponential backoff and jitter"** — `application.yml` sets the
@@ -122,8 +121,6 @@ scenario; a fix PR is expected to remove its entry:
   Resilience4j circuit breakers above them frequently record success on failure.
 - **HTTP timeouts are configured for Spotify only.** The Sonos and Hue clients
   build their own HTTP clients with no timeouts.
-- **`ChaosController` ships in the production artifact** with no profile or role
-  guard.
 
 ## Merge rules and standards
 
@@ -133,7 +130,8 @@ exact head commit and no unresolved threads. Never lower a threshold or add a su
 or exclusion without the owner's say-so. Behaviour is never a nit: a finding that could
 change what the user sees, or whether an alarm fires, is fixed in its PR. Pure style and
 naming nits go into `docs/NITS.md`. Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
-Without GitHub Pro checks cannot be required, so these rules are enforced by the merger.
+The repo is public (2026-12-15), so branch protection and required checks are available; the
+owner enables them once the new checks exist. Until then these rules are enforced by the merger.
 
 ## Review output
 
