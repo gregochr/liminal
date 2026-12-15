@@ -47,7 +47,6 @@ final class RampReads {
         JsonNode ramp = data(message, "state", service, resource).path("ramp");
         assertThat(ramp.path("failures").asInt()).isPositive();
         assertThat(ramp.path("lastProblem").path("type").asText()).startsWith(PactBodies.PROBLEM_PREFIX);
-        assertThat(ramp.path("lastProblem").has("failedStep")).isTrue();
     }
 
     /** A state with no ramp: the member is there, and null. */
@@ -109,5 +108,13 @@ final class RampReads {
         assertThat(reply.body().path("status").asText()).isEqualTo("cancelled");
         assertThat(reply.body().path("cancelReason").asText()).isEqualTo("deleted");
         assertThat(reply.body().has("byCommandId")).isFalse();
+    }
+
+    /** A 200 that says the command that ends a ramp succeeded. */
+    static void ended(Wire.Reply reply, String command) {
+        assertThat(reply.status()).isEqualTo(200);
+        assertThat(reply.header("Preference-Applied")).isEqualTo("wait");
+        assertThat(reply.body().path("command").asText()).isEqualTo(command);
+        assertThat(reply.body().path("status").asText()).isEqualTo("succeeded");
     }
 }

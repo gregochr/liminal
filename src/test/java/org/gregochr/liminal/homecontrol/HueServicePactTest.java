@@ -30,7 +30,7 @@ class HueServicePactTest {
     @Test
     void thePactHasItsRequestsAndItsMessages() {
         Wire.hasExactly(PACT, List.of(HuePacts.DUSK, HuePacts.WAKE, HuePacts.REPOST, HuePacts.DELETE,
-            HuePacts.DELETE_ENDED, HuePacts.RAMPING, HuePacts.STRUGGLING, HuePacts.NO_RAMP, HuePacts.OVERRIDDEN,
+            HuePacts.DELETE_ENDED, HuePacts.OFF, HuePacts.RAMPING, HuePacts.STRUGGLING, HuePacts.NO_RAMP, HuePacts.OVERRIDDEN,
             HuePacts.EXTERNAL, HuePacts.FAILED, HuePacts.SUCCEEDED));
     }
 
@@ -115,6 +115,8 @@ class HueServicePactTest {
             RampReads.deleted(wire.delete(HuePacts.RAMP_PATH + "?rampKey=" + PactBodies.WAKE_KEY));
             RampReads.problem(wire.delete(HuePacts.RAMP_PATH + "?rampKey=" + PactBodies.ENDED_KEY), 404, "not-found",
                 "no-ramp");
+
+            RampReads.ended(wire.postNoBody(HuePacts.OFF_PATH), "off");
         }
     }
 }

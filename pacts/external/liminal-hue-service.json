@@ -148,7 +148,6 @@
               "failures": 2,
               "from": 60.00,
               "lastProblem": {
-                "failedStep": "ramp/end",
                 "type": "urn:home-control:problem:device-timeout"
               },
               "mirekFrom": 222,
@@ -230,14 +229,6 @@
             "matchers": [
               {
                 "match": "decimal"
-              }
-            ]
-          },
-          "$.data.ramp.lastProblem.failedStep": {
-            "combine": "AND",
-            "matchers": [
-              {
-                "match": "type"
               }
             ]
           },
@@ -893,6 +884,78 @@
       "comments": {
         "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
       },
+      "description": "an off of a room with a dusk fade running",
+      "key": "9090414e",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "room lounge is on the bridge, the bridge answers commands, and a dusk fade runs on it"
+        }
+      ],
+      "request": {
+        "headers": {
+          "Prefer": [
+            "wait=10"
+          ],
+          "X-Client-Id": [
+            "liminal"
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/rooms/lounge/off"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "clientId": "liminal",
+            "command": "off",
+            "commandId": "00000000-0000-4000-8000-000000000042",
+            "status": "succeeded"
+          },
+          "contentType": "application/json; charset=UTF-8",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=UTF-8"
+          ],
+          "Preference-Applied": [
+            "wait"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.commandId": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json(;\\s?charset=[\\w\\-]+)?"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "transport": "http",
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
+      },
       "contents": {
         "content": {
           "data": {
@@ -1226,11 +1289,11 @@
         "testname": "org.gregochr.liminal.homecontrol.HueServicePactTest$WritesThePact.liminalMakesEveryRampCallItNeeds(MockServer)"
       },
       "description": "a re-post of the dusk fade after the service restarted",
-      "key": "cbf14d04",
+      "key": "4a21e9b8",
       "pending": false,
       "providerStates": [
         {
-          "name": "the clock reads 2026-12-14T22:20:00Z and zone guest_room is on the bridge and the bridge answers commands"
+          "name": "zone guest_room is on the bridge, the bridge answers commands, and a dusk fade started 20 minutes ago"
         }
       ],
       "request": {
@@ -1248,6 +1311,15 @@
           },
           "contentType": "application/json",
           "encoded": false
+        },
+        "generators": {
+          "body": {
+            "$.startAt": {
+              "dataType": "STRING",
+              "expression": "${startAt}",
+              "type": "ProviderState"
+            }
+          }
         },
         "headers": {
           "Content-Type": [
@@ -1307,8 +1379,7 @@
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "regex",
-                  "regex": "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z"
+                  "match": "type"
                 }
               ]
             }

@@ -29,8 +29,8 @@ class SonosServicePactTest {
 
     @Test
     void thePactHasItsRequestsAndItsMessages() {
-        Wire.hasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.DELETE, SonosPacts.DELETE_ENDED,
-            SonosPacts.DELETE_ENDING, SonosPacts.RAMPING, SonosPacts.STRUGGLING, SonosPacts.NO_RAMP,
+        Wire.hasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.REPOST, SonosPacts.PAUSE,
+            SonosPacts.RAMPING, SonosPacts.STRUGGLING, SonosPacts.NO_RAMP,
             SonosPacts.PAUSED, SonosPacts.OFFLINE, SonosPacts.FAILED, SonosPacts.SUCCEEDED));
     }
 
@@ -105,11 +105,12 @@ class SonosServicePactTest {
             wake.put("durationMs", 1_200_000);
             RampReads.accepted(wire.post(SonosPacts.RAMP_PATH, wake));
 
-            RampReads.deleted(wire.delete(SonosPacts.RAMP_PATH + "?rampKey=" + PactBodies.WAKE_KEY));
-            RampReads.problem(wire.delete(SonosPacts.RAMP_PATH + "?rampKey=" + PactBodies.ENDED_KEY), 404,
-                "not-found", "no-ramp");
-            RampReads.problem(wire.delete(SonosPacts.RAMP_PATH + "?rampKey=" + PactBodies.PAUSING_KEY), 409,
-                "conflict", "ramp-ending");
+            Map<String, Object> repost = new LinkedHashMap<>(sleep);
+            repost.put("from", 40);
+            repost.put("startAt", "2026-12-14T22:00:00.000Z");
+            RampReads.accepted(wire.post(SonosPacts.REPOST_PATH, repost));
+
+            RampReads.ended(wire.postNoBody(SonosPacts.PAUSE_PATH), "pause");
         }
     }
 }

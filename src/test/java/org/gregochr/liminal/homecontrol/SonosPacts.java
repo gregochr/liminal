@@ -1,8 +1,6 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.gregochr.liminal.homecontrol.PactBodies.BY_COMMAND_ID;
-import static org.gregochr.liminal.homecontrol.PactBodies.ENDED_KEY;
-import static org.gregochr.liminal.homecontrol.PactBodies.PAUSING_KEY;
 import static org.gregochr.liminal.homecontrol.PactBodies.SLEEP_KEY;
 import static org.gregochr.liminal.homecontrol.PactBodies.UUID_REGEX;
 import static org.gregochr.liminal.homecontrol.PactBodies.WAKE_KEY;
@@ -13,10 +11,10 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What liminal sends to and reads from sonos-service about ramps (STEP-9, section 4, "liminal"): one pact of five
- * requests and seven messages. The requests are the sleep ramp's start, the wake ramp's start, and the cancel of a
- * wake ramp with its two refusals (a ramp already ended is 404, a ramp whose pause has begun is 409
- * {@code ramp-ending}, which liminal treats as done); the messages are the states a progress display and the
+ * What liminal sends to and reads from sonos-service about ramps (STEP-9, section 4, "liminal"): one pact of four
+ * requests and seven messages. The requests are the sleep ramp's start, the wake ramp's start, the restart re-post of
+ * the sleep ramp (with a provider-supplied past start) and the pause that ends a ramp (liminal never deletes a Sonos
+ * ramp, so there is no DELETE here); the messages are the states a progress display and the
  * "struggling" push read, and the {@code command} events that end a ramp.
  *
  * <p>The provider states are read by {@code SonosExternalPactTest} in home-control's sonos-service.
@@ -28,9 +26,8 @@ final class SonosPacts {
 
     static final String SLEEP = "a sleep ramp of a room that pauses at the end";
     static final String WAKE = "a wake ramp of a room";
-    static final String DELETE = "a cancel of a wake ramp";
-    static final String DELETE_ENDED = "a cancel of a wake ramp that had already ended";
-    static final String DELETE_ENDING = "a cancel of a wake ramp whose pause has begun";
+    static final String REPOST = "a re-post of the sleep ramp after the service restarted";
+    static final String PAUSE = "a pause of a room with a ramp running";
 
     static final String RAMPING = "a state event for a room with a ramp";
     static final String STRUGGLING = "a state event for a room with a ramp whose last point failed";
@@ -41,12 +38,15 @@ final class SonosPacts {
     static final String SUCCEEDED = "a succeeded ramp command event";
 
     static final String RAMP_PATH = "/v1/rooms/lounge/ramp";
+    static final String PAUSE_PATH = "/v1/rooms/lounge/pause";
+
+    /** The room the restart re-post goes to: the mock server tells it from the first sleep post by its path. */
+    static final String REPOST_PATH = "/v1/rooms/bed1/ramp";
 
     private static final String SPEAKER_ANSWERS = "room lounge plays and its speaker answers commands";
-    private static final String HAS_RAMP = "room lounge plays and has a ramp " + WAKE_KEY + " that liminal started";
-    private static final String HAS_PAUSING_RAMP = "room lounge plays and has a ramp " + PAUSING_KEY
-        + " whose pause has begun";
-    private static final String HAS_NO_RAMP = "room lounge plays and has no ramp";
+    private static final String RESTARTED = "room bed1 plays, its speaker answers commands, and a sleep ramp "
+        + "started 20 minutes ago";
+    private static final String RAMP_RUNNING = "room lounge plays, its speaker answers commands, and a ramp runs on it";
     private static final String ROOM_RAMPING = "room lounge plays and a ramp runs on it";
     private static final String ROOM_STRUGGLING = "room lounge plays and a ramp runs on it whose last point failed";
     private static final String ROOM_NOT_RAMPING = "room lounge plays and no ramp runs on it";
@@ -83,13 +83,20 @@ final class SonosPacts {
             body.integerType("to", 40);
             body.integerType("durationMs", 1_200_000);
         });
-        PactBodies.deleteRamp(builder, DELETE, HAS_RAMP, RAMP_PATH, WAKE_KEY);
-        PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY, 404, "not-found",
-            "no-ramp");
-        // A ramp past its commit point can no longer be cancelled; 409 and not 200, so a client that wanted the fade
-        // stopped does not read success (D26). liminal treats it as done: the room is pausing anyway.
-        PactBodies.deleteRampRefused(builder, DELETE_ENDING, HAS_PAUSING_RAMP, RAMP_PATH, PAUSING_KEY, 409, "conflict",
-            "ramp-ending");
+        // After a restart liminal re-posts the sleep ramp with the state's original startAt and the resolved from (O10).
+        // The past instant comes from the provider state ({startAt: now - 20 minutes}).
+        PactBodies.postRamp(builder, REPOST, RESTARTED, REPOST_PATH, body -> {
+            body.stringMatcher("rampKey", PactBodies.RAMP_KEY_REGEX, SLEEP_KEY);
+            body.stringValue("curve", "logarithmic");
+            body.integerType("from", 40);
+            body.numberValue("to", 0);
+            body.integerType("durationMs", 1_800_000);
+            body.valueFromProviderState("startAt", "${startAt}", "2026-12-14T22:00:00.000Z");
+            body.booleanValue("thenOff", true);
+        });
+        // liminal never deletes a Sonos ramp: wake snooze and stop and the sleep Stop pause the room, which ends the
+        // ramp (cancelled paused).
+        PactBodies.postEnd(builder, PAUSE, RAMP_RUNNING, PAUSE_PATH, "pause");
         messages(builder);
         return builder.toPact();
     }

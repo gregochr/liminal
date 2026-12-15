@@ -61,6 +61,21 @@ final class Wire {
     }
 
     /**
+     * A {@code POST} with no body, as liminal ends a ramp ({@code pause}, {@code off}): it waits for the outcome.
+     *
+     * @param path the path
+     * @return the answer
+     */
+    Reply postNoBody(String path) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + path))
+            .header("Prefer", "wait=10")
+            .header("X-Client-Id", PactBodies.CLIENT)
+            .POST(HttpRequest.BodyPublishers.noBody())
+            .build();
+        return send(request);
+    }
+
+    /**
      * A {@code DELETE}, as liminal cancels a ramp.
      *
      * @param pathAndQuery the path with its query

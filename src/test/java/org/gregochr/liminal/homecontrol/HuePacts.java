@@ -12,10 +12,10 @@ import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What liminal sends to and reads from hue-service about ramps (STEP-9, section 4, "liminal"): one pact of five
+ * What liminal sends to and reads from hue-service about ramps (STEP-9, section 4, "liminal"): one pact of six
  * requests and seven messages. The requests are the dusk fade's start, the wake ramp's start, the restart re-post (to
- * a zone, so the mock server can tell it from the first post) and the cancel of a wake ramp (with the 404 that means
- * the ramp had already ended); the messages are the states a progress display and the "struggling" push read, and the
+ * a zone, with a provider-supplied past start), the cancel of a wake ramp (with the 404 that means the ramp had
+ * already ended) and the off that ends a dusk fade; the messages are the states a progress display and the "struggling" push read, and the
  * {@code command} events that end a ramp.
  *
  * <p>The provider states are read by {@code HueExternalPactTest} in home-control's hue-service.
@@ -30,6 +30,7 @@ final class HuePacts {
     static final String REPOST = "a re-post of the dusk fade after the service restarted";
     static final String DELETE = "a cancel of a wake ramp";
     static final String DELETE_ENDED = "a cancel of a wake ramp that had already ended";
+    static final String OFF = "an off of a room with a dusk fade running";
 
     static final String RAMPING = "a state event for a room with a ramp";
     static final String STRUGGLING = "a state event for a room with a ramp whose last point failed";
@@ -41,12 +42,16 @@ final class HuePacts {
 
     static final String RAMP_PATH = "/v1/rooms/lounge/ramp";
 
-    /** The zone the restart re-post goes to: the mock server tells a re-post from the first post by its path. */
+    static final String OFF_PATH = "/v1/rooms/lounge/off";
+
+    /** The zone the restart re-post goes to (the zones path), which also tells it from the first post by path. */
     static final String ZONE_RAMP_PATH = "/v1/zones/guest_room/ramp";
 
     private static final String BRIDGE_ANSWERS = "room lounge is on the bridge and the bridge answers commands";
-    private static final String RESTARTED = "the clock reads 2026-12-14T22:20:00Z and zone guest_room is on the "
-        + "bridge and the bridge answers commands";
+    private static final String RESTARTED = "zone guest_room is on the bridge, the bridge answers commands, and a dusk "
+        + "fade started 20 minutes ago";
+    private static final String DUSK_RUNNING = "room lounge is on the bridge, the bridge answers commands, and a dusk "
+        + "fade runs on it";
     private static final String HAS_RAMP = "room lounge has a ramp " + WAKE_KEY + " that liminal started";
     private static final String HAS_NO_RAMP = "room lounge has no ramp";
     private static final String ROOM_RAMPING = "room lounge is on and a ramp runs on it";
@@ -87,8 +92,9 @@ final class HuePacts {
             body.numberType("to", 60);
             body.integerType("durationMs", 1_800_000);
         });
-        // After a restart liminal re-posts with the state's original startAt and the resolved from and mirekFrom; a
-        // startAt in the past must carry both (O10), and the provider state fixes the clock the past is measured from.
+        // After a restart liminal re-posts to a zone with the state's original startAt and the resolved from and
+        // mirekFrom; a startAt in the past must carry both (O10). The past instant comes from the provider state
+        // ({startAt: now - 20 minutes}), because the service refuses one more than 4 hours behind its real clock.
         PactBodies.postRamp(builder, REPOST, RESTARTED, ZONE_RAMP_PATH, body -> {
             body.stringMatcher("rampKey", PactBodies.RAMP_KEY_REGEX, DUSK_KEY);
             body.stringValue("curve", "cubic");
@@ -97,12 +103,14 @@ final class HuePacts {
             body.integerType("mirekFrom", 222);
             body.integerType("mirekTo", 500);
             body.integerType("durationMs", 2_100_000);
-            body.stringMatcher("startAt", PactBodies.INSTANT_REGEX, "2026-12-14T22:00:00.000Z");
+            body.valueFromProviderState("startAt", "${startAt}", "2026-12-14T22:00:00.000Z");
             body.booleanValue("thenOff", true);
         });
         PactBodies.deleteRamp(builder, DELETE, HAS_RAMP, RAMP_PATH, WAKE_KEY);
         PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY, 404, "not-found",
             "no-ramp");
+        // Sleep's Stop: an off overrides the dusk fade and ends it.
+        PactBodies.postEnd(builder, OFF, DUSK_RUNNING, OFF_PATH, "off");
         messages(builder);
         return builder.toPact();
     }

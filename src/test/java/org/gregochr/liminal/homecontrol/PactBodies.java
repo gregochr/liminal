@@ -45,9 +45,6 @@ final class PactBodies {
     /** A wake ramp key from an earlier firing, whose ramp has already ended. */
     static final String ENDED_KEY = "wake-7-1764913600";
 
-    /** The wake ramp key of another alarm, whose ramp is already pausing its room. */
-    static final String PAUSING_KEY = "wake-8-1765000000";
-
     static final String UUID_REGEX = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     static final String RAMP_KEY_REGEX = "[A-Za-z0-9._-]{1,64}";
 
@@ -92,6 +89,32 @@ final class PactBodies {
                 .body(LambdaDsl.newJsonBody(accepted -> {
                     accepted.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
                     accepted.stringValue("status", "running");
+                }).build())));
+    }
+
+    /**
+     * Adds a bodiless {@code POST} that ends a ramp (Sonos {@code pause}, Hue {@code off}) and answers 200 with the
+     * command's {@code succeeded} outcome, as {@code Prefer: wait=10} asks.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the command's path
+     * @param command the command's name in its outcome
+     */
+    static void postEnd(PactBuilder builder, String description, String state, String path, String command) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("POST").path(path)
+                .header("Prefer", "wait=10")
+                .header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json; charset=UTF-8"))
+                .header("Preference-Applied", "wait")
+                .body(LambdaDsl.newJsonBody(outcome -> {
+                    outcome.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    outcome.stringValue("command", command);
+                    outcome.stringValue("status", "succeeded");
+                    outcome.stringValue("clientId", CLIENT);
                 }).build())));
     }
 
@@ -206,8 +229,8 @@ final class PactBodies {
     static void ramp(LambdaDslObject data, boolean hue, boolean struggling) {
         data.object("ramp", ramp -> {
             ramp.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
-            ramp.stringMatcher("rampKey", RAMP_KEY_REGEX, DUSK_KEY);
-            ramp.stringMatcher("curve", "cubic|linear|logarithmic|wake", "cubic");
+            ramp.stringMatcher("rampKey", RAMP_KEY_REGEX, hue ? DUSK_KEY : SLEEP_KEY);
+            ramp.stringMatcher("curve", "cubic|linear|logarithmic|wake", hue ? "cubic" : "logarithmic");
             if (hue) {
                 ramp.decimalType("from", new BigDecimal("60.00"));
                 ramp.decimalType("to", new BigDecimal("0.00"));
@@ -228,7 +251,6 @@ final class PactBodies {
                 ramp.integerMatching("failures", "[1-9]\\d*", 2);
                 ramp.object("lastProblem", last -> {
                     last.stringMatcher("type", PROBLEM_PREFIX + "[a-z-]+", PROBLEM_PREFIX + "device-timeout");
-                    last.stringType("failedStep", "ramp/end");
                 });
             } else {
                 ramp.integerMatching("failures", "0", 0);
