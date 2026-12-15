@@ -38,3 +38,4 @@ build/
 
 ### Frontend build output (served by Spring Boot) ###
 src/main/resources/static/
+coverage/
