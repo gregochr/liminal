@@ -211,7 +211,9 @@ org.gregochr.liminal
 │   ├── SecurityConfig.java             # filter chain, permitAll paths, BCrypt
 │   ├── JwtAuthenticationFilter.java    # bearer header + ?token= fallback
 │   ├── RestTemplateConfig.java         # timeouts — Spotify only, see Known gaps
-│   ├── SseAsyncErrorHandler.java
+│   └── SseAsyncErrorHandler.java
+├── properties/                         # typed @ConfigurationProperties, below the services
+│   ├── SchedulingProperties.java
 │   ├── SpotifyProperties.java
 │   └── VapidProperties.java
 ├── controller/
@@ -536,21 +538,21 @@ All pickers use **pending state** — selections highlight immediately but nothi
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
   **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
   **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule
-  (the whole project, not each class), with all controllers and more excluded. Measured
-  2026-12-15: bundle 83.7% lines / 80.1% branches, and **30 of 71 classes are below the
-  target of 95% lines / 90% branches per class**. That target is the standard (see
-  "Engineering standards"); the gate is being ratcheted up to it. **Raise it, never lower it.**
+- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule plus a
+  **per-class floor** frozen at the lowest class today (0.21 lines / 0.00 branches; see "Coverage
+  thresholds" below), with all controllers and more excluded. Measured 2026-12-15: bundle 83.7% lines
+  / 80.1% branches, and **30 of 71 classes are below the target of 95% lines / 90% branches per
+  class**. That target is the standard (see "Engineering standards"); the gates are being ratcheted
+  up to it. **Raise them, never lower them.**
 - **Mutation testing** — PIT with the default mutators, scoped to `org.gregochr.liminal.service`
-  (829 mutations, 70% score measured 2026-12-15); it has **no threshold** and runs weekly, not
-  on PRs. The standard is a threshold on every PR (see "Engineering standards").
+  (829 mutations, 70% score measured 2026-12-15) with a **mutation threshold of 70**; it runs weekly,
+  not on PRs. The standard is to run it on every PR (see "Engineering standards").
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
   user sees a message — the regression that hid the five-month recurring-alarm outage.
-- **Integration tests** — 34 `*IT.java` tests under Failsafe run against H2 (not Postgres,
-  although the Testcontainers dependencies are wired for it). Frontend coverage is about 41%
-  and CI does not measure it yet.
+- **Integration tests** — `*IT.java` tests under Failsafe run against H2, not Postgres. Frontend
+  coverage was about 41% and is now measured and gated in CI (see "Frontend coverage").
 
 **The gap that matters most:** every test builds its objects in Java, so nothing crosses
 the JSON boundary the browser actually posts across. That blind spot hid a total outage
@@ -571,9 +573,24 @@ an API test.
 | Dependency | Scope | Purpose |
 |---|---|---|
 | `spring-boot-starter-test` | test | JUnit 5, Mockito, AssertJ, MockMvc |
-| `testcontainers` (BOM) | test | Container lifecycle management |
-| `testcontainers:postgresql` | test | Real Postgres for integration tests |
-| `testcontainers:junit-jupiter` | test | `@Testcontainers` + `@Container` annotations |
+| `archunit` | test | `ArchitectureTest`: layering, package cycles, standard streams |
+
+Testcontainers was declared but unused (no test referenced it; the integration tests run on H2) and
+was removed when dependency analysis began failing the build. Add it back with the first Postgres IT.
+
+### Architecture and dependency rules
+
+- `ArchitectureTest` (ArchUnit) runs with the unit tests: controller → service → repository → model
+  only (`config` sits above services, `properties` below them); controllers never touch repositories;
+  `model` depends on nothing else; no package cycles; every class lives in a known package; no
+  `System.out`/`System.err`. Fix a violation by moving code, never by loosening the rule.
+- `maven-dependency-plugin:analyze-only` runs in `verify` with `failOnWarning`: every artifact the code
+  imports is declared, every declared one is used, test-only ones are test-scoped. The only ignores are
+  starters, JDBC drivers and runtime halves of an API (bytecode analysis cannot see them), each an exact
+  artifact with its reason in `pom.xml`.
+- Known, not yet enforced: Quartz jobs `AlarmJob` and `HueFadeStepJob` use `@Autowired` field injection
+  (ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION` finds 11 fields). It is the wake path, so changing it
+  needs its own PR with tests that prove the jobs still get their beans.
 
 ### Coverage thresholds (JaCoCo)
 

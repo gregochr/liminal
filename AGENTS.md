@@ -47,7 +47,7 @@ author's own libraries, served from a `file://` Maven repository declared in
 ## What CI already enforces — don't spend findings here
 
 - **Backend**: `./mvnw clean verify` — compile, Surefire unit tests, Failsafe,
-  JaCoCo merge and threshold check (a bundle rule today, not yet per class).
+  JaCoCo merge and threshold check (bundle rule plus a per-class floor), ArchUnit rules and dependency analysis.
 - **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint,
   `npm audit --omit=dev --audit-level=high`, `vite build`.
 - **Docker**: the image is built on every PR (non-root user, HEALTHCHECK, pinned bases).
@@ -84,12 +84,13 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   Quartz has no JDBC job store configured, so it uses the in-memory RAMJobStore.
   Alarms exist only in the running JVM's scheduler.
 - **"Integration tests — `@SpringBootTest` against Postgres via Testcontainers"**
-  — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres.
+  — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres; Testcontainers
+  is not a dependency (it was unused and removed).
   Measured 2026-12-15: 573 unit tests, 34 integration tests, 62 frontend tests.
-- **Coverage.** The JaCoCo gate (80% lines and branches) is a **bundle** rule with all
-  controllers and more excluded; the bundle measures 83.7% / 80.1%, and 30 of 71 classes
-  are below the per-class standard (95% lines / 90% branches). PIT scores 70% (829
-  mutations, `service.*` only) with no threshold. These gates are being ratcheted up to
+- **Coverage.** The JaCoCo gate is a bundle rule (80% lines and branches) plus a per-class
+  floor (0.21 / 0.00), with all controllers and more excluded; the bundle measures 83.7% / 80.1%,
+  and 30 of 71 classes are below the per-class standard (95% lines / 90% branches). PIT scores
+  70% (829 mutations, `service.*` only) with a threshold of 70. These gates are being ratcheted up to
   the standard; do not report them as broken, and never suggest lowering them.
 - **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
   version of this file listed it as open.

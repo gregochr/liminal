@@ -3,7 +3,7 @@ package org.gregochr.liminal.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.gregochr.liminal.config.SpotifyProperties;
+import org.gregochr.liminal.properties.SpotifyProperties;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;

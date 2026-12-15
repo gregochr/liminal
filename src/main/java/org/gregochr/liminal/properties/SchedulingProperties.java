@@ -1,4 +1,4 @@
-package org.gregochr.liminal.config;
+package org.gregochr.liminal.properties;
 
 import lombok.Getter;
 import lombok.Setter;

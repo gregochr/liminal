@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.PushService;
-import org.gregochr.liminal.config.VapidProperties;
+import org.gregochr.liminal.properties.VapidProperties;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PushSubscriptionRepository;
