@@ -40,6 +40,19 @@
         "scoping the ticket to ROLE_STREAM and enforcing it in SecurityConfig. Only the",
         "residual false positive is accepted here."
       ]
+    },
+    {
+      "rule": "java/spring-disabled-csrf-protection",
+      "file": "src/main/java/org/gregochr/liminal/config/SecurityConfig.java",
+      "acceptedOn": "2026-12-15",
+      "reason": [
+        "Approved by the owner 2026-12-15. A stateless bearer-token API: the token lives in the browser's localStorage",
+        "and goes in the Authorization header, there is no cookie or session authentication, and the OAuth callbacks are",
+        "protected by their signed `state` parameter, so a cross-site request has no ambient credential to ride.",
+        "",
+        "The premise is enforced by StatelessAuthIT (no Set-Cookie, no HttpSession, no unauthenticated write). If that",
+        "test ever fails, turn CSRF protection back on and remove this entry."
+      ]
     }
   ]
 }
