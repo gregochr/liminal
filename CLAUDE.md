@@ -11,6 +11,62 @@ The name reflects the app's purpose: *liminal* describes the threshold state bet
 
 ---
 
+## Engineering standards
+
+The bar is **home-control's** (owner's rule, 2026-12-15: "whatever standards we apply to
+home-control should be applied to CineLight and liminal — we're only as good as our weakest
+link"). The reference is home-control's `CLAUDE.md` ("Engineering standards"), `AGENTS.md` and
+`docs/DEVELOPMENT.md`. Where liminal does not meet a standard yet, this file says so (see
+"Testing & CI") and a PR ratchets the gate up; a gate is raised, never lowered.
+
+Target gates: Checkstyle, SpotBugs with FindSecBugs, ArchUnit layering and cycle rules, Maven
+dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage threshold 85%;
+PIT on every PR with a threshold; SonarCloud quality gate on new code; CodeQL, OWASP
+Dependency-Check, Dependabot; linting for workflows, Dockerfiles, YAML and shell. `./mvnw clean
+verify` runs locally what CI runs.
+
+### Rules for every change
+
+- **Never lower a threshold, or add a suppression or an exclusion, to make a build pass without
+  asking the owner.** A new exclusion or suppression needs the owner's say-so and a written reason.
+- **Get it right, not fast** (owner, 2026-12-08). This app must wake someone every morning.
+  - Every review finding about behaviour is fixed in its own PR, including a speculative race, a
+    torn read or an ordering edge. **Behaviour is never a nit.** Only pure style or naming may be.
+  - Tests prove their claims deterministically: a test that can pass by luck of the schedule is a
+    should-fix. No Mockito `any()`/`anyX()` in `verify()` and no `lenient()` in new tests
+    (`docs/engineering/test-standards.md`).
+  - A PIT score at the threshold is not enough: kill the survivors that point at untested behaviour.
+- **Opus plans, Sonnet implements.** An Opus (or Fable) session plans and reviews and does not
+  edit source, tests, build files or workflows itself; docs-only edits (plans, this file) may be
+  written by the planning session. A Sonnet session builds, runs the gates until green and writes
+  the `changelog.d/` entry. The plan is reviewed adversarially before the build, and the diff is
+  reviewed read-only after it.
+- **How a change is made:** a feature branch off `main`, `./mvnw clean verify` and the frontend
+  checks green, a `changelog.d/` entry, a ready (not draft) PR, then fix what CI and Codex find.
+  Comment `@codex review` for another round.
+- **Merge rules.** Squash-merge only when **all** of these hold, re-checked just before merging:
+  1. CI is green.
+  2. SonarCloud shows **zero open issues** on the PR, code smells included, even when the quality
+     gate passes (once the SonarCloud project exists; until then the "SonarCloud Code Analysis"
+     check fails on every PR and is ignored, and that is an owner action).
+  3. Codex has given 👍 on the **exact head commit**.
+  4. No unresolved review threads.
+- **Nits don't block, and are not behaviour.** A finding that changes nothing a user can see
+  (naming, a log line, a weak test name, an equivalent mutant) goes into `docs/NITS.md` under its
+  PR, in the same PR, and is fixed in a sweep. Anything that can lose state, fire or silence an
+  alarm wrongly, leak an identifier or flake a build is never a nit.
+- **`changelog.d/`**: every PR adds `changelog.d/YYYYMMDD-<slug>.md` (see its README).
+
+### Checks cannot be required (no GitHub Pro)
+
+On a private repo without GitHub Pro, branch protection and required checks are unavailable, so
+nothing in GitHub stops a merge with a red check. **The merge rules above are enforced by the
+person (or agent) who merges.** The owner will decide between GitHub Pro, making the repo public
+(as home-control is), or leaving the gates advisory. Until then, never `gh pr merge --auto`
+(it merges immediately when no check is required; see "Branch protection").
+
+---
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -479,20 +535,23 @@ All pickers use **pending state** — selections highlight immediately but nothi
 
 ### Strategy
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
-  **388 tests across 28 classes**, all currently passing.
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage; build fails below
-  threshold. Genuinely met as of Aug 2026 — it had been silently failing at 74%/59%
-  while this file claimed otherwise. **Raise it, never lower it.**
-- **Mutation testing** — PIT scoped to `org.gregochr.liminal.service`; a quality signal,
-  not a gate. Runs weekly, not on PRs.
+  **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
+  **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
+- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule
+  (the whole project, not each class), with all controllers and more excluded. Measured
+  2026-12-15: bundle 83.7% lines / 80.1% branches, and **30 of 71 classes are below the
+  target of 95% lines / 90% branches per class**. That target is the standard (see
+  "Engineering standards"); the gate is being ratcheted up to it. **Raise it, never lower it.**
+- **Mutation testing** — PIT with the default mutators, scoped to `org.gregochr.liminal.service`
+  (829 mutations, 70% score measured 2026-12-15); it has **no threshold** and runs weekly, not
+  on PRs. The standard is a threshold on every PR (see "Engineering standards").
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
   user sees a message — the regression that hid the five-month recurring-alarm outage.
-- **Integration tests — none exist yet.** Failsafe, the Testcontainers dependencies and
-  the second JaCoCo agent are all wired up and all run against **zero** `*IT.java` files.
-  A green build says nothing about integration behaviour. The machinery is left in place
-  so the first `*IT.java` added needs no build change.
+- **Integration tests** — 34 `*IT.java` tests under Failsafe run against H2 (not Postgres,
+  although the Testcontainers dependencies are wired for it). Frontend coverage is about 41%
+  and CI does not measure it yet.
 
 **The gap that matters most:** every test builds its objects in Java, so nothing crosses
 the JSON boundary the browser actually posts across. That blind spot hid a total outage
@@ -582,7 +641,9 @@ never reports, and a required check that never reports blocks a PR permanently.
 
 ### Branch protection
 
-**Not configured** — unavailable on a private repo on this plan. Two consequences:
+**Not configured** — unavailable on a private repo without GitHub Pro (owner decision pending:
+Pro, make the repo public, or stay advisory). Until then **the merge rules in "Engineering
+standards" are the gate**, enforced by whoever merges, not by GitHub. Two consequences:
 
 - No check can be marked required, so nothing actually blocks a merge.
 - `gh pr merge --auto` waits only for *required* checks, so with none defined it merges
@@ -613,8 +674,7 @@ defended.
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
 - `AlarmJsonContractTest.java` — request/response contract, real JSON through Jackson
-- `*IT.java` — integration test, `@SpringBootTest` + Testcontainers. **None exist yet**;
-  Failsafe is wired and waiting.
+- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (34 today, on H2).
 
 ---
 
@@ -687,7 +747,7 @@ docker-compose up -d
 - Sonos OAuth flow working end-to-end with real hardware
 - Session-based Sonos playback (create session → loadStreamUrl)
 - Test Bench: multi-device select, volume control, ramp testing, pause
-- 388 unit tests passing
+- 573 unit tests passing (at 2026-12-15; this line was 388 when V0.1 was written)
 
 ### V0.2 — Sonos Callbacks & Resilience — ⚠️ PARTIALLY BUILT
 
@@ -783,10 +843,12 @@ Whatever was working stopped at the next container restart until each alarm was 
 
 ---
 
-## Known gaps
+## Known gaps (work to fix, not accepted debt)
 
 Found by an architecture review on 2026-08-27 and verified against the source. Listed so
-this file stops reading as more finished than the code is. Severity is weighted by the
+this file stops reading as more finished than the code is. Under the owner's rule that
+behaviour is never a nit, **every row is a defect to fix, not debt to accept**; a row leaves
+this table only when a PR fixes it with a test that fails without the fix. Severity is weighted by the
 project's own bar: *could this make the alarm not play, with nobody told?*
 
 | Gap | Where | Why it matters |
@@ -844,7 +906,7 @@ Two structural causes behind several of the above, worth fixing at the root:
 - [x] Dockerised deployment with Cloudflare Tunnel
 - [x] End-to-end tested with real Sonos hardware
 - [x] GitHub Actions CI pipeline — see "Testing & CI" for the current, much larger set
-- [x] 388 unit tests passing, JaCoCo 80% line/branch gate genuinely met
+- [x] unit tests passing (573 at 2026-12-15), JaCoCo 80% line/branch bundle gate met
 
 ### Also built since (was V0.2 / V2 on the roadmap)
 - [x] **Sleep flow** — `SleepService`, `/api/sleep/**`, curve-based wind-down with bounded

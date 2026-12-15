@@ -47,7 +47,7 @@ author's own libraries, served from a `file://` Maven repository declared in
 ## What CI already enforces — don't spend findings here
 
 - **Backend**: `./mvnw clean verify` — compile, Surefire unit tests, Failsafe,
-  JaCoCo merge and threshold check.
+  JaCoCo merge and threshold check (a bundle rule today, not yet per class).
 - **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint,
   `npm audit --omit=dev --audit-level=high`, `vite build`.
 - **Docker**: the image is built on every PR.
@@ -83,11 +83,13 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   Quartz has no JDBC job store configured, so it uses the in-memory RAMJobStore.
   Alarms exist only in the running JVM's scheduler.
 - **"Integration tests — `@SpringBootTest` against Postgres via Testcontainers"**
-  — there are zero `*IT.java` files. Failsafe runs and finds nothing. A green
-  build does not mean integration tests passed.
-- **"175 unit tests passing"** — there are 388. The 80% JaCoCo gate had been
-  failing (0.74 line / 0.59 branch) and now genuinely passes; do not re-report
-  it as broken, and do not lower it.
+  — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres.
+  Measured 2026-12-15: 573 unit tests, 34 integration tests, 62 frontend tests.
+- **Coverage.** The JaCoCo gate (80% lines and branches) is a **bundle** rule with all
+  controllers and more excluded; the bundle measures 83.7% / 80.1%, and 30 of 71 classes
+  are below the per-class standard (95% lines / 90% branches). PIT scores 70% (829
+  mutations, `service.*` only) with no threshold. These gates are being ratcheted up to
+  the standard; do not report them as broken, and never suggest lowering them.
 - **"Alarm endpoints are scoped to the authenticated user"** — only `GET
   /api/alarms` is. Every id-based mutation resolves by primary key alone, and
   `POST` takes the owner from the request body. Still open.
@@ -98,10 +100,11 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   `enable-randomized-wait`, so Resilience4j ignores them and retries at a flat
   500ms.
 
-## Known architectural debt
+## Known architectural defects (to fix, not accepted)
 
-Reporting these again is fine if you can add a concrete failure scenario, but
-they are known:
+These are not accepted debt. The owner's rule (2026-12-08) is that behaviour is never a
+nit, so each one is work to fix. Reporting one again is fine if you add a concrete failure
+scenario; a fix PR is expected to remove its entry:
 
 - **Wake and sleep are two divergent ramp implementations.** `AlarmJob` blocks a
   Quartz worker thread with integer steps, no retry, no verification and no
@@ -121,6 +124,16 @@ they are known:
   build their own HTTP clients with no timeouts.
 - **`ChaosController` ships in the production artifact** with no profile or role
   guard.
+
+## Merge rules and standards
+
+The bar is home-control's (see `CLAUDE.md`, "Engineering standards"). A PR merges only
+with CI green, SonarCloud at zero open issues (once the project exists), Codex 👍 on the
+exact head commit and no unresolved threads. Never lower a threshold or add a suppression
+or exclusion without the owner's say-so. Behaviour is never a nit: a finding that could
+change what the user sees, or whether an alarm fires, is fixed in its PR. Pure style and
+naming nits go into `docs/NITS.md`. Every PR adds a `changelog.d/YYYYMMDD-<slug>.md` entry.
+Without GitHub Pro checks cannot be required, so these rules are enforced by the merger.
 
 ## Review output
 
