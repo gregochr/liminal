@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service;
 
-import lombok.Setter;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
@@ -9,13 +9,21 @@ import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Fires one alarm: starts playback, ramps the volume and tells the user if it fails.
+ *
+ * <p>Collaborators arrive through the constructor. Quartz creates a job instance for every
+ * firing, and Spring Boot's Quartz auto-configuration builds each one through the application
+ * context's bean factory, which resolves the constructor arguments; {@code AlarmJobFiringIT}
+ * proves a real scheduled firing gets every one of them.
+ */
 @Slf4j
+@RequiredArgsConstructor
 public class AlarmJob extends QuartzJobBean {
 
     public static final String ALARM_ID_KEY = "alarmId";
@@ -26,29 +34,14 @@ public class AlarmJob extends QuartzJobBean {
             "classicfm-movies", "http://media-ice.musicradio.com/ClassicFMMoviesMP3"
     );
 
-    @Autowired @Setter
-    private AlarmRepository alarmRepository;
-
-    @Autowired @Setter
-    private PlaybackConfigRepository configRepository;
-
-    @Autowired @Setter
-    private SonosPlaybackService sonosPlaybackService;
-
-    @Autowired @Setter
-    private SpotifyPlaybackService spotifyPlaybackService;
-
-    @Autowired @Setter
-    private SchedulerService schedulerService;
-
-    @Autowired @Setter
-    private SseEmitterService sseEmitterService;
-
-    @Autowired @Setter
-    private HueService hueService;
-
-    @Autowired @Setter
-    private NotificationService notificationService;
+    private final AlarmRepository alarmRepository;
+    private final PlaybackConfigRepository configRepository;
+    private final SonosPlaybackService sonosPlaybackService;
+    private final SpotifyPlaybackService spotifyPlaybackService;
+    private final SchedulerService schedulerService;
+    private final SseEmitterService sseEmitterService;
+    private final HueService hueService;
+    private final NotificationService notificationService;
 
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
@@ -159,11 +152,6 @@ public class AlarmJob extends QuartzJobBean {
      * diagnostic: it means the user was told nothing at all.
      */
     private void notifyWakeFailure(Long userId, Long alarmId, Throwable cause) {
-        if (notificationService == null) {
-            log.error("Wake failure NOT notified — alarmId={}, userId={}: no NotificationService wired",
-                    alarmId, userId);
-            return;
-        }
         try {
             notificationService.notifyAlarmFailure(userId, alarmId, describeFailure(cause));
         } catch (Throwable e) {
