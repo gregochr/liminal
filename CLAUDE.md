@@ -72,7 +72,7 @@ merges immediately when no check is required; see "Branch protection").
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Java 17 / Spring Boot 3 |
+| Backend | Java 25 / Spring Boot 3.5 |
 | Scheduling | Quartz Scheduler |
 | Frontend | React PWA |
 | Database | H2 (dev) / PostgreSQL (prod) |
@@ -611,7 +611,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify`; frontend `npm ci` → lint → runtime audit → build; Docker image build |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck) |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |

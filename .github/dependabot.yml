@@ -66,9 +66,20 @@ updates:
     commit-message:
       prefix: "chore"
 
-  # Base images in the Dockerfile (node:20-alpine, eclipse-temurin:17-*).
+  # Base images in the Dockerfile (node, eclipse-temurin), pinned by version and digest.
   # These carry OS-level CVEs that no Maven or npm advisory covers.
   - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "chore"
+
+  # docker-compose.yml's image tags and digests (postgres, cloudflared). The `docker`
+  # ecosystem above reads only the Dockerfile.
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
       interval: "weekly"

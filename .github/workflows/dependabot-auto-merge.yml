@@ -40,7 +40,7 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -75,7 +75,8 @@ jobs:
           steps.metadata.outputs.update-type != 'version-update:semver-major' &&
           steps.protection.outputs.protected != 'true'
         run: |
-          echo "::warning::Auto-merge skipped — main has no required status checks, so --auto would merge without waiting for CI. Review and merge this PR manually."
+          echo "::warning::Auto-merge skipped — main has no required status checks, so --auto would merge" \
+            "without waiting for CI. Review and merge this PR manually."
           {
             echo "### Auto-merge skipped"
             echo ""
@@ -90,8 +91,11 @@ jobs:
       - name: Note major bumps for manual review
         if: steps.metadata.outputs.update-type == 'version-update:semver-major'
         run: |
-          echo "### Major version bump — manual review required" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`${{ steps.metadata.outputs.dependency-names }}\` → ${{ steps.metadata.outputs.new-version }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Auto-merge was NOT enabled. Check the changelog for breaking changes." >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Major version bump — manual review required"
+            echo ""
+            echo "\`${{ steps.metadata.outputs.dependency-names }}\` →" \
+              "${{ steps.metadata.outputs.new-version }}"
+            echo ""
+            echo "Auto-merge was NOT enabled. Check the changelog for breaking changes."
+          } >> "$GITHUB_STEP_SUMMARY"
