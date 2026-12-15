@@ -372,11 +372,13 @@
             <artifactId>resilience4j-core</artifactId>
             <version>${resilience4j.version}</version>
         </dependency>
+        <!-- Compile scope although no main class names it: it is the implementation behind
+             @Retry(name = "spotify") on SpotifyPlaybackService, reached only through annotations and AOP at
+             runtime. Test scope would drop it from the packaged app and silently stop the retries. -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-retry</artifactId>
             <version>${resilience4j.version}</version>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
@@ -503,10 +505,13 @@
                 test-only but not test-scoped. Bytecode analysis cannot see starters, JDBC drivers, runtime
                 halves of an API or auto-configuration, so those are the ONLY ignores: exact artifacts, each
                 with its reason. Never add an entry to silence a real unused dependency; remove it instead.
+                The owner approved this reasoned, exact-artifact ignore list on 2026-12-15.
             -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
+                <!-- Newer than Spring Boot's managed 3.8.1, whose bytecode reader cannot parse Java 25 classes. -->
+                <version>3.11.0</version>
                 <executions>
                     <execution>
                         <id>analyze</id>
@@ -549,6 +554,8 @@
                             <ignoredNonTestScopedDependencies>
                                 <!-- javac needs it to typecheck circuit breaker calls; only tests name its classes -->
                                 <ignoredNonTestScopedDependency>io.github.resilience4j:resilience4j-core</ignoredNonTestScopedDependency>
+                                <!-- the @Retry implementation, used at runtime through annotations and AOP only -->
+                                <ignoredNonTestScopedDependency>io.github.resilience4j:resilience4j-retry</ignoredNonTestScopedDependency>
                             </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>

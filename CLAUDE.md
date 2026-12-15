@@ -538,21 +538,21 @@ All pickers use **pending state** — selections highlight immediately but nothi
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
   **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
   **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule
-  (the whole project, not each class), with all controllers and more excluded. Measured
-  2026-12-15: bundle 83.7% lines / 80.1% branches, and **30 of 71 classes are below the
-  target of 95% lines / 90% branches per class**. That target is the standard (see
-  "Engineering standards"); the gate is being ratcheted up to it. **Raise it, never lower it.**
+- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule plus a
+  **per-class floor** frozen at the lowest class today (0.21 lines / 0.00 branches; see "Coverage
+  thresholds" below), with all controllers and more excluded. Measured 2026-12-15: bundle 83.7% lines
+  / 80.1% branches, and **30 of 71 classes are below the target of 95% lines / 90% branches per
+  class**. That target is the standard (see "Engineering standards"); the gates are being ratcheted
+  up to it. **Raise them, never lower them.**
 - **Mutation testing** — PIT with the default mutators, scoped to `org.gregochr.liminal.service`
-  (829 mutations, 70% score measured 2026-12-15); it has **no threshold** and runs weekly, not
-  on PRs. The standard is a threshold on every PR (see "Engineering standards").
+  (829 mutations, 70% score measured 2026-12-15) with a **mutation threshold of 70**; it runs weekly,
+  not on PRs. The standard is to run it on every PR (see "Engineering standards").
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
   user sees a message — the regression that hid the five-month recurring-alarm outage.
-- **Integration tests** — 34 `*IT.java` tests under Failsafe run against H2 (not Postgres,
-  although the Testcontainers dependencies are wired for it). Frontend coverage is about 41%
-  and CI does not measure it yet.
+- **Integration tests** — `*IT.java` tests under Failsafe run against H2, not Postgres. Frontend
+  coverage was about 41% and is now measured and gated in CI (see "Frontend coverage").
 
 **The gap that matters most:** every test builds its objects in Java, so nothing crosses
 the JSON boundary the browser actually posts across. That blind spot hid a total outage
