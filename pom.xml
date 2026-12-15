@@ -33,6 +33,10 @@
         <dependency-check.version>13.0.0</dependency-check.version>
         <httpcore.version>4.4.16</httpcore.version>
         <jose4j.version>0.9.7</jose4j.version>
+        <!-- Pact consumer tests for home-control's /v1 ramp API (the contract its services verify). Guava is managed
+             because Pact's plugin driver pulls a vulnerable one (GHSA-xxph-c9ww-hj94). -->
+        <pact.version>4.7.7</pact.version>
+        <guava.version>33.8.0-jre</guava.version>
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
@@ -40,6 +44,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>testcontainers-bom</artifactId>
@@ -212,6 +221,27 @@
             <scope>test</scope>
         </dependency>
 
+
+        <!-- Pact consumer tests: what liminal sends to and reads from home-control's hue-service and sonos-service -->
+        <dependency>
+            <groupId>au.com.dius.pact.consumer</groupId>
+            <artifactId>junit5</artifactId>
+            <version>${pact.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>au.com.dius.pact</groupId>
+            <artifactId>consumer</artifactId>
+            <version>${pact.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>au.com.dius.pact.core</groupId>
+            <artifactId>model</artifactId>
+            <version>${pact.version}</version>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>
@@ -269,6 +299,13 @@
                          when the JVM zone differs from the alarm zone cannot hide on a developer
                          machine that happens to be in London. -->
                     <argLine>${surefire.jacoco.args} -Duser.timezone=UTC</argLine>
+                    <!-- The Pact consumer tests write liminal-hue-service.json and liminal-sonos-service.json into
+                         pacts/external, the files home-control copies into its own pacts/external folder. -->
+                    <systemPropertyVariables>
+                        <pact_do_not_track>true</pact_do_not_track>
+                        <pact.writer.overwrite>true</pact.writer.overwrite>
+                        <pact.rootDir>${project.basedir}/pacts/external</pact.rootDir>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
 

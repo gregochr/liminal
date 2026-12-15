@@ -1,0 +1,262 @@
+package org.gregochr.liminal.homecontrol;
+
+import au.com.dius.pact.consumer.dsl.DslPart;
+import au.com.dius.pact.consumer.dsl.LambdaDsl;
+import au.com.dius.pact.consumer.dsl.LambdaDslJsonBody;
+import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.PactBuilder;
+import au.com.dius.pact.consumer.dsl.RegexpMatcher;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * The parts of home-control's ramp API as liminal's pacts say them, written with Pact's DSL alone, so the pacts
+ * describe the wire and never a class of this app.
+ *
+ * <p>A discriminator or a value an interaction is named for is a literal (a provider that sends another one fails),
+ * and an incidental value (a duration, a volume) is matched by type. Identifiers, instants and the sequence number
+ * are matched by regular expression, each with a fixed example, so every run writes the same bytes. Every identifier
+ * is made up.
+ */
+final class PactBodies {
+
+    /** The label liminal sends as {@code X-Client-Id}. */
+    static final String CLIENT = "liminal";
+
+    /** The epoch every example event carries: a UUID, as the services write it. */
+    static final String EPOCH = "00000000-0000-4000-8000-000000000001";
+
+    /** The example id of a ramp command. */
+    static final String COMMAND_ID = "00000000-0000-4000-8000-000000000042";
+
+    /** The example id of the command that cancelled a ramp. */
+    static final String BY_COMMAND_ID = "00000000-0000-4000-8000-000000000043";
+
+    /** The ramp key liminal's dusk fade uses: {@code dusk-<session>}. */
+    static final String DUSK_KEY = "dusk-9f2c1e";
+
+    /** The ramp key liminal's sleep ramp uses: {@code sleep-<session>}. */
+    static final String SLEEP_KEY = "sleep-9f2c1e";
+
+    /** The ramp key liminal's wake ramp uses: {@code wake-<alarmId>-<firing, in epoch seconds>}. */
+    static final String WAKE_KEY = "wake-7-1765000000";
+
+    /** A wake ramp key from an earlier firing, whose ramp has already ended. */
+    static final String ENDED_KEY = "wake-7-1764913600";
+
+    /** The wake ramp key of another alarm, whose ramp is already pausing its room. */
+    static final String PAUSING_KEY = "wake-8-1765000000";
+
+    static final String UUID_REGEX = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+    static final String RAMP_KEY_REGEX = "[A-Za-z0-9._-]{1,64}";
+
+    /** What an instant looks like on the wire: ISO-8601 UTC with exactly three digits of fraction. */
+    static final String INSTANT_REGEX = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z";
+
+    static final String PROBLEM_PREFIX = "urn:home-control:problem:";
+
+    private static final String JSON_CONTENT_TYPE = "application/json(;\\s?charset=[\\w\\-]+)?";
+    private static final String PROBLEM_CONTENT_TYPE = "application/problem\\+json.*";
+    private static final String FINISHED_AT = "2026-12-14T22:35:00.000Z";
+    private static final String RAMP_STARTS = "2026-12-14T22:00:00.000Z";
+    private static final String RAMP_ENDS = "2026-12-14T22:35:00.000Z";
+
+    private PactBodies() {
+    }
+
+    // ---- HTTP ----
+
+    /**
+     * Adds a {@code POST …/ramp} interaction that answers 202 with the ramp installed, as {@code Prefer: wait=10}
+     * asks.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the resource's ramp path
+     * @param body what liminal sends
+     */
+    static void postRamp(PactBuilder builder, String description, String state, String path,
+            Consumer<LambdaDslJsonBody> body) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("POST").path(path)
+                .header("Content-Type", "application/json")
+                .header("Prefer", "wait=10")
+                .header("X-Client-Id", CLIENT)
+                .body(LambdaDsl.newJsonBody(body).build()))
+            .willRespondWith(response -> response.status(202)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json; charset=UTF-8"))
+                .header("Location", new RegexpMatcher("/v1/commands/" + UUID_REGEX, "/v1/commands/" + COMMAND_ID))
+                .header("Preference-Applied", "wait")
+                .body(LambdaDsl.newJsonBody(accepted -> {
+                    accepted.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    accepted.stringValue("status", "running");
+                }).build())));
+    }
+
+    /**
+     * Adds a {@code DELETE …/ramp?rampKey=…} interaction that answers 200 with the ramp's {@code cancelled}
+     * outcome.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the resource's ramp path
+     * @param rampKey the key of the ramp to cancel
+     */
+    static void deleteRamp(PactBuilder builder, String description, String state, String path, String rampKey) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("DELETE").path(path).queryParameter("rampKey", rampKey)
+                .header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json; charset=UTF-8"))
+                .body(LambdaDsl.newJsonBody(outcome -> {
+                    outcome.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    outcome.stringValue("command", "ramp");
+                    outcome.stringValue("status", "cancelled");
+                    outcome.stringValue("cancelReason", "deleted");
+                    outcome.stringValue("clientId", CLIENT);
+                }).build())));
+    }
+
+    /**
+     * Adds a {@code DELETE …/ramp?rampKey=…} interaction that answers a problem.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the resource's ramp path
+     * @param rampKey the key of the ramp to cancel
+     * @param status the problem's status
+     * @param slug the last segment of the problem's {@code type}
+     * @param reason the problem's {@code reason}
+     */
+    static void deleteRampRefused(PactBuilder builder, String description, String state, String path,
+            String rampKey, int status, String slug, String reason) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("DELETE").path(path).queryParameter("rampKey", rampKey)
+                .header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(status)
+                .header("Content-Type", new RegexpMatcher(PROBLEM_CONTENT_TYPE, "application/problem+json"))
+                .body(LambdaDsl.newJsonBody(problem -> {
+                    problem.stringValue("type", PROBLEM_PREFIX + slug);
+                    problem.stringValue("reason", reason);
+                }).build())));
+    }
+
+    // ---- events ----
+
+    private static DslPart envelope(String service, String type, int seq, String resource,
+            Consumer<LambdaDslObject> data) {
+        return LambdaDsl.newJsonBody(body -> {
+            body.stringValue("type", type);
+            body.stringValue("service", service);
+            body.integerMatching("seq", "\\d+", seq);
+            body.stringMatcher("epoch", UUID_REGEX, EPOCH);
+            body.stringValue("resource", resource);
+            body.object("data", data);
+        }).build();
+    }
+
+    /**
+     * A {@code state} event for a resource.
+     *
+     * @param service {@code hue} or {@code sonos}
+     * @param seq the example sequence number
+     * @param resource the resource path, a literal
+     * @param data what to say about {@code data}: its {@code reported} and {@code ramp}
+     * @return the body
+     */
+    static DslPart state(String service, int seq, String resource, Consumer<LambdaDslObject> data) {
+        return envelope(service, "state", seq, resource, data);
+    }
+
+    /**
+     * A {@code command} event for a ramp, of a final status.
+     *
+     * @param service {@code hue} or {@code sonos}
+     * @param seq the example sequence number
+     * @param resource the resource path the ramp ran on
+     * @param status the final status
+     * @param more what else to say about {@code data}, such as a cancel reason or a problem
+     * @return the body
+     */
+    static DslPart rampCommand(String service, int seq, String resource, String status,
+            Consumer<LambdaDslObject> more) {
+        return envelope(service, "command", seq, resource, data -> {
+            data.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+            data.stringValue("command", "ramp");
+            data.stringValue("status", status);
+            data.stringValue("clientId", CLIENT);
+            data.stringMatcher("finishedAt", INSTANT_REGEX, FINISHED_AT);
+            more.accept(data);
+        });
+    }
+
+    /**
+     * Says that a state has a ramp, as a service writes one (STEP-9 2.7).
+     *
+     * @param data the state's {@code data}
+     * @param hue true for a Hue ramp (brightness with two decimals, and the colour temperature moving); false for a
+     *     Sonos one (whole volume levels, mirek members null)
+     * @param struggling true when the last point failed, so {@code failures} is above 0 and {@code lastProblem} is
+     *     an object; false when it is 0 and null
+     */
+    static void ramp(LambdaDslObject data, boolean hue, boolean struggling) {
+        data.object("ramp", ramp -> {
+            ramp.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+            ramp.stringMatcher("rampKey", RAMP_KEY_REGEX, DUSK_KEY);
+            ramp.stringMatcher("curve", "cubic|linear|logarithmic|wake", "cubic");
+            if (hue) {
+                ramp.decimalType("from", new BigDecimal("60.00"));
+                ramp.decimalType("to", new BigDecimal("0.00"));
+                ramp.integerType("mirekFrom", 222);
+                ramp.integerType("mirekTo", 500);
+            } else {
+                ramp.integerType("from", 40);
+                ramp.integerType("to", 0);
+                ramp.nullValue("mirekFrom");
+                ramp.nullValue("mirekTo");
+            }
+            ramp.integerType("durationMs", 2_100_000);
+            ramp.stringMatcher("startAt", INSTANT_REGEX, RAMP_STARTS);
+            ramp.stringMatcher("endAt", INSTANT_REGEX, RAMP_ENDS);
+            ramp.booleanType("thenOff", true);
+            ramp.stringMatcher("state", "scheduled|running|ending", "running");
+            if (struggling) {
+                ramp.integerMatching("failures", "[1-9]\\d*", 2);
+                ramp.object("lastProblem", last -> {
+                    last.stringMatcher("type", PROBLEM_PREFIX + "[a-z-]+", PROBLEM_PREFIX + "device-timeout");
+                    last.stringType("failedStep", "ramp/end");
+                });
+            } else {
+                ramp.integerMatching("failures", "0", 0);
+                ramp.nullValue("lastProblem");
+            }
+        });
+    }
+
+    /**
+     * Says that a state has no ramp: {@code "ramp": null}, which every state carries when nothing ramps.
+     *
+     * @param data the state's {@code data}
+     */
+    static void noRamp(LambdaDslObject data) {
+        data.nullValue("ramp");
+    }
+
+    /**
+     * Adds one message interaction: a description, the provider state it needs and the body, as JSON.
+     *
+     * @param builder the pact being built
+     * @param description what the message is
+     * @param state the provider state the message needs
+     * @param body the message's content
+     */
+    static void message(PactBuilder builder, String description, String state, DslPart body) {
+        builder.expectsToReceiveMessageInteraction(description, interaction -> interaction.state(state)
+            .withContents(contents -> contents.withContent(body)
+                .withMetadata(Map.of("contentType", "application/json"))));
+    }
+}
