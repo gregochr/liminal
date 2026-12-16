@@ -727,6 +727,13 @@
                     <execution>
                         <id>validate</id>
                         <phase>validate</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
             <!-- ==================== SpotBugs with FindSecBugs ==================== -->
             <!--
                 Same settings as home-control: effort Max, threshold High, any finding fails the build.
