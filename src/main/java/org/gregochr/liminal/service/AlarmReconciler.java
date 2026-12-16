@@ -39,6 +39,7 @@ public class AlarmReconciler {
     private final SchedulerService schedulerService;
     private final Scheduler scheduler;
 
+    /** Creates the reconciler with the alarm store and the scheduler. */
     public AlarmReconciler(AlarmRepository alarmRepository,
                            SchedulerService schedulerService,
                            Scheduler scheduler) {
@@ -47,12 +48,14 @@ public class AlarmReconciler {
         this.scheduler = scheduler;
     }
 
+    /** Rebuilds every enabled alarm's schedule once the application is ready, so a restart never loses one. */
     @EventListener(ApplicationReadyEvent.class)
     public void reconcileOnStartup() {
         int expiredSnoozes = clearExpiredSnoozes();
         reconcileAlarms(expiredSnoozes);
     }
 
+    /** Schedules every enabled alarm afresh, replacing any trigger left over from an earlier configuration. */
     public void reconcileAlarms(int expiredSnoozes) {
         List<Alarm> enabled = alarmRepository.findEnabledWithDays();
 

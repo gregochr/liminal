@@ -593,6 +593,9 @@ was removed when dependency analysis began failing the build. Add it back with t
   `@Autowired` fields; step 9g deletes it, so ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION` is not added until
   the owner approves excluding it (or it is gone).
 
+- Checkstyle runs in `validate` with home-control's style rules (`build-config/checkstyle.xml`) and fails the build.
+  The size and complexity limits are not enabled yet. A new public type or method in `src/main` needs Javadoc.
+
 ### Coverage thresholds (JaCoCo)
 
 Two rules run in `verify` (`pom.xml`, the `check` execution):

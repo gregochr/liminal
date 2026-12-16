@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/** Spring Security setup: a stateless JWT-authenticated API with a small set of public endpoints. */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
@@ -20,6 +21,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final Environment environment;
 
+    /** Creates the configuration with the JWT filter and the environment used to detect the production profile. */
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, Environment environment) {
         this.environment = environment;
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
@@ -36,6 +38,10 @@ public class SecurityConfig {
         return prod ? new String[0] : new String[]{"/h2-console/**"};
     }
 
+    /**
+     * Builds the security filter chain: stateless sessions, public login and callback endpoints, and a JWT user role
+     * everywhere else under {@code /api}.
+     */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -74,6 +80,7 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** Provides the BCrypt encoder used to hash and check passwords. */
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();

@@ -13,23 +13,33 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.*;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class SpotifyPlaybackServiceTest {
 
     private static final String API_BASE = "https://api.spotify.com/v1";
     private static final String TOKEN_URL = "https://accounts.spotify.com/api/token";
-    private static final ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Mock
     private RestTemplate restTemplate;
@@ -164,7 +174,7 @@ class SpotifyPlaybackServiceTest {
         stubTokenRefresh();
         service.ensureValidToken("test-refresh-token");
 
-        ObjectNode playerBody = mapper.createObjectNode();
+        ObjectNode playerBody = MAPPER.createObjectNode();
         ObjectNode device = playerBody.putObject("device");
         device.put("volume_percent", 42);
 
@@ -186,7 +196,7 @@ class SpotifyPlaybackServiceTest {
         when(restTemplate.exchange(
                 eq(API_BASE + "/me/player"),
                 eq(HttpMethod.GET), any(), eq(JsonNode.class)))
-                .thenReturn(ResponseEntity.ok(mapper.createObjectNode()));
+                .thenReturn(ResponseEntity.ok(MAPPER.createObjectNode()));
 
         int volume = service.getVolume(List.of("device-1"), config);
 
@@ -199,7 +209,7 @@ class SpotifyPlaybackServiceTest {
     void isPlaying_trueWhenSpotifyReportsPlaying() {
         stubTokenRefresh();
         service.ensureValidToken("test-refresh-token");
-        ObjectNode playerBody = mapper.createObjectNode();
+        ObjectNode playerBody = MAPPER.createObjectNode();
         playerBody.put("is_playing", true);
         when(restTemplate.exchange(
                 eq(API_BASE + "/me/player"),
@@ -213,7 +223,7 @@ class SpotifyPlaybackServiceTest {
     void isPlaying_falseWhenSpotifyReportsPaused() {
         stubTokenRefresh();
         service.ensureValidToken("test-refresh-token");
-        ObjectNode playerBody = mapper.createObjectNode();
+        ObjectNode playerBody = MAPPER.createObjectNode();
         playerBody.put("is_playing", false);
         when(restTemplate.exchange(
                 eq(API_BASE + "/me/player"),
@@ -278,7 +288,7 @@ class SpotifyPlaybackServiceTest {
         stubTokenRefresh();
         service.ensureValidToken("test-refresh-token");
 
-        ObjectNode body = mapper.createObjectNode();
+        ObjectNode body = MAPPER.createObjectNode();
         var devices = body.putArray("devices");
         ObjectNode device = devices.addObject();
         device.put("id", "device-1");
@@ -319,7 +329,7 @@ class SpotifyPlaybackServiceTest {
     // -- Helpers --
 
     private void stubTokenRefresh() {
-        ObjectNode tokenBody = mapper.createObjectNode();
+        ObjectNode tokenBody = MAPPER.createObjectNode();
         tokenBody.put("access_token", "test-access-token");
         tokenBody.put("expires_in", 3600);
 

@@ -18,6 +18,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+/** Philips Hue control for a user's rooms: on and off, brightness and fades. */
 @Service
 @Slf4j
 public class HueService {
@@ -76,6 +77,7 @@ public class HueService {
         }
     }
 
+    /** Lists the rooms the user's bridge offers. */
     @CircuitBreaker(name = "hue")
     public List<HueDevice> getAvailableRooms(PlaybackConfig config) {
         if (!isConfigured(config)) {
@@ -159,6 +161,7 @@ public class HueService {
         }
     }
 
+    /** Tells whether the user's settings hold a bridge address and an application key. */
     public boolean isConfigured(PlaybackConfig config) {
         return config.getHueBridgeIp() != null && !config.getHueBridgeIp().isBlank()
                 && config.getHueAppKey() != null && !config.getHueAppKey().isBlank();

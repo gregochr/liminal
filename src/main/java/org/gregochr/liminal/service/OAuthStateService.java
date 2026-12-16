@@ -52,6 +52,7 @@ public class OAuthStateService {
     private final SecureRandom random = new SecureRandom();
     private final byte[] signingKey;
 
+    /** Creates the service with the secret that signs OAuth state values. */
     public OAuthStateService(@Value("${jwt.secret:" + JwtService.DEV_DEFAULT_SECRET + "}") String secret) {
         this.signingKey = derive(secret);
     }

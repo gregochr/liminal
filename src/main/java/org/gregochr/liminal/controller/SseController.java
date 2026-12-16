@@ -18,6 +18,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.HashMap;
 import java.util.Map;
 
+/** Server-sent event stream that carries wake and sleep progress to the signed-in user's browser. */
 @RestController
 public class SseController {
 
@@ -26,6 +27,7 @@ public class SseController {
     private final SchedulerService schedulerService;
     private final SseTicketService sseTicketService;
 
+    /** Creates the controller with the services that feed and authorise the event stream. */
     public SseController(SseEmitterService sseEmitterService,
                          SleepService sleepService,
                          SchedulerService schedulerService,
@@ -53,6 +55,7 @@ public class SseController {
                 "expiresInSeconds", SseTicketService.TTL_SECONDS);
     }
 
+    /** Opens the signed-in user's event stream. */
     @GetMapping(path = "/api/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter events(HttpServletResponse response) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();

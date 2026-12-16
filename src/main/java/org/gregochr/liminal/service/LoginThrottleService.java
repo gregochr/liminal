@@ -63,6 +63,7 @@ public class LoginThrottleService {
         return blocked(ipKey(clientIp)) || blocked(userKey(username, clientIp));
     }
 
+    /** Records a failed login for the username and client address, locking either out once it fails too often. */
     public void recordFailure(String username, String clientIp) {
         // LogSafe: both of these come straight from the request, and a username containing a
         // newline could otherwise forge log entries.

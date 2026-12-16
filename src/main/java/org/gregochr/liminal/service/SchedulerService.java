@@ -8,16 +8,30 @@ import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
-import org.quartz.*;
+import org.quartz.CronScheduleBuilder;
+import org.quartz.JobBuilder;
+import org.quartz.JobDetail;
+import org.quartz.JobKey;
+import org.quartz.Scheduler;
+import org.quartz.SchedulerException;
+import org.quartz.SimpleScheduleBuilder;
+import org.quartz.Trigger;
+import org.quartz.TriggerBuilder;
 import org.springframework.stereotype.Service;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.util.*;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.StringJoiner;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Schedules alarms with Quartz and tracks the ones ringing now and their snoozes. */
 @Service
 @Slf4j
 public class SchedulerService {
@@ -52,6 +66,7 @@ public class SchedulerService {
     private record PendingSnooze(Long userId, Instant restartTime) {
     }
 
+    /** Creates the service with the Quartz scheduler and the stores and services an alarm firing uses. */
     public SchedulerService(Scheduler scheduler,
                             SonosPlaybackService sonosPlaybackService,
                             SpotifyPlaybackService spotifyPlaybackService,
@@ -72,6 +87,7 @@ public class SchedulerService {
 
     // -- Job registration --
 
+    /** Schedules the alarm, replacing any earlier schedule for it. */
     public void scheduleAlarm(Alarm alarm) throws SchedulerException {
         if (!alarm.getEnabled()) {
             unscheduleAlarm(alarm.getId());
@@ -93,7 +109,8 @@ public class SchedulerService {
         }
 
         scheduler.scheduleJob(jobDetail, trigger);
-        log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, zone={}, nextFire={}{}",
+        log.info("Alarm scheduled — alarmId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, zone={}, "
+                        + "nextFire={}{}",
                 alarm.getId(), alarm.getAlarmType(), alarm.getWakeTime(),
                 alarm.getDays(), alarm.getStartVolume(), alarm.getTargetVolume(),
                 alarm.getRampDurationMinutes(), alarmZone,
@@ -106,6 +123,7 @@ public class SchedulerService {
         return next == null ? "none" : next.toInstant().atZone(alarmZone).toString();
     }
 
+    /** Removes the alarm's schedule and any pending snooze. */
     public void unscheduleAlarm(Long alarmId) throws SchedulerException {
         JobKey jobKey = alarmJobKey(alarmId);
         if (scheduler.checkExists(jobKey)) {
@@ -116,6 +134,7 @@ public class SchedulerService {
 
     // -- Snooze --
 
+    /** Snoozes the alarm and returns when it will ring again. */
     public Instant snooze(Long alarmId) throws SchedulerException {
         if (pendingSnoozes.containsKey(alarmId)) {
             log.warn("Snooze rejected — alarmId={}, already pending", alarmId);
@@ -207,6 +226,7 @@ public class SchedulerService {
         }
     }
 
+    /** Cancels the alarm's pending snooze. */
     public void cancelSnooze(Long alarmId) throws SchedulerException {
         JobKey snoozeKey = pendingSnoozes.remove(alarmId);
         snoozeRestartTimes.remove(alarmId);
@@ -216,12 +236,14 @@ public class SchedulerService {
         }
     }
 
+    /** Tells whether the alarm has a snooze pending. */
     public boolean hasPendingSnooze(Long alarmId) {
         return pendingSnoozes.containsKey(alarmId);
     }
 
     // -- Stop --
 
+    /** Stops the alarm if it is ringing. */
     public void stop(Long alarmId) throws SchedulerException {
         WakeRampState state = activeAlarms.get(alarmId);
         // The ramp is cleared once it completes, but playback keeps going — fall back
@@ -274,19 +296,23 @@ public class SchedulerService {
 
     // -- Active tracking --
 
+    /** Records that the alarm is ringing, with its starting ramp state. */
     public void markActive(Long alarmId, WakeRampState state) {
         activeAlarms.put(alarmId, state);
     }
 
+    /** Replaces the ringing alarm's ramp state with its latest. */
     public void updateWakeState(Long alarmId, WakeRampState state) {
         activeAlarms.put(alarmId, state);
     }
 
+    /** Records that the alarm has stopped ringing. */
     public void clearActive(Long alarmId) {
         activeAlarms.remove(alarmId);
         snoozeRestartTimes.remove(alarmId);
     }
 
+    /** Tells whether the alarm is ringing now. */
     public boolean isActive(Long alarmId) {
         return activeAlarms.containsKey(alarmId);
     }
@@ -305,6 +331,7 @@ public class SchedulerService {
                 .findFirst();
     }
 
+    /** Returns the ramp state of the user's ringing alarm, or null if none is ringing. */
     public WakeRampState getWakeState(Long userId) {
         return activeAlarms.values().stream()
                 .filter(s -> s.userId() == userId)
@@ -312,6 +339,7 @@ public class SchedulerService {
                 .orElse(null);
     }
 
+    /** Returns the user's pending snooze as its alarm id and restart time, or null if there is none. */
     public Map<String, Object> getSnoozeInfo(Long userId) {
         // Reads the snooze records directly. It used to walk activeAlarms to find the user's
         // alarm and then look up its restart time, which only worked while the ramp was still
@@ -326,6 +354,7 @@ public class SchedulerService {
         return null;
     }
 
+    /** Clears every ringing alarm when the application shuts down. */
     @PreDestroy
     public void shutdown() {
         for (Map.Entry<Long, WakeRampState> entry : activeAlarms.entrySet()) {

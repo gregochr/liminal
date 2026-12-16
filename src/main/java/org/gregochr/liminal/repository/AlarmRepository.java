@@ -7,8 +7,10 @@ import org.springframework.data.jpa.repository.Query;
 import java.util.List;
 import java.util.Optional;
 
+/** Stores alarms. */
 public interface AlarmRepository extends JpaRepository<Alarm, Long> {
 
+    /** Finds every alarm a user owns. */
     List<Alarm> findByUserId(Long userId);
 
     /**
@@ -22,6 +24,7 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      */
     Optional<Alarm> findByIdAndUserId(Long id, Long userId);
 
+    /** Finds a user's enabled alarms. */
     List<Alarm> findByUserIdAndEnabledTrue(Long userId);
 
     /**

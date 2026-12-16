@@ -7,7 +7,7 @@ import java.lang.reflect.Field;
 import java.time.Instant;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 class SseTicketServiceTest {
 

@@ -25,7 +25,8 @@ class FadeCurveTest {
 
     @Test
     void linear_progressForVolume() {
-        assertThat(FadeCurve.LINEAR.progressForVolume(40, 20)).isCloseTo(0.5, org.assertj.core.data.Offset.offset(0.01));
+        assertThat(FadeCurve.LINEAR.progressForVolume(40, 20))
+                .isCloseTo(0.5, org.assertj.core.data.Offset.offset(0.01));
         assertThat(FadeCurve.LINEAR.progressForVolume(40, 0)).isCloseTo(1.0, org.assertj.core.data.Offset.offset(0.01));
     }
 

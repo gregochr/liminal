@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 @ResponseStatus(HttpStatus.NOT_FOUND)
 public class AlarmNotFoundException extends RuntimeException {
 
+    /** Creates the exception for the given alarm id. */
     public AlarmNotFoundException(Long alarmId) {
         super("Alarm not found: " + alarmId);
     }

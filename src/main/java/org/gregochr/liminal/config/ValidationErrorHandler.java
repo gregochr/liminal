@@ -27,6 +27,7 @@ import java.util.Map;
 @Slf4j
 public class ValidationErrorHandler {
 
+    /** Turns a bean-validation failure into a 400 response listing the invalid fields. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> onValidationFailure(MethodArgumentNotValidException e) {
         Map<String, String> fields = new LinkedHashMap<>();

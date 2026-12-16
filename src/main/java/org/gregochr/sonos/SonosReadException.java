@@ -10,10 +10,12 @@ package org.gregochr.sonos;
  */
 public class SonosReadException extends RuntimeException {
 
+    /** Creates the exception with a message. */
     public SonosReadException(String message) {
         super(message);
     }
 
+    /** Creates the exception with a message and the failure that caused it. */
     public SonosReadException(String message, Throwable cause) {
         super(message, cause);
     }

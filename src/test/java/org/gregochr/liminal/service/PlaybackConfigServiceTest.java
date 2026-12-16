@@ -16,9 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PlaybackConfigServiceTest {
@@ -33,7 +38,8 @@ class PlaybackConfigServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PlaybackConfigService(configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService, hueService);
+        service = new PlaybackConfigService(
+                configRepository, userRepository, sonosPlaybackService, spotifyPlaybackService, hueService);
     }
 
     // -- getConfig --

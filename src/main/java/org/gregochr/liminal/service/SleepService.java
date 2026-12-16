@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/** Runs the sleep fade: plays the user's chosen source and lowers the volume until it is quiet. */
 @Service
 @Slf4j
 public class SleepService {
@@ -82,6 +83,7 @@ public class SleepService {
     }
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
+    /** Creates the service with the stores and clients a sleep fade uses. */
     public SleepService(PlaybackConfigRepository configRepository,
                         UserRepository userRepository,
                         SonosPlaybackService sonosPlaybackService,
@@ -104,6 +106,7 @@ public class SleepService {
         this.duskLightFadeScheduler = duskLightFadeScheduler;
     }
 
+    /** Starts the user's sleep fade, replacing one already running. */
     public void startSleep(Long userId) {
         // putIfAbsent below is the real guard; this is only for the early, cheap rejection.
         if (activeSleepSessions.containsKey(userId)) {
@@ -139,6 +142,7 @@ public class SleepService {
         executor.submit(() -> runSleepRamp(userId, username, config));
     }
 
+    /** Stops the user's sleep fade. */
     public void stopSleep(Long userId) {
         SleepSession removed = activeSleepSessions.remove(userId);
         if (removed != null) {
@@ -178,15 +182,18 @@ public class SleepService {
         }
     }
 
+    /** Tells whether the user has a sleep fade running. */
     public boolean isActive(Long userId) {
         return activeSleepSessions.containsKey(userId);
     }
 
+    /** Returns the user's sleep fade state, or null if none is running. */
     public SleepRampState getSleepState(Long userId) {
         SleepSession session = activeSleepSessions.get(userId);
         return session != null ? session.state : null;
     }
 
+    /** Stops every running sleep fade when the application shuts down. */
     @PreDestroy
     public void shutdown() {
         for (Long userId : activeSleepSessions.keySet()) {
@@ -222,7 +229,8 @@ public class SleepService {
             List<String> deviceIds = resolveDeviceIds(config);
             String deviceLabel = resolveDeviceLabel(config);
 
-            int rampMinutes = config.getSleepRampMinutes() != null ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
+            int rampMinutes = config.getSleepRampMinutes() != null
+                    ? config.getSleepRampMinutes() : DEFAULT_RAMP_MINUTES;
 
             // Only start playback if not already playing — avoid audible restart. This is the
             // direction that fails safe: UNKNOWN (the check errored) starts playback rather than
@@ -254,7 +262,8 @@ public class SleepService {
                 log.warn("Could not read speaker volume — using default {}%", startVolume);
             }
             log.info("Sleep started — user={}, service={}, source={}, devices=[{}], volume={}%, fade={}min",
-                    username, config.getSleepServiceType(), describeSource(source), deviceLabel, startVolume, rampMinutes);
+                    username, config.getSleepServiceType(), describeSource(source), deviceLabel, startVolume,
+                    rampMinutes);
 
             // Build ramp schedule from fade curve
             FadeCurve curve = resolveFadeCurve(config.getSleepFadeCurve());
@@ -307,9 +316,11 @@ public class SleepService {
                 if (isSonos && groupId != null && sonosEventService.isCallbackStale(groupId)) {
                     log.warn("No Sonos callbacks received — user={}, group={}, 5min silence, re-subscribing",
                             username, sonosPlaybackService.describeGroup(groupId));
-                    boolean resubscribed = sonosSubscriptionClient.subscribe(groupId, "playback", config.getSonosRefreshToken());
+                    boolean resubscribed = sonosSubscriptionClient.subscribe(
+                            groupId, "playback", config.getSonosRefreshToken());
                     if (!resubscribed) {
-                        log.warn("Sonos callback channel dead — user={}, group={}, falling back to periodic verification only",
+                        log.warn("Sonos callback channel dead — user={}, group={}, "
+                                        + "falling back to periodic verification only",
                                 username, sonosPlaybackService.describeGroup(groupId));
                         sseEmitterService.sendToUser(userId, "callbacks:degraded",
                                 Map.of("reason", "stale"));
@@ -460,7 +471,8 @@ public class SleepService {
                     sseEmitterService.sendToUser(userId, "playback:dropped",
                             Map.of("groupId", groupId, "detectedBy", "verification"));
                     playbackService.startPlayback(source, deviceIds, config);
-                    log.info("Playback restarted after verification failure — user={}, group={}", username, sonosPlaybackService.describeGroup(groupId));
+                    log.info("Playback restarted after verification failure — user={}, group={}",
+                            username, sonosPlaybackService.describeGroup(groupId));
                     sseEmitterService.sendToUser(userId, "playback:recovered",
                             Map.of("groupId", groupId));
                 }
@@ -473,7 +485,8 @@ public class SleepService {
                         username, sonosPlaybackService.describeGroup(groupId));
             }
         } catch (Exception e) {
-            log.warn("Playback verification error — user={}, group={}: {}", username, sonosPlaybackService.describeGroup(groupId), e.getMessage());
+            log.warn("Playback verification error — user={}, group={}: {}",
+                    username, sonosPlaybackService.describeGroup(groupId), e.getMessage());
         }
     }
 
@@ -574,8 +587,12 @@ public class SleepService {
     }
 
     private String describeSource(PlaybackSource source) {
-        if (source instanceof PlaybackSource.Stream s) return s.url();
-        if (source instanceof PlaybackSource.Playlist p) return "playlist:" + p.id();
+        if (source instanceof PlaybackSource.Stream s) {
+            return s.url();
+        }
+        if (source instanceof PlaybackSource.Playlist p) {
+            return "playlist:" + p.id();
+        }
         return source.toString();
     }
 

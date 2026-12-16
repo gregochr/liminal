@@ -8,7 +8,6 @@ import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.StringJoiner;
 
+/** Reads and changes a user's playback settings, and lists the devices they can pick. */
 @Service
 @Slf4j
 public class PlaybackConfigService {
@@ -27,6 +27,7 @@ public class PlaybackConfigService {
     private final SpotifyPlaybackService spotifyPlaybackService;
     private final HueService hueService;
 
+    /** Creates the service with the settings store and the Sonos, Spotify and Hue services. */
     public PlaybackConfigService(PlaybackConfigRepository configRepository,
                                  UserRepository userRepository,
                                  SonosPlaybackService sonosPlaybackService,
@@ -44,41 +45,54 @@ public class PlaybackConfigService {
         return configRepository.findByUserId(userId);
     }
 
+    /** Returns the user's playback settings. */
     public PlaybackConfig getConfig(Long userId) {
         return configRepository.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("No PlaybackConfig found for user " + userId));
     }
 
+    /** Applies the changes in {@code updated} to the user's settings and logs what changed. */
     public PlaybackConfig updateConfig(Long userId, PlaybackConfig updated) {
         PlaybackConfig existing = getConfig(userId);
         String username = resolveUsername(userId);
 
         StringJoiner changes = new StringJoiner(", ");
-        if (changed(existing.getWakeServiceType(), updated.getWakeServiceType()))
+        if (changed(existing.getWakeServiceType(), updated.getWakeServiceType())) {
             changes.add("wakeService " + existing.getWakeServiceType() + "→" + updated.getWakeServiceType());
-        if (changed(existing.getWakeStreamId(), updated.getWakeStreamId()))
+        }
+        if (changed(existing.getWakeStreamId(), updated.getWakeStreamId())) {
             changes.add("wakeStream " + existing.getWakeStreamId() + "→" + updated.getWakeStreamId());
-        if (changed(existing.getWakePlaylistId(), updated.getWakePlaylistId()))
+        }
+        if (changed(existing.getWakePlaylistId(), updated.getWakePlaylistId())) {
             changes.add("wakePlaylist " + existing.getWakePlaylistId() + "→" + updated.getWakePlaylistId());
-        if (changed(existing.getSleepServiceType(), updated.getSleepServiceType()))
+        }
+        if (changed(existing.getSleepServiceType(), updated.getSleepServiceType())) {
             changes.add("sleepService " + existing.getSleepServiceType() + "→" + updated.getSleepServiceType());
-        if (changed(existing.getSleepStreamId(), updated.getSleepStreamId()))
+        }
+        if (changed(existing.getSleepStreamId(), updated.getSleepStreamId())) {
             changes.add("sleepStream " + existing.getSleepStreamId() + "→" + updated.getSleepStreamId());
-        if (changed(existing.getSleepPlaylistId(), updated.getSleepPlaylistId()))
+        }
+        if (changed(existing.getSleepPlaylistId(), updated.getSleepPlaylistId())) {
             changes.add("sleepPlaylist " + existing.getSleepPlaylistId() + "→" + updated.getSleepPlaylistId());
+        }
         if (changed(existing.getSonosDeviceIds(), updated.getSonosDeviceIds())) {
             String oldLabel = describeDevices(existing.getSonosDeviceNames(), existing.getSonosDeviceIds());
             String newLabel = describeDevices(updated.getSonosDeviceNames(), updated.getSonosDeviceIds());
             changes.add("sonosDevices " + oldLabel + "→" + newLabel);
         }
-        if (changed(existing.getSpotifyDeviceId(), updated.getSpotifyDeviceId()))
+        if (changed(existing.getSpotifyDeviceId(), updated.getSpotifyDeviceId())) {
             changes.add("spotifyDevice " + existing.getSpotifyDeviceId() + "→" + updated.getSpotifyDeviceId());
-        if (updated.getSleepRampMinutes() != null && changed(existing.getSleepRampMinutes(), updated.getSleepRampMinutes()))
+        }
+        if (updated.getSleepRampMinutes() != null
+                && changed(existing.getSleepRampMinutes(), updated.getSleepRampMinutes())) {
             changes.add("sleepRampMinutes " + existing.getSleepRampMinutes() + "→" + updated.getSleepRampMinutes());
-        if (changed(existing.getSleepFadeCurve(), updated.getSleepFadeCurve()))
+        }
+        if (changed(existing.getSleepFadeCurve(), updated.getSleepFadeCurve())) {
             changes.add("sleepFadeCurve " + existing.getSleepFadeCurve() + "→" + updated.getSleepFadeCurve());
-        if (changed(existing.getHueBridgeIp(), updated.getHueBridgeIp()))
+        }
+        if (changed(existing.getHueBridgeIp(), updated.getHueBridgeIp())) {
             changes.add("hueBridgeIp " + existing.getHueBridgeIp() + "→" + updated.getHueBridgeIp());
+        }
         if (changed(existing.getHueRoomIds(), updated.getHueRoomIds())) {
             String oldLabel = describeDevices(existing.getHueRoomNames(), existing.getHueRoomIds());
             String newLabel = describeDevices(updated.getHueRoomNames(), updated.getHueRoomIds());
@@ -135,6 +149,7 @@ public class PlaybackConfigService {
         }
     }
 
+    /** Turns Sonos on or off for the user. */
     public PlaybackConfig toggleSonos(Long userId, boolean enabled) {
         PlaybackConfig config = getConfig(userId);
         config.setSonosEnabled(enabled);
@@ -142,6 +157,7 @@ public class PlaybackConfigService {
         return configRepository.save(config);
     }
 
+    /** Turns Spotify on or off for the user. */
     public PlaybackConfig toggleSpotify(Long userId, boolean enabled) {
         PlaybackConfig config = getConfig(userId);
 
@@ -154,6 +170,7 @@ public class PlaybackConfigService {
         return configRepository.save(config);
     }
 
+    /** Turns Hue on or off for the user. */
     public PlaybackConfig toggleHue(Long userId, boolean enabled) {
         PlaybackConfig config = getConfig(userId);
         if (enabled && !hueService.isConfigured(config)) {
@@ -164,15 +181,18 @@ public class PlaybackConfigService {
         return configRepository.save(config);
     }
 
+    /** Lists the Hue rooms available to the user. */
     public List<HueDevice> getHueRooms(Long userId) {
         return hueService.getAvailableRooms(getConfig(userId));
     }
 
+    /** Lists the Sonos households available to the user. */
     public List<Map<String, String>> getHouseholds(Long userId) {
         PlaybackConfig config = getConfig(userId);
         return sonosPlaybackService.getHouseholds(config);
     }
 
+    /** Records the Sonos household the user plays in. */
     public PlaybackConfig setHousehold(Long userId, String householdId, String householdName) {
         PlaybackConfig config = getConfig(userId);
         config.setSonosHouseholdId(householdId);
@@ -182,6 +202,7 @@ public class PlaybackConfigService {
         return configRepository.save(config);
     }
 
+    /** Lists the devices of every service the user has enabled, skipping a service that fails. */
     public List<PlaybackDevice> getAvailableDevices(Long userId) {
         PlaybackConfig config = getConfig(userId);
         List<PlaybackDevice> devices = new ArrayList<>();

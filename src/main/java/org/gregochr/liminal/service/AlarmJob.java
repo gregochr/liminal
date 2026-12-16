@@ -87,7 +87,8 @@ public class AlarmJob extends QuartzJobBean {
             schedulerService.markActive(alarmId, initialState);
 
             sseEmitterService.sendToUser(userId, "wake:started",
-                    Map.of("alarmId", alarmId, "startVolume", startVol, "targetVolume", targetVol, "rampMinutes", rampMinutes));
+                    Map.of("alarmId", alarmId, "startVolume", startVol, "targetVolume", targetVol,
+                            "rampMinutes", rampMinutes));
 
             startPlaybackForAlarm(alarm, config);
             rampVolume(alarm, config, userId);
@@ -245,7 +246,8 @@ public class AlarmJob extends QuartzJobBean {
             }
 
             // Update tracked state and emit progress
-            WakeRampState state = new WakeRampState(alarm.getId(), userId, currentVolume, targetVol, i, steps, rampMinutes);
+            WakeRampState state = new WakeRampState(alarm.getId(), userId, currentVolume, targetVol, i, steps,
+                    rampMinutes);
             schedulerService.updateWakeState(alarm.getId(), state);
             sseEmitterService.sendToUser(userId, "wake:progress",
                     Map.of("alarmId", alarm.getId(), "volume", currentVolume, "step", i, "totalSteps", steps));
@@ -255,8 +257,12 @@ public class AlarmJob extends QuartzJobBean {
     }
 
     private String describeSource(PlaybackSource source) {
-        if (source instanceof PlaybackSource.Stream s) return s.url();
-        if (source instanceof PlaybackSource.Playlist p) return "playlist:" + p.id();
+        if (source instanceof PlaybackSource.Stream s) {
+            return s.url();
+        }
+        if (source instanceof PlaybackSource.Playlist p) {
+            return "playlist:" + p.id();
+        }
         return source.toString();
     }
 

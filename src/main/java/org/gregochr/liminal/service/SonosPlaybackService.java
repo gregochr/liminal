@@ -10,11 +10,13 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Map;
 
+/** Sonos playback for a user's speakers, with a circuit breaker around the calls that reach the cloud. */
 @Service
 public class SonosPlaybackService implements PlaybackService {
 
     private final LiminalSonosClient sonosClient;
 
+    /** Creates the service with the Sonos client. */
     public SonosPlaybackService(LiminalSonosClient sonosClient) {
         this.sonosClient = sonosClient;
     }
@@ -66,6 +68,7 @@ public class SonosPlaybackService implements PlaybackService {
                 .toList();
     }
 
+    /** Lists the Sonos households the user's account can reach. */
     @CircuitBreaker(name = "sonos")
     public List<Map<String, String>> getHouseholds(PlaybackConfig config) {
         return sonosClient.getHouseholds(toCredentials(config)).stream()
@@ -73,11 +76,13 @@ public class SonosPlaybackService implements PlaybackService {
                 .toList();
     }
 
+    /** Returns the id of the group the user played on last. */
     @CircuitBreaker(name = "sonos")
     public String getLastGroupId(PlaybackConfig config) {
         return sonosClient.getLastGroupId(toCredentials(config));
     }
 
+    /** Describes a group by the names of its rooms, for logs. */
     public String describeGroup(String groupId) {
         return sonosClient.describeGroup(groupId);
     }

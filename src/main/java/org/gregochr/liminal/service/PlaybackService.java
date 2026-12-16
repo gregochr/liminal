@@ -5,12 +5,16 @@ import org.gregochr.liminal.model.PlaybackDevice;
 
 import java.util.List;
 
+/** A service that can play audio on a user's devices: Sonos or Spotify. */
 public interface PlaybackService {
 
+    /** Starts playing the source on the devices. */
     void startPlayback(PlaybackSource source, List<String> deviceIds, PlaybackConfig config);
 
+    /** Sets the volume, as a percentage, on the devices. */
     void setVolume(List<String> deviceIds, int volume, PlaybackConfig config);
 
+    /** Reads the current volume, as a percentage, of the devices. */
     int getVolume(List<String> deviceIds, PlaybackConfig config);
 
     /**
@@ -29,7 +33,9 @@ public interface PlaybackService {
      */
     boolean isPlaying(List<String> deviceIds, PlaybackConfig config);
 
+    /** Pauses playback on the devices. */
     void pause(List<String> deviceIds, PlaybackConfig config);
 
+    /** Lists the devices the user can play on. */
     List<PlaybackDevice> getAvailableDevices(PlaybackConfig config);
 }

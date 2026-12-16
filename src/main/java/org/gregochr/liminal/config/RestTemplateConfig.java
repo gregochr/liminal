@@ -7,9 +7,11 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
 
+/** Provides the shared {@link RestTemplate}, built with explicit timeouts. */
 @Configuration
 public class RestTemplateConfig {
 
+    /** Builds the shared {@link RestTemplate} with connect and read timeouts, so no outbound call can hang forever. */
     @Bean
     public RestTemplate restTemplate(RestTemplateBuilder builder) {
         return builder

@@ -18,6 +18,7 @@ public class HueCommandException extends RuntimeException {
 
     private final List<String> failedGroupedLightIds;
 
+    /** Creates the exception for a command that failed on the given grouped lights. */
     public HueCommandException(String command, List<String> failedGroupedLightIds) {
         super("Hue " + command + " failed for " + failedGroupedLightIds);
         this.failedGroupedLightIds = List.copyOf(failedGroupedLightIds);

@@ -12,6 +12,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
+/** Issues and validates the bearer tokens that authenticate API calls. */
 @Service
 public class JwtService {
 
@@ -33,6 +34,7 @@ public class JwtService {
 
     private final SecretKey key;
 
+    /** Creates the service with the signing secret, refusing the development default outside development. */
     public JwtService(@Value("${jwt.secret:" + DEV_DEFAULT_SECRET + "}") String secret,
                       Environment environment) {
         requireUsableSecret(secret, environment);
@@ -76,6 +78,7 @@ public class JwtService {
         }
     }
 
+    /** Issues a signed token for the user. */
     public String generateToken(Long userId, String username) {
         return Jwts.builder()
                 .subject(userId.toString())
@@ -86,16 +89,19 @@ public class JwtService {
                 .compact();
     }
 
+    /** Reads the user id from a token. */
     public Long extractUserId(String token) {
         Claims claims = parseClaims(token);
         return Long.parseLong(claims.getSubject());
     }
 
+    /** Reads the username from a token. */
     public String extractUsername(String token) {
         Claims claims = parseClaims(token);
         return claims.get("username", String.class);
     }
 
+    /** Tells whether a token's signature and expiry are valid. */
     public boolean isValid(String token) {
         try {
             Claims claims = parseClaims(token);

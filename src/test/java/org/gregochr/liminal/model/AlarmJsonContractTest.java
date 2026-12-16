@@ -11,7 +11,8 @@ import java.time.DayOfWeek;
 import java.time.LocalTime;
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Wire-contract tests for the Alarm request body.
@@ -67,9 +68,7 @@ class AlarmJsonContractTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-            "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"
-    })
+    @ValueSource(strings = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"})
     void everyDayInTheFrontendConstantIsAValidDayOfWeek(String day) throws Exception {
         Alarm alarm = mapper.readValue(
                 "{\"days\":[\"" + day + "\"],\"wakeTime\":\"07:00\"}", Alarm.class);

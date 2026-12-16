@@ -1,6 +1,9 @@
 package org.gregochr.liminal.service;
 
-import org.gregochr.liminal.model.*;
+import org.gregochr.liminal.model.Alarm;
+import org.gregochr.liminal.model.AlarmType;
+import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,9 +20,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AlarmJobTest {
@@ -456,7 +472,9 @@ class AlarmJobTest {
         // Property check across ratios that do not divide evenly, including range < steps.
         int[][] cases = {{10, 60, 30}, {0, 100, 7}, {5, 6, 1}, {20, 41, 13}, {1, 99, 98}};
         for (int[] c : cases) {
-            int start = c[0], target = c[1], steps = c[2];
+            int start = c[0];
+            int target = c[1];
+            int steps = c[2];
             int range = target - start;
             assertThat(AlarmJob.volumeAtStep(start, range, steps, steps))
                     .as("%d%%->%d%% over %d steps must end on target", start, target, steps)
@@ -503,9 +521,12 @@ class AlarmJobTest {
         verify(sseEmitterService).sendToUser(eq(USER_ID), eq("wake:progress"),
                 eq(Map.of("alarmId", ALARM_ID, "volume", 13, "step", 3, "totalSteps", 3)));
 
-        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 11, 13, 1, 3, 3)));
-        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 12, 13, 2, 3, 3)));
-        verify(schedulerService).updateWakeState(eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 13, 13, 3, 3, 3)));
+        verify(schedulerService).updateWakeState(
+                eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 11, 13, 1, 3, 3)));
+        verify(schedulerService).updateWakeState(
+                eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 12, 13, 2, 3, 3)));
+        verify(schedulerService).updateWakeState(
+                eq(ALARM_ID), eq(new WakeRampState(ALARM_ID, USER_ID, 13, 13, 3, 3, 3)));
     }
 
     // -- resolvePlaybackService --

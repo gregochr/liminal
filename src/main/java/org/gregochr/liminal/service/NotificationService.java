@@ -16,6 +16,7 @@ import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.Map;
 
+/** Sends web-push notifications, chiefly to say an alarm failed. */
 @Service
 @Slf4j
 public class NotificationService {
@@ -27,6 +28,7 @@ public class NotificationService {
 
     private PushService pushService;
 
+    /** Creates the service with the subscription store, the user store and the VAPID keys. */
     public NotificationService(PushSubscriptionRepository subscriptionRepository,
                                UserRepository userRepository,
                                VapidProperties vapidProperties,
@@ -61,6 +63,7 @@ public class NotificationService {
         }
     }
 
+    /** Stores a push subscription for the user, or returns the existing one for the same endpoint. */
     public PushSubscription subscribe(Long userId, String endpoint, String p256dh, String auth) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
@@ -85,6 +88,7 @@ public class NotificationService {
         return saved;
     }
 
+    /** Pushes a notification to every subscription the user has registered. */
     public void sendToUser(Long userId, String title, String body) {
         if (pushService == null) {
             log.warn("Push service not initialized — skipping notification for user {}", userId);
@@ -121,16 +125,19 @@ public class NotificationService {
         }
     }
 
+    /** Tells the user an alarm failed to start, and why. */
     public void notifyAlarmFailure(Long userId, Long alarmId, String reason) {
         sendToUser(userId, "Alarm Failed",
                 "Alarm " + alarmId + " failed to start: " + reason);
     }
 
+    /** Tells the user playback stopped unexpectedly during an alarm. */
     public void notifyPlaybackStopped(Long userId, Long alarmId) {
         sendToUser(userId, "Playback Stopped",
                 "Playback stopped unexpectedly during alarm " + alarmId);
     }
 
+    /** Tells the user a service's token could not be refreshed and must be reconnected. */
     public void notifyTokenRefreshFailed(Long userId, String service) {
         sendToUser(userId, "Token Refresh Failed",
                 service + " token refresh failed — reconnect in Settings");
