@@ -36,6 +36,9 @@
         <jose4j.version>0.9.7</jose4j.version>
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
         <checkstyle.version>14.5.0</checkstyle.version>
+        <!-- SpotBugs with FindSecBugs, at home-control's settings (effort Max, threshold High, failOnError) -->
+        <spotbugs-plugin.version>4.10.5.0</spotbugs-plugin.version>
+        <findsecbugs.version>1.14.0</findsecbugs.version>
         <!-- Pact consumer tests for home-control's /v1 ramp API (the contract its services verify). Guava is managed
              because Pact's plugin driver pulls a vulnerable one (GHSA-xxph-c9ww-hj94). -->
         <pact.version>4.7.7</pact.version>
@@ -724,6 +727,40 @@
                     <execution>
                         <id>validate</id>
                         <phase>validate</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- ==================== SpotBugs with FindSecBugs ==================== -->
+            <!--
+                Same settings as home-control: effort Max, threshold High, any finding fails the build.
+                Fix a finding rather than excluding it; every exclusion in build-config/spotbugs-exclude.xml
+                needs a comment saying why it is a false positive, and the owner's approval.
+            -->
+            <plugin>
+                <groupId>com.github.spotbugs</groupId>
+                <artifactId>spotbugs-maven-plugin</artifactId>
+                <version>${spotbugs-plugin.version}</version>
+                <configuration>
+                    <effort>Max</effort>
+                    <threshold>High</threshold>
+                    <failOnError>true</failOnError>
+                    <excludeFilterFile>${project.basedir}/build-config/spotbugs-exclude.xml</excludeFilterFile>
+                    <plugins>
+                        <plugin>
+                            <groupId>com.h3xstream.findsecbugs</groupId>
+                            <artifactId>findsecbugs-plugin</artifactId>
+                            <version>${findsecbugs.version}</version>
+                        </plugin>
+                    </plugins>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>spotbugs-check</id>
+                        <phase>verify</phase>
                         <goals>
                             <goal>check</goal>
                         </goals>

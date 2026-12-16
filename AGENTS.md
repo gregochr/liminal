@@ -64,10 +64,11 @@ useful findings. Logic, security, concurrency, and reliability are.
 - **`local-repo/` committed JARs** — see above.
 - **CSRF disabled** (`SecurityConfig`) — correct for a stateless bearer-token
   API: the token is in localStorage and sent in the `Authorization` header, there is no cookie or session
-  authentication, and the OAuth callbacks are protected by `state`. CodeQL flags it
-  (`java/spring-disabled-csrf-protection`), accepted in `.github/codeql-accepted.json` with the owner's approval of
-  2026-12-15. `StatelessAuthIT` guards the premise (no `Set-Cookie`, no `HttpSession`, no unauthenticated write);
-  if it fails, turn CSRF back on and remove the accepted entry.
+  authentication, and the OAuth callbacks are protected by `state`. Two scanners flag it, both with the owner's
+  approval of 2026-12-15: CodeQL (`java/spring-disabled-csrf-protection`), accepted in
+  `.github/codeql-accepted.json`, and SpotBugs (`SPRING_CSRF_PROTECTION_DISABLED`), excluded in
+  `build-config/spotbugs-exclude.xml`. `StatelessAuthIT` guards the premise (no `Set-Cookie`, no `HttpSession`, no
+  unauthenticated write); if it fails, turn CSRF back on and remove both entries.
 - **`upload: false` on CodeQL** — GitHub code scanning needs Advanced Security
   on a private repo, which this repo does not have. The analysis runs in full
   and the workflow gates on the SARIF directly. See the comment in
