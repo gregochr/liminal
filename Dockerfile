@@ -37,4 +37,6 @@ EXPOSE 8080
 # `wget --spider` fail. The start period covers Spring Boot and Quartz start-up.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \
   CMD ["wget", "-q", "--spider", "http://127.0.0.1:8080/actuator/health"]
-ENTRYPOINT ["java", "-jar", "app.jar", "--spring.profiles.active=prod"]
+# Compact object headers (JEP 519): smaller object headers, so a smaller heap. In the ENTRYPOINT so the image carries it
+# wherever it runs. There is no AppCDS or AOT cache here; one would have to be created with the same flag.
+ENTRYPOINT ["java", "-XX:+UseCompactObjectHeaders", "-jar", "app.jar", "--spring.profiles.active=prod"]

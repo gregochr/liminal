@@ -479,7 +479,7 @@
                     <!-- Pinned to UTC to match the production container, so a bug that only shows
                          when the JVM zone differs from the alarm zone cannot hide on a developer
                          machine that happens to be in London. -->
-                    <argLine>${surefire.jacoco.args} -Duser.timezone=UTC</argLine>
+                    <argLine>${surefire.jacoco.args} -XX:+UseCompactObjectHeaders -Duser.timezone=UTC</argLine>
                     <!-- The Pact consumer tests write liminal-hue-service.json and liminal-sonos-service.json into
                          pacts/external, the files home-control copies into its own pacts/external folder. -->
                     <systemPropertyVariables>
@@ -502,7 +502,7 @@
                         <include>**/*IT.java</include>
                     </includes>
                     <!-- UTC for the same reason as surefire above. -->
-                    <argLine>${failsafe.jacoco.args} -Duser.timezone=UTC</argLine>
+                    <argLine>${failsafe.jacoco.args} -XX:+UseCompactObjectHeaders -Duser.timezone=UTC</argLine>
                 </configuration>
                 <executions>
                     <execution>
@@ -832,6 +832,10 @@
                         <outputFormat>XML</outputFormat>
                     </outputFormats>
                     <timestampedReports>false</timestampedReports>
+                    <!-- The mutation JVMs run with the production flag too (the Dockerfile's ENTRYPOINT). -->
+                    <jvmArgs>
+                        <jvmArg>-XX:+UseCompactObjectHeaders</jvmArg>
+                    </jvmArgs>
                     <!-- Fails the run below this mutation score (percent). -->
                     <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
                     <mutators>
