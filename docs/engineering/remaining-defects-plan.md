@@ -336,6 +336,21 @@ gets. Four tests, all of which error when the handler is narrowed back to `Excep
 sleep failure path had no test at all before this — nothing asserted `sleep:failed` is ever
 emitted.
 
+### Held: see `offline-resilience-plan.md`
+
+**The decompile below is no longer the recommended next step.** The argument for it was that
+re-deriving the OAuth flow and the HMAC callback-signature verification from scratch would
+risk a security defect, so preserving the exact behaviour was safer.
+
+That argument does not apply to a local control path. With no cloud there is no OAuth client,
+and with local GENA events there is no internet-facing callback endpoint — so there is nothing
+to authenticate and `SonosSignatureVerifier` becomes unnecessary rather than needing to be
+reproduced. Going local dissolves this debt instead of requiring the rebuild.
+
+Held pending Phase 0 of `offline-resilience-plan.md`, which establishes whether local control
+is viable on the actual hardware. The rest of this section stands as the record of why the
+debt exists.
+
 ### The real fix is not available
 
 **There is no `sonos-java-client` source.** No repo under the `gregochr` GitHub account (only
