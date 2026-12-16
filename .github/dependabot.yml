@@ -76,6 +76,12 @@ updates:
     labels: ["dependencies", "docker"]
     commit-message:
       prefix: "chore"
+    ignore:
+      # Every project here targets Java 25 LTS. Java 26 and later are short-lived releases, not
+      # LTS, so stay on the 25 line: patch and minor updates within 25 still come through.
+      # Lift this when the next LTS (Java 29) is the deliberate target.
+      - dependency-name: "eclipse-temurin"
+        versions: [">=26"]
 
   # docker-compose.yml's image tags and digests (postgres, cloudflared). The `docker`
   # ecosystem above reads only the Dockerfile.
