@@ -1,7 +1,7 @@
 {
   "_comment": [
     "Error-severity CodeQL findings reviewed and accepted, excluded from the gate in",
-    ".github/workflows/codeql.yml before it counts against codeql-baseline.json.",
+    ".github/workflows/codeql.yml before it counts; the gate is zero.",
     "",
     "WHY THIS FILE EXISTS INSTEAD OF // codeql[rule-id] COMMENTS",
     "",
@@ -12,11 +12,10 @@
     "the SARIF artifact, which carried zero `suppressions` entries after two attempts at",
     "placing the marker. The comment did nothing; this does.",
     "",
-    "WHY NOT JUST RAISE THE BASELINE",
+    "WHY NOT A COUNT BASELINE",
     "",
-    "The baseline is a count. Bumping it to absorb one accepted finding also silently",
-    "absorbs the next genuine finding of any rule, anywhere. An entry here is scoped to one",
-    "rule in one file and is visible in the diff that adds it.",
+    "A count baseline would silently absorb the next genuine finding of any rule, anywhere.",
+    "An entry here is scoped to one rule in one file and is visible in the diff that adds it.",
     "",
     "Keyed on rule + file rather than line, so ordinary edits do not silently re-arm it —",
     "at the cost that a SECOND instance of the same rule in the same file would also be",
@@ -40,6 +39,19 @@
         "— authenticating based on a request.getRequestURI() comparison — was FIXED, by",
         "scoping the ticket to ROLE_STREAM and enforcing it in SecurityConfig. Only the",
         "residual false positive is accepted here."
+      ]
+    },
+    {
+      "rule": "java/spring-disabled-csrf-protection",
+      "file": "src/main/java/org/gregochr/liminal/config/SecurityConfig.java",
+      "acceptedOn": "2026-12-15",
+      "reason": [
+        "Approved by the owner 2026-12-15. A stateless bearer-token API: the token lives in the browser's localStorage",
+        "and goes in the Authorization header, there is no cookie or session authentication, and the OAuth callbacks are",
+        "protected by their signed `state` parameter, so a cross-site request has no ambient credential to ride.",
+        "",
+        "The premise is enforced by StatelessAuthIT (no Set-Cookie, no HttpSession, no unauthenticated write). If that",
+        "test ever fails, turn CSRF protection back on and remove this entry."
       ]
     }
   ]

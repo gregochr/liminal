@@ -9,12 +9,8 @@ package org.gregochr.liminal.service;
  * real issue rather than a style nit — these logs are the only record of what happened at
  * alarm time, so being able to forge them matters.
  *
- * <p>This is deliberately reusable. There are a further eleven pre-existing
- * {@code log-injection} findings in the baseline (see {@code .github/codeql-baseline.json}),
- * across {@code AlarmService}, {@code PlaybackConfigService}, {@code SchedulerService},
- * {@code UserService}, {@code SonosCallbackController} and {@code SseAsyncErrorHandler}.
- * Routing those through here would retire them and let the baseline drop — worth doing, but
- * as its own change rather than buried in an unrelated one.
+ * <p>Every log statement that interpolates request-derived text goes through here, and the
+ * CodeQL gate (zero findings) holds that line.
  */
 public final class LogSafe {
 
@@ -31,16 +27,21 @@ public final class LogSafe {
      * mangled instead of silently becoming two plausible-looking fields.
      */
     public static String value(Object raw) {
+        return value(raw, MAX_LENGTH);
+    }
+
+    /** As {@link #value(Object)} with a caller-chosen cap, for values that are legitimately longer. */
+    public static String value(Object raw, int maxLength) {
         if (raw == null) {
             return "null";
         }
         String s = String.valueOf(raw);
-        StringBuilder out = new StringBuilder(Math.min(s.length(), MAX_LENGTH));
-        for (int i = 0; i < s.length() && out.length() < MAX_LENGTH; i++) {
+        StringBuilder out = new StringBuilder(Math.min(s.length(), maxLength));
+        for (int i = 0; i < s.length() && out.length() < maxLength; i++) {
             char c = s.charAt(i);
             out.append(Character.isISOControl(c) ? '?' : c);
         }
-        if (s.length() > MAX_LENGTH) {
+        if (s.length() > maxLength) {
             out.append("...[truncated]");
         }
         return out.toString();

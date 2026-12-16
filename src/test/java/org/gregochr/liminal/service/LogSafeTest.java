@@ -53,4 +53,17 @@ class LogSafeTest {
     void handlesNullWithoutThrowing() {
         assertThat(LogSafe.value(null)).isEqualTo("null");
     }
+
+    @Test
+    void aCallerChosenCapKeepsLongerValuesIntactAndStillTruncatesBeyondIt() {
+        String longButLegitimate = "x".repeat(500);
+
+        assertThat(LogSafe.value(longButLegitimate, 1000)).isEqualTo(longButLegitimate);
+        assertThat(LogSafe.value(longButLegitimate, 100)).isEqualTo("x".repeat(100) + "...[truncated]");
+    }
+
+    @Test
+    void aCallerChosenCapStillStripsControlCharacters() {
+        assertThat(LogSafe.value("a\nb", 1000)).isEqualTo("a?b");
+    }
 }

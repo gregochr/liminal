@@ -104,14 +104,10 @@ jobs:
           upload: false
           output: sarif-results
 
-      # Fails when the error-severity count EXCEEDS the per-language baseline in
-      # .github/codeql-baseline.json — i.e. when a change adds a new finding.
+      # Fails on any error-severity finding that is not in .github/codeql-accepted.json.
       # Everything at error severity, plus anything with security-severity >= 7.0
-      # regardless of level, is listed in the step summary and annotated inline so
-      # the existing findings stay visible while they are worked down.
+      # regardless of level, is listed in the step summary and annotated inline.
       - name: Gate on SARIF findings
-        env:
-          MATRIX_LANGUAGE: ${{ matrix.language }}
         run: |
           set -euo pipefail
 
@@ -170,14 +166,13 @@ jobs:
           ERRORS=$(jq '[.[] | select(.level == "error")] | length' findings.json)
           WARNINGS=$(jq '[.[] | select(.level == "warning")] | length' findings.json)
           HIGHSEV=$(jq '[.[] | select(.sev >= 7)] | length' findings.json)
-          BASELINE=$(jq -r --arg lang "$MATRIX_LANGUAGE" '.[$lang] // 0' .github/codeql-baseline.json)
 
           {
             echo "### CodeQL — ${{ matrix.language }}"
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| Error-severity | **$ERRORS** (baseline $BASELINE) |"
+            echo "| Error-severity | **$ERRORS** |"
             echo "| Warning-severity | $WARNINGS |"
             echo "| security-severity >= 7.0 | $HIGHSEV |"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -196,35 +191,23 @@ jobs:
               findings.json
           fi
 
-          # Ratchet, not a zero gate. Arming at zero on day one would have made
-          # this check red on arrival against 14 pre-existing findings, and a
-          # check that is always red is one people learn to merge past. This
-          # fails only when a change ADDS an error-severity finding. See
-          # .github/codeql-baseline.json — the numbers only ever go down.
+          # Zero gate. Any error-severity finding, and any finding with
+          # security-severity >= 7.0 whatever its level, fails the job. The only
+          # exclusions are the reviewed entries in .github/codeql-accepted.json, each
+          # scoped to one rule in one file.
           #
-          # The baseline must be measured on a FULL scan (push to main or
-          # workflow_dispatch). CodeQL runs diff-informed analysis on
-          # pull_request events, reporting only findings in files the PR touched,
-          # so a PR run undercounts — set the baseline from one and main goes red
-          # the moment it merges, which is exactly what happened on the first try.
-          if [ "$ERRORS" -gt "$BASELINE" ]; then
-            echo "::error::CodeQL found $ERRORS error-severity results for ${{ matrix.language }}," \
-              "above the baseline of $BASELINE. This change introduces a new finding."
+          # Do not reintroduce a count baseline: it would absorb the next genuine
+          # finding of any rule. Fix the finding, or ask the owner to accept it with
+          # a reason in the accepted file.
+          if [ "$ERRORS" -gt 0 ] || [ "$HIGHSEV" -gt 0 ]; then
+            echo "::error::CodeQL found $ERRORS error-severity and $HIGHSEV high-severity results for" \
+              "${{ matrix.language }}. The gate is zero."
             echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "**FAILED** — $ERRORS error-severity findings exceeds the baseline of $BASELINE." \
-              >> "$GITHUB_STEP_SUMMARY"
+            echo "**FAILED** — the gate is zero findings." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
-          if [ "$ERRORS" -lt "$BASELINE" ]; then
-            echo "::notice::CodeQL error count for ${{ matrix.language }} dropped to $ERRORS (baseline $BASELINE)." \
-              "Lower the baseline in .github/codeql-baseline.json to lock the improvement in."
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "Error count dropped to **$ERRORS** (baseline $BASELINE) — lower the baseline in" \
-              "\`.github/codeql-baseline.json\` to lock this in." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-          echo "CodeQL ${{ matrix.language }}: $ERRORS error-severity (baseline $BASELINE) — within baseline."
+          echo "CodeQL ${{ matrix.language }}: no error-severity or high-severity findings."
 
       - name: Upload SARIF
         if: always()

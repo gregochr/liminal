@@ -61,8 +61,9 @@ public class AlarmService {
         schedulerService.scheduleAlarm(saved);
         log.info("Alarm created — alarmId={}, userId={}, type={}, time={}, days={}, volume={}%→{}%, ramp={}min, "
                         + "enabled={}",
-                saved.getId(), saved.getUser().getId(), saved.getAlarmType(), saved.getWakeTime(),
-                saved.getDays(), saved.getStartVolume(), saved.getTargetVolume(),
+                saved.getId(), saved.getUser().getId(), LogSafe.value(saved.getAlarmType()),
+                LogSafe.value(saved.getWakeTime()), LogSafe.value(saved.getDays()),
+                saved.getStartVolume(), saved.getTargetVolume(),
                 saved.getRampDurationMinutes(), saved.getEnabled());
         return saved;
     }
@@ -88,7 +89,8 @@ public class AlarmService {
         Alarm saved = alarmRepository.save(existing);
         schedulerService.scheduleAlarm(saved);
         log.info("Alarm updated — alarmId={}, new: type={}, time={}, days={}, volume={}%→{}%, ramp={}min, enabled={}",
-                saved.getId(), saved.getAlarmType(), saved.getWakeTime(), saved.getDays(),
+                saved.getId(), LogSafe.value(saved.getAlarmType()), LogSafe.value(saved.getWakeTime()),
+                LogSafe.value(saved.getDays()),
                 saved.getStartVolume(), saved.getTargetVolume(),
                 saved.getRampDurationMinutes(), saved.getEnabled());
         return saved;

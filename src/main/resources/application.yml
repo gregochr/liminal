@@ -6,7 +6,10 @@ spring:
     url: jdbc:h2:mem:liminal
     driver-class-name: org.h2.Driver
     username: sa
-    password:
+    # In-memory development database only (production uses application-prod.yml). The first
+    # connection fixes the credentials, so a non-empty value costs nothing and avoids an
+    # empty-password default.
+    password: ${DEV_DB_PASSWORD:liminal-dev}
 
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect

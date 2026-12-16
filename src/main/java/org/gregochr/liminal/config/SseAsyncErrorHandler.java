@@ -1,5 +1,6 @@
 package org.gregochr.liminal.config;
 
+import org.gregochr.liminal.service.LogSafe;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
@@ -29,7 +30,7 @@ public class SseAsyncErrorHandler {
     public ResponseEntity<Void> handleBrokenPipe(IOException ex, HttpServletRequest request) {
         String message = ex.getMessage();
         if (message != null && message.contains("Broken pipe")) {
-            log.debug("SSE client disconnected (broken pipe) — {}", request.getRequestURI());
+            log.debug("SSE client disconnected (broken pipe) — {}", LogSafe.value(request.getRequestURI()));
             return null; // response already committed, nothing to send
         }
         // Re-throw non-broken-pipe IOExceptions

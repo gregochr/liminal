@@ -659,10 +659,9 @@ never reports, and a required check that never reports blocks a PR permanently.
   repo, which this account does not have (the alerts API returns 403). The analysis runs
   in full, writes SARIF to a file, and the job gates on it directly. Switching to native
   code scanning is a two-line change, documented in the workflow.
-- **CodeQL gates on a baseline**, not on zero — see `.github/codeql-baseline.json`. There
-  are 14 pre-existing error-severity findings; the gate fails when a change *adds* one.
-  **Measure baselines from a push or `workflow_dispatch` run, never from a PR run** —
-  CodeQL runs diff-informed analysis on pull requests and undercounts.
+- **CodeQL gates on zero.** Any error-severity finding, or any finding with security-severity 7.0 or
+  more, fails the job, except the reviewed entries in `.github/codeql-accepted.json` (one rule in one file
+  each, with a reason, added only with the owner's approval). There is no count baseline.
 - **Dependency scanning is skipped, not passing.** It needs an `NVD_API_KEY` repo secret
   ([free key](https://nvd.nist.gov/developers/request-an-api-key)). Without one the job
   warns loudly and exits 0, because the anonymous NVD feed is too rate-limited to be

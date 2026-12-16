@@ -57,7 +57,7 @@ public class UserService {
                 .build();
         configRepository.save(config);
 
-        log.info("Registered user: {} ({})", saved.getUsername(), saved.getId());
+        log.info("Registered user: {} ({})", LogSafe.value(saved.getUsername()), saved.getId());
         return saved;
     }
 
