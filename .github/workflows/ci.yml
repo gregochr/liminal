@@ -249,10 +249,20 @@ jobs:
         with:
           context: .
           push: false
-          load: false
+          load: true
           tags: liminal:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # The production JVM runs with compact object headers (JEP 519): the flag is in the ENTRYPOINT, and this JVM accepts
+      # it and reports it on. The container is not started; `java -version` only prints the flags.
+      - name: Check the image runs with compact object headers
+        if: needs.changes.outputs.docs_only != 'true'
+        run: |
+          set -euo pipefail
+          docker inspect --format '{{json .Config.Entrypoint}}' liminal:ci | grep -q -- '-XX:+UseCompactObjectHeaders'
+          docker run --rm --entrypoint java liminal:ci -XX:+UseCompactObjectHeaders -XX:+PrintFlagsFinal -version \
+            | grep -E 'UseCompactObjectHeaders.*= true'
 
       - name: Documentation-only change — suite skipped
         if: needs.changes.outputs.docs_only == 'true'

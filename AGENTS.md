@@ -61,6 +61,11 @@ useful findings. Logic, security, concurrency, and reliability are.
 
 ## Things that look wrong but are deliberate
 
+- **`-XX:+UseCompactObjectHeaders`** (JEP 519, owner 2026-12-16) is in the Dockerfile's `ENTRYPOINT`, the Surefire and
+  Failsafe `argLine` (after JaCoCo's) and PIT's `jvmArgs`, so the tests run as production does. Keep it in the image, not in
+  `docker-compose.yml`. There is no AppCDS or AOT cache; one would have to be created with the same flag or the JVM ignores it.
+  CI's Docker job checks the flag on the built image.
+
 - **`local-repo/` committed JARs** — see above.
 - **CSRF disabled** (`SecurityConfig`) — correct for a stateless bearer-token
   API: the token is in localStorage and sent in the `Authorization` header, there is no cookie or session
