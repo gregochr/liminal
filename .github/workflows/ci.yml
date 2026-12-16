@@ -254,8 +254,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # The production JVM runs with compact object headers (JEP 519): the flag is in the ENTRYPOINT, and this JVM accepts
-      # it and reports it on. The container is not started; `java -version` only prints the flags.
+      # The production JVM runs with compact object headers (JEP 519): the flag is in the ENTRYPOINT, and this JVM
+      # accepts it and reports it on. The container is not started; `java -version` only prints the flags.
       - name: Check the image runs with compact object headers
         if: needs.changes.outputs.docs_only != 'true'
         run: |
