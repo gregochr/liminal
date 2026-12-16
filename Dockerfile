@@ -9,7 +9,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Stage 2: Build backend
-FROM eclipse-temurin:25.0.5.1_2-jdk-alpine@sha256:22edbb1021420ae6e248519d1af07577742314d67d4c60fcbb2e285b7e47fa78 AS backend-build
+FROM eclipse-temurin:27.0.1.1_4-jdk-alpine@sha256:3ce6707ba035480069ff65d12265a8806d74fe9fd761987d183dd86362def451 AS backend-build
 WORKDIR /app
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
@@ -22,7 +22,7 @@ COPY --from=frontend-build /app/src/main/resources/static/ src/main/resources/st
 RUN ./mvnw clean package -DskipTests -Dcheckstyle.skip=true -B
 
 # Stage 3: Run
-FROM eclipse-temurin:25.0.5.1_2-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89
+FROM eclipse-temurin:27.0.1.1_4-jre-alpine@sha256:51f686a5322c0b762dff27e8e94b4b6582d7e71321d3a23b1f3c53b4078aabc5
 WORKDIR /app
 # Cosmetic: makes log timestamps read local. Alarm scheduling does NOT depend on this — it uses
 # the explicit liminal.timezone property, so a change here cannot move any alarm.
