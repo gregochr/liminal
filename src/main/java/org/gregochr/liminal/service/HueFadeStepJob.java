@@ -4,14 +4,13 @@ import gregochr.hue.client.HueBridgeClient;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-import lombok.Setter;
 import org.gregochr.liminal.model.PlaybackConfig;
 import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
 import java.util.Arrays;
@@ -42,18 +41,37 @@ import java.util.List;
 @Slf4j
 public class HueFadeStepJob extends QuartzJobBean {
 
-    // required = false: the chaos beans are @Profile("!prod"), so this is absent in
-    // production. Every use below is already null-guarded, which is what makes removing the
-    // machinery from the production context safe rather than a startup failure.
-    @Autowired(required = false) @Setter
-    private HueChaosConfig hueChaosConfig;
+    // Nullable: the chaos beans are @Profile("!prod"), so this is absent in production. Every
+    // use below is already null-guarded, which is what makes removing the machinery from the
+    // production context safe rather than a startup failure.
+    @Nullable
+    private final HueChaosConfig hueChaosConfig;
 
-    @Autowired @Setter
-    private CircuitBreakerRegistry circuitBreakerRegistry;
+    private final CircuitBreakerRegistry circuitBreakerRegistry;
 
-    @Autowired @Setter
-    private PlaybackConfigRepository configRepository;
+    private final PlaybackConfigRepository configRepository;
 
+    private final HueBridgeClientFactory clientFactory;
+
+    /**
+     * Creates the job. Quartz creates a fresh instance per firing through Spring Boot's job factory,
+     * which resolves these arguments from the application context ({@code HueFadeStepJobFiringIT}
+     * proves a real firing gets them).
+     *
+     * @param circuitBreakerRegistry the registry holding the "hue" breaker
+     * @param configRepository       where the Hue credential is read from at each firing
+     * @param clientFactory          how the bridge client is created
+     * @param hueChaosConfig         the fault-injection switches, or null where they are not deployed
+     */
+    public HueFadeStepJob(CircuitBreakerRegistry circuitBreakerRegistry,
+                          PlaybackConfigRepository configRepository,
+                          HueBridgeClientFactory clientFactory,
+                          @Nullable HueChaosConfig hueChaosConfig) {
+        this.circuitBreakerRegistry = circuitBreakerRegistry;
+        this.configRepository = configRepository;
+        this.clientFactory = clientFactory;
+        this.hueChaosConfig = hueChaosConfig;
+    }
 
     public static final String KEY_USER_ID           = "userId";
     public static final String KEY_GROUPED_LIGHT_IDS = "groupedLightIds";
@@ -135,8 +153,8 @@ public class HueFadeStepJob extends QuartzJobBean {
         }
     }
 
-    // Package-private for testing — HueBridgeClient.create is static and cannot be stubbed.
+    // Package-private so unit tests can hand the job a mock client directly.
     HueBridgeClient createClient(String bridgeIp, String appKey) {
-        return HueBridgeClient.create(bridgeIp, appKey);
+        return clientFactory.create(bridgeIp, appKey);
     }
 }
