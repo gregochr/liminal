@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -190,7 +191,7 @@ class ResumeTest extends EngineFixture {
         engine.resume();
         minutes(1);
 
-        assertThat(alerts).containsExactly("Alarm missed");
+        assertThat(alerts).containsExactly("Wake-up ended");
         assertThat(sim.alive()).isEmpty();
     }
 
@@ -219,6 +220,19 @@ class ResumeTest extends EngineFixture {
         minutes(1);
 
         assertThat(engine.sessions(USER)).hasSize(1);
+    }
+
+    @Test
+    void aDatabaseThatCannotBeReadIsNotTriedAgainAfterAShutdown() {
+        store.failures = 100;
+        engine.resume();
+        engine.shutdown();
+        AtomicInteger reads = new AtomicInteger();
+        store.before = reads::incrementAndGet;
+
+        minutes(2);
+
+        assertThat(reads).hasValue(0);
     }
 
     @Test
@@ -290,7 +304,7 @@ class ResumeTest extends EngineFixture {
         startSleep(sleep(ONE, List.of()));
         minutes(1);
         SavedSession older = store.get(SLEEP_KEY).toBuilder().build();
-        engine.startSleep(sleep(ONE, List.of()));
+        engine.startSleep(new SleepPlan(USER + 1, ONE, "radio_one", List.of(), 30, "logarithmic")).orElseThrow();
         minutes(1);
         String newer = sonos.ramps.get(LOUNGE).key;
         engine.shutdown();

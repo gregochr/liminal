@@ -2,8 +2,6 @@ package org.gregochr.liminal.session;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * A wake's music, looked after until its end: it is got going, kept going and faded up, and started again once if it
@@ -18,7 +16,6 @@ final class WakeMusic {
     private final Calls calls;
     private final WakePlan plan;
     private final WakeGoal goal;
-    private final Map<String, Integer> seen = new HashMap<>();
 
     WakeMusic(Session session, Calls calls) {
         this.session = session;
@@ -30,10 +27,12 @@ final class WakeMusic {
     void run() {
         Instant started = session.musicStartedAt();
         if (started == null) {
-            if (!new WakeSeek(session, calls, goal).until(session.saved(record -> record.getDeadline()))) {
+            if (!new WakeSeek(session, calls, goal, null).until(session.saved(record -> record.getDeadline()))) {
                 return;
             }
             started = started();
+        } else if (session.saved(record -> record.isSeeking()) && !again()) {
+            return;
         }
         keep(started);
     }
@@ -50,29 +49,44 @@ final class WakeMusic {
     }
 
     private void keep(Instant started) {
-        Instant end = session.saved(record -> record.getEndsAt());
-        int losses = 0;
         while (true) {
-            WakeKeep.Result result = new WakeKeep(session, calls, seen).until(started, end);
+            WakeKeep.Result result = new WakeKeep(session, calls)
+                .until(started, session.saved(record -> record.getEndsAt()));
             if (result == WakeKeep.Result.END) {
-                new EndActions(session, calls, seen).volume(session.roomsHeld(), plan.levels().target());
+                if (plan.levels().rises()) {
+                    new EndActions(session, calls).volume(session.roomsHeld(), plan.levels().target());
+                }
                 return;
             }
             if (result != WakeKeep.Result.LOST) {
                 return;
             }
-            losses++;
+            int losses = session.saved(record -> record.getLosses()) + 1;
+            session.remember(record -> {
+                record.setLosses(losses);
+                record.setSeeking(losses == 1);
+            });
             if (losses > 1) {
                 session.alert("Wake-up music stopped", "The wake-up music stopped again, and was left stopped.");
                 return;
             }
             session.alert("Wake-up music restarted", "The wake-up music stopped, and is being started again.");
-            seen.clear();
-            if (!new WakeSeek(session, calls, goal).until(calls.now().plus(AT_LEAST))) {
+            if (!again()) {
                 return;
             }
-            Instant least = calls.now().plus(AT_LEAST);
-            end = end.isAfter(least) ? end : least;
         }
+    }
+
+    /** Gets lost music back, and looks after it for as long again. */
+    private boolean again() {
+        if (!new WakeSeek(session, calls, goal, calls.now()).until(calls.now().plus(AT_LEAST))) {
+            return false;
+        }
+        Instant least = calls.now().plus(AT_LEAST);
+        session.remember(record -> {
+            record.setSeeking(false);
+            record.setEndsAt(record.getEndsAt().isAfter(least) ? record.getEndsAt() : least);
+        });
+        return true;
     }
 }

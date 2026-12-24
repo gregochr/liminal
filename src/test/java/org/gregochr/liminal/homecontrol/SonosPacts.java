@@ -50,6 +50,7 @@ final class SonosPacts {
     static final String UNMUTE = "an unmute of a muted room";
     static final String VOLUME = "a setting of the volume of a room";
     static final String COMMAND = "a read of the outcome of a command";
+    static final String LISTING = "a listing of the commands lately sent to a room";
     static final String SNAPSHOT = "a snapshot with a playing grouped room and the household";
 
     static final String RAMP_PATH = "/v1/rooms/lounge/ramp";
@@ -86,6 +87,8 @@ final class SonosPacts {
         + "muted, and the household is online";
     private static final String MUTED = "room lounge is muted and can be unmuted";
     private static final String ON_RECORD = "a succeeded command is on record";
+
+    private static final String PAUSE_LISTED = "another client's pause of room lounge is on record";
 
     private static final String PLAY_PATH = "/v1/rooms/lounge/favourites/";
 
@@ -201,6 +204,7 @@ final class SonosPacts {
         PactBodies.done(builder, VOLUME, SPEAKER_ANSWERS, "PUT", "/v1/rooms/lounge/volume", "set-volume",
             body -> body.integerType("volume", 10));
         PactBodies.getCommand(builder, COMMAND, ON_RECORD, "set-volume");
+        PactBodies.listedPause(builder, LISTING, PAUSE_LISTED, LOUNGE);
     }
 
     private static void messages(PactBuilder builder) {

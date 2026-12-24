@@ -32,8 +32,8 @@ class BoundaryTest extends EngineFixture {
 
     @Test
     void sessionsInDifferentRoomsForDifferentPeopleRunSideBySide() {
-        SessionId mine = engine.startSleep(sleepFor(USER, "lounge", LAMPS));
-        SessionId theirs = engine.startSleep(sleepFor(4, "bed1"));
+        SessionId mine = engine.startSleep(sleepFor(USER, "lounge", LAMPS)).orElseThrow();
+        SessionId theirs = engine.startSleep(sleepFor(4, "bed1")).orElseThrow();
         startWake(wakeFor(USER, "study"));
         minutes(1);
 
@@ -52,14 +52,14 @@ class BoundaryTest extends EngineFixture {
     }
 
     @Test
-    void aPersonsSecondSleepInOtherRoomsLeavesTheirFirstRunning() {
-        engine.startSleep(sleepFor(USER, "lounge"));
+    void aPersonsSecondSleepIsRefusedWhileOneRuns() {
+        engine.startSleep(sleepFor(USER, "lounge")).orElseThrow();
         minutes(1);
 
-        engine.startSleep(sleepFor(USER, "bed1"));
+        assertThat(engine.startSleep(sleepFor(USER, "bed1"))).isEmpty();
         minutes(1);
 
-        assertThat(engine.sessions(USER)).hasSize(2);
+        assertThat(engine.sessions(USER)).hasSize(1);
     }
 
     @Test
@@ -67,6 +67,8 @@ class BoundaryTest extends EngineFixture {
         startWake(wake());
         minutes(1);
 
+        assertThat(news).containsExactly("started WAKE");
+        assertThat(engine.sessions(USER)).hasSize(1);
     }
 
     @Test
@@ -75,19 +77,28 @@ class BoundaryTest extends EngineFixture {
         startWake(wake(List.of("lounge"), List.of(), 10, 40, 20));
         seconds(20);
 
-        startWake(wake(List.of("bed1"), List.of(), 10, 40, 20));
+        startWake(new WakePlan(USER, ALARM + 1, NOW, List.of("lounge"), "radio_one", List.of(),
+            new WakePlan.Levels(10, 40, 20)));
+        sonos.room("lounge").online = true;
         minutes(1);
 
+        assertThat(store.get(WAKE_KEY).getEndedAt()).isNotNull();
+        assertThat(engine.sessions(USER)).extracting(view -> view.id().ownerId()).containsExactly(ALARM + 1);
+        assertThat(applied("play")).hasSize(1);
+        assertThat(alerts).doesNotContain("Wake-up failed");
     }
 
     @Test
-    void aWakeOverOneThatIsRunningSupersedesNothing() {
+    void theSameFiringAgainStartsNothingMore() {
         startWake(wake());
         minutes(1);
 
         startWake(wake());
         minutes(1);
 
+        assertThat(news).containsExactly("started WAKE");
+        assertThat(applied("play")).hasSize(1);
+        assertThat(store.saved).containsOnlyKeys(WAKE_KEY);
     }
 
     @Test
@@ -377,6 +388,7 @@ class BoundaryTest extends EngineFixture {
         news.clear();
         sonos.listed = false;
         engine.resume();
+        seconds(1);
         sonos.listed = true;
 
         engine.resume();

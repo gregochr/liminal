@@ -9,8 +9,22 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** What a fresh state says about rooms. */
+/** What a state says of rooms. */
 final class Rooms {
+
+    /** What a room is doing: one answer, for the goal, the watch, a stop and the end actions alike. */
+    enum Doing {
+        /** It sounds the favourite. */
+        OURS,
+        /** It sounds something else, by name. */
+        OTHER,
+        /** It sounds something the service does not name, which it may not yet be able to. */
+        UNNAMED,
+        /** Nothing sounds in it. */
+        SILENT,
+        /** It, or the coordinator whose playback it reports, is not there to be heard from. */
+        OFFLINE
+    }
 
     private Rooms() {
     }
@@ -31,9 +45,13 @@ final class Rooms {
         return rooms.stream().filter(room -> online(state, room)).toList();
     }
 
-    /** The rooms of its group, itself among them. */
+    /** The room that leads this one's group; itself where the state names none. */
+    static String coordinator(ServiceState state, String room) {
+        return reported(state, room).map(Reported::coordinator).orElse(room);
+    }
+
     static List<String> group(ServiceState state, String room) {
-        return reported(state, room).map(Reported::members).orElse(List.of(room));
+        return reported(state, room).map(Reported::members).orElse(List.of());
     }
 
     /**
@@ -44,25 +62,35 @@ final class Rooms {
         return group(state, room).stream().allMatch(member -> chosen.contains(member) || !online(state, member));
     }
 
+    static Doing doing(ServiceState state, String room, String favourite) {
+        if (!online(state, room) || !online(state, coordinator(state, room))) {
+            return Doing.OFFLINE;
+        }
+        if (!playing(state, room) && !transitioning(state, room)) {
+            return Doing.SILENT;
+        }
+        String named = reported(state, room).map(Reported::favourite).orElse(null);
+        if (Objects.equals(favourite, named)) {
+            return Doing.OURS;
+        }
+        return named == null ? Doing.UNNAMED : Doing.OTHER;
+    }
+
     static boolean sounding(ServiceState state, String room) {
-        return reported(state, room).map(Reported::playback)
-            .filter(playback -> "PLAYING".equals(playback) || "TRANSITIONING".equals(playback)).isPresent();
+        Doing doing = doing(state, room, null);
+        return doing != Doing.SILENT && doing != Doing.OFFLINE;
     }
 
     static boolean transitioning(ServiceState state, String room) {
         return reported(state, room).map(Reported::playback).filter("TRANSITIONING"::equals).isPresent();
     }
 
-    /** Whether what the room has is this favourite; null stands for music that is no favourite. */
-    static boolean favourite(ServiceState state, String room, String favourite) {
-        return Objects.equals(favourite, reported(state, room).map(Reported::favourite).orElse(null));
-    }
-
     /** The room a fade goes on: the one that has it already, or else the first that is online. */
     static String lead(Optional<ServiceState> state, List<String> rooms, String rampKey) {
         return state.flatMap(now -> rooms.stream().filter(room -> now.resource(path(room))
-                .map(ResourceState::ramp).filter(ramp -> rampKey.equals(ramp.rampKey())).isPresent()).findFirst()
-            .or(() -> rooms.stream().filter(room -> online(now, room)).findFirst())).orElse(rooms.get(0));
+                .filter(resource -> resource.ramp() != null && rampKey.equals(resource.ramp().rampKey()))
+                .isPresent()).findFirst()
+            .or(() -> onlineOf(now, rooms).stream().findFirst())).orElse(rooms.get(0));
     }
 
     static boolean playing(ServiceState state, String room) {

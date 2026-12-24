@@ -17,7 +17,7 @@ final class MemoryStore implements SessionStore {
     /** How many calls are still to fail. */
     int failures;
 
-    Runnable before = () -> { };
+    volatile Runnable before = () -> { };
 
     @Override
     public synchronized boolean add(SavedSession session) {
@@ -45,6 +45,12 @@ final class MemoryStore implements SessionStore {
             .map(session -> session.toBuilder().build()).toList());
         found.sort(Comparator.comparing(SavedSession::getStartedAt));
         return found;
+    }
+
+    @Override
+    public synchronized void deleteEndedBefore(Instant cutOff) {
+        check();
+        saved.values().removeIf(session -> session.getEndedAt() != null && session.getEndedAt().isBefore(cutOff));
     }
 
     synchronized SavedSession get(String sessionKey) {

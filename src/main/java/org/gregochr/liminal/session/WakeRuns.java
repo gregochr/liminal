@@ -61,6 +61,9 @@ public final class WakeRuns {
         if (before != null && before.firedAt().equals(firedAt)) {
             return;
         }
+        if (before != null) {
+            before.cancelled().stop();
+        }
         Firing firing = new Firing(alarmId, userId, firedAt, new StopSignal());
         pending.put(alarmId, firing);
         context.ports().spawner().spawn("fire " + alarmId, () -> run(firing));
@@ -84,7 +87,7 @@ public final class WakeRuns {
         SessionId id = SessionId.wake(firing.alarmId(), firing.firedAt());
         Boolean already = Contained.call(() -> context.store().exists(id.key()), LOG,
             "Whether a wake is saved could not be read; it is started all the same");
-        if (Boolean.TRUE.equals(already)) {
+        if (engine.closed() || Boolean.TRUE.equals(already)) {
             done(firing);
         } else if (!context.ports().now().isBefore(firing.deadline())) {
             missed(firing, id);

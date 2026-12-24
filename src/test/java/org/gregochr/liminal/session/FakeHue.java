@@ -80,9 +80,6 @@ final class FakeHue extends FakeApi {
         if (now.isBefore(ramp.startAt) || !group.on) {
             return;
         }
-        if (ramp.from == null) {
-            ramp.from = group.brightness;
-        }
         group.brightness = ramp.level(group.brightness, now);
     }
 

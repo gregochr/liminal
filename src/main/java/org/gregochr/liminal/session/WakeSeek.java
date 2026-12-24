@@ -8,7 +8,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * The loop that gets a wake's music going, towards a goal read from a fresh state. One dead speaker never silences
@@ -30,12 +32,15 @@ final class WakeSeek {
     private final Calls calls;
     private final WakePlan plan;
     private final WakeGoal goal;
+    /** When the music was lost, or null when it has yet to sound: then nothing else playing holds it up. */
+    private final Instant lost;
     private boolean toldMissing;
     private boolean ownPlay;
     private Instant playedAt;
     private Instant transitioningSince;
 
-    WakeSeek(Session session, Calls calls, WakeGoal goal) {
+    WakeSeek(Session session, Calls calls, WakeGoal goal, Instant lost) {
+        this.lost = lost;
         this.session = session;
         this.calls = calls;
         this.plan = (WakePlan) session.plan();
@@ -71,6 +76,9 @@ final class WakeSeek {
             List<String> mine = session.roomsHeld();
             Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(),
                 mine.stream().map(Rooms::path).toList());
+            if (fresh.isPresent() && chosenSinceLost(fresh.get(), mine)) {
+                return false;
+            }
             if (fresh.isPresent() && round(fresh.get(), mine)) {
                 return going();
             }
@@ -81,6 +89,13 @@ final class WakeSeek {
             calls.rest(waiting() ? LOOK : ROUND);
         }
         return false;
+    }
+
+    /** Lost music is not got back over what somebody has chosen since. */
+    private boolean chosenSinceLost(ServiceState state, List<String> mine) {
+        return lost != null && (mine.stream()
+            .anyMatch(room -> Rooms.doing(state, room, plan.favourite()) == Rooms.Doing.OTHER)
+            || Persons.since(calls.ports().sonos(), state, mine, lost));
     }
 
     private boolean going() {
@@ -101,11 +116,12 @@ final class WakeSeek {
         if (use.isEmpty()) {
             return false;
         }
-        if (goal.met(state, use, mine, ownPlay)) {
+        if (goal.met(state, use, mine, ownPlay, level())) {
             return true;
         }
         String lead = use.get(0);
-        boolean coming = Rooms.transitioning(state, lead) && Rooms.favourite(state, lead, plan.favourite());
+        boolean coming = Rooms.transitioning(state, lead)
+            && Rooms.doing(state, lead, plan.favourite()) == Rooms.Doing.OURS;
         transitioningSince = coming ? Optional.ofNullable(transitioningSince).orElse(calls.tick()) : null;
         if (!waiting()) {
             unmuteThenPlay(state, use, mine);
@@ -121,6 +137,12 @@ final class WakeSeek {
         }
     }
 
+    /** How loud it is to be now: music got back after a loss is where the curve has got to. */
+    private int level() {
+        Instant started = session.musicStartedAt();
+        return plan.levels().at(started == null ? Duration.ZERO : Duration.between(started, calls.now()));
+    }
+
     private void unmuteThenPlay(ServiceState state, List<String> use, List<String> mine) {
         for (String room : use) {
             if (Rooms.muted(state, room) && send(room, () -> calls.ports().sonos().unmute(room)).outcome()
@@ -130,10 +152,9 @@ final class WakeSeek {
         }
         String lead = use.get(0);
         use.forEach(room -> session.change(now -> now.playing(room)));
-        boolean stuck = Rooms.ours(state, lead, mine)
-            && Rooms.group(state, lead).stream().anyMatch(member -> !Rooms.online(state, member));
-        Reply reply = stuck ? playAsGrouped(use) : send(lead, () -> calls.ports().sonos()
-            .playFavourite(lead, plan.favourite(), use.subList(1, use.size()), plan.levels().start()));
+        // Saved before the play, so that a restart knows every room that was sent one.
+        session.save();
+        Reply reply = stuck(state, lead, mine) ? playAsGrouped(use) : play(use);
         if (reply.outcome() == Reply.Outcome.DONE || reply.outcome() == Reply.Outcome.UNSURE) {
             ownPlay |= reply.outcome() == Reply.Outcome.DONE;
             playedAt = calls.tick();
@@ -141,15 +162,33 @@ final class WakeSeek {
     }
 
     /**
-     * The group is ours but holds an offline room, which a regroup would have to move, and would fail at: so each
-     * online room's volume is set and the favourite is played as things are.
+     * Whether the group is ours, is led by a room that is there, and holds an offline room, which a regroup would
+     * have to move and would fail at. A play that names its members does not need an offline coordinator.
      */
+    private boolean stuck(ServiceState state, String lead, List<String> mine) {
+        return Rooms.ours(state, lead, mine) && Rooms.online(state, Rooms.coordinator(state, lead))
+            && Rooms.group(state, lead).stream().anyMatch(member -> !Rooms.online(state, member));
+    }
+
+    private Reply play(List<String> use) {
+        return send(use, () -> calls.ports().sonos()
+            .playFavourite(use.get(0), plan.favourite(), use.subList(1, use.size()), level()));
+    }
+
+    /** Each online room's volume is set and the favourite is played as things are. */
     private Reply playAsGrouped(List<String> use) {
         for (String room : use) {
-            send(room, () -> calls.ports().sonos().setVolume(room, plan.levels().start()));
+            send(room, () -> calls.ports().sonos().setVolume(room, level()));
         }
         String lead = use.get(0);
-        return send(lead, () -> calls.ports().sonos().playFavourite(lead, plan.favourite(), null, null));
+        return send(use, () -> calls.ports().sonos().playFavourite(lead, plan.favourite(), null, null));
+    }
+
+    /** A play names every room in use, and is waited for by a session that takes any of them. */
+    private Reply send(List<String> use, Supplier<CommandResult> call) {
+        Set<String> names = use.stream().map(SessionState::music).collect(Collectors.toSet());
+        return calls.send(names, SessionState.music(use.get(0)), calls.ports().sonos(), Rooms.path(use.get(0)),
+            call);
     }
 
     private Reply send(String room, Supplier<CommandResult> call) {

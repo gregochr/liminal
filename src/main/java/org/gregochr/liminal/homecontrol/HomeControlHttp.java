@@ -13,6 +13,7 @@ import org.springframework.web.client.RestClient;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -104,6 +105,20 @@ final class HomeControlHttp implements ServiceReads {
             Map<String, ResourceState> resources = WireReader.resources(body.path("resources"));
             return resources == null ? null : new ServiceState(resources);
         });
+    }
+
+    /** The commands lately sent to a resource, the newest first; empty if the listing could not be read. */
+    Optional<List<ListedCommand>> commands(String resource) {
+        try {
+            return client.get()
+                .uri(uri -> uri.path("/v1/commands").queryParam("resource", "{resource}").build(resource))
+                .exchange((sent, response) -> response.getStatusCode().value() == 200
+                    ? Optional.ofNullable(WireReader.listed(WireReader.body(response.getBody())))
+                    : Optional.empty());
+        } catch (RuntimeException e) {
+            LOG.debug("A home-control read got no answer: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     @Override

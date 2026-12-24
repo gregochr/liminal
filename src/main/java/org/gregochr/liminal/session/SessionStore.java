@@ -24,4 +24,11 @@ public interface SessionStore {
 
     /** The sessions not yet over, and those over since then, the oldest first. */
     List<SavedSession> openOrEndedSince(Instant since);
+
+    /**
+     * Deletes the sessions that ended before a time.
+     *
+     * @param before the time
+     */
+    void deleteEndedBefore(Instant before);
 }

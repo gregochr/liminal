@@ -24,12 +24,12 @@ import java.util.Set;
  * @param dropped it is to send nothing at all any more
  * @param parts the pieces of work still running
  * @param endedAt when the last of them ended, or null
- * @param inFlight the calls now on the wire, each with what is signalled when it returns
+ * @param inFlight the calls now on the wire: what each returns by signalling, and every room and light it names
  * @param stopping the targets a stop is now working on
  * @param again the targets to be tried once more, though they seemed done
  */
 record SessionState(List<String> rooms, List<String> lights, Set<String> played, boolean stopped, boolean dropped,
-        int parts, Instant endedAt, Map<String, StopSignal> inFlight,
+        int parts, Instant endedAt, Map<StopSignal, Set<String>> inFlight,
         Set<String> stopping, Set<String> again) {
 
     static String music(String room) {
@@ -106,18 +106,24 @@ record SessionState(List<String> rooms, List<String> lights, Set<String> played,
             inFlight, stopping, again);
     }
 
-    SessionState calling(String what, StopSignal returns) {
-        Map<String, StopSignal> more = new HashMap<>(inFlight);
-        more.put(what, returns);
+    SessionState calling(Set<String> whats, StopSignal returns) {
+        Map<StopSignal, Set<String>> more = new HashMap<>(inFlight);
+        more.put(returns, whats);
         return new SessionState(rooms, lights, played, stopped, dropped, parts, endedAt,
             Map.copyOf(more), stopping, again);
     }
 
-    SessionState returned(String what, StopSignal returns) {
-        Map<String, StopSignal> less = new HashMap<>(inFlight);
-        less.remove(what, returns);
+    SessionState returned(StopSignal returns) {
+        Map<StopSignal, Set<String>> less = new HashMap<>(inFlight);
+        less.remove(returns);
         return new SessionState(rooms, lights, played, stopped, dropped, parts, endedAt,
             Map.copyOf(less), stopping, again);
+    }
+
+    /** The calls on the wire that name this room or light. */
+    List<StopSignal> calls(String what) {
+        return inFlight.entrySet().stream().filter(call -> call.getValue().contains(what)).map(Map.Entry::getKey)
+            .toList();
     }
 
     /** Asks for a stop of one target: whoever finds it free works on it, and otherwise it is tried once more. */

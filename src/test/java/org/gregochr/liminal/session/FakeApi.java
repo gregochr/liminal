@@ -1,28 +1,24 @@
 package org.gregochr.liminal.session;
 
+import java.util.concurrent.CopyOnWriteArrayList;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import org.gregochr.liminal.homecontrol.FakeService;
 import org.gregochr.liminal.homecontrol.FollowedState;
-import org.gregochr.liminal.homecontrol.RampMember;
 import org.gregochr.liminal.homecontrol.Reported;
 import org.gregochr.liminal.homecontrol.ResourceState;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -60,19 +56,19 @@ abstract class FakeApi implements AutoCloseable {
     final FakeService http;
     final Map<String, FakeRamp> ramps = new LinkedHashMap<>();
     /** What has been applied, in order. */
-    final List<String> done = new ArrayList<>();
+    final List<String> done = new CopyOnWriteArrayList<>();
     /** Every request but the reads, as "METHOD path". */
-    final List<String> sent = new ArrayList<>();
+    final List<String> sent = new CopyOnWriteArrayList<>();
     private final Map<String, FakeCommand> commands = new LinkedHashMap<>();
     private final Map<String, Deque<Fail>> faults = new LinkedHashMap<>();
     private final Map<String, Deque<Integer>> delays = new LinkedHashMap<>();
     private int epoch = 1;
     private int ids;
-    boolean listed = true;
-    boolean down;
+    volatile boolean listed = true;
+    volatile boolean down;
     /** Told of each request before it is handled, and after, off the engine's threads. */
-    Consumer<String> before = request -> { };
-    Consumer<String> after = request -> { };
+    volatile Consumer<String> before = request -> { };
+    volatile Consumer<String> after = request -> { };
 
     /** The command being applied, which is what a ramp it cancels names; null for a change from outside. */
     private String acting;
@@ -105,8 +101,18 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private FollowedState heard;
+    private FollowedState stuck;
+
+    /** The event stream stops bringing anything: what was last heard is all the follower has from now on. */
+    synchronized void stick() {
+        stuck = current();
+    }
 
     synchronized FollowedState followed() {
+        return stuck != null ? stuck : current();
+    }
+
+    private FollowedState current() {
         if (down && heard != null) {
             return heard;
         }
@@ -114,7 +120,8 @@ abstract class FakeApi implements AutoCloseable {
         Map<String, ResourceState> resources = new LinkedHashMap<>();
         if (listed) {
             for (String path : resources()) {
-                resources.put(path, new ResourceState(reported(path), pending(path), member(path)));
+                resources.put(path, new ResourceState(reported(path), pending(path),
+                    Optional.ofNullable(ramps.get(path)).map(FakeRamp::member).orElse(null)));
             }
         }
         heard = new FollowedState("epoch-" + epoch, resources);
@@ -218,10 +225,6 @@ abstract class FakeApi implements AutoCloseable {
         }
     }
 
-    private RampMember member(String resource) {
-        FakeRamp ramp = ramps.get(resource);
-        return ramp == null ? null : ramp.member();
-    }
 
     private String pending(String resource) {
         String pending = null;
@@ -274,7 +277,8 @@ abstract class FakeApi implements AutoCloseable {
     private Answer answer(FakeService.Sent request) {
         String path = request.path();
         if ("GET".equals(request.method())) {
-            return "/v1/commands".equals(path) ? listed(request.query()) : read(path);
+            return "/v1/commands".equals(path)
+                ? Answer.listing(commands.values(), request.query()) : read(path);
         }
         sent.add(request.method() + " " + path);
         String[] parts = path.split("/", 5);
@@ -284,7 +288,7 @@ abstract class FakeApi implements AutoCloseable {
         if (fail != null && fail.fault != Fault.FAILS && fail.fault != Fault.LOST) {
             return Answer.refusal(fail.fault);
         }
-        Answer refused = refuse(request.method(), resource, rest, json(request.body()));
+        Answer refused = refuse(request.method(), resource, rest, StateJson.read(request.body()));
         if (refused != null) {
             return refused;
         }
@@ -295,7 +299,7 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private Answer run(FakeService.Sent request, String resource, String rest, Fail fail) {
-        JsonNode body = json(request.body());
+        JsonNode body = StateJson.read(request.body());
         Runnable effect = "ramp".equals(rest) ? null : command(request.method(), resource, rest, body);
         FakeCommand command = accept(resource, rest, effect, body, fail);
         if (command == null) {
@@ -367,29 +371,6 @@ abstract class FakeApi implements AutoCloseable {
         return new Answer(200, false, Answer.of(command).toString());
     }
 
-    /** The newest first, as {@code OutcomeStore.recent} and {@code CommandController.list} give them. */
-    private Answer listed(String query) {
-        String resource = null;
-        for (String part : query == null ? new String[0] : query.split("&")) {
-            if (part.startsWith("resource=")) {
-                resource = URLDecoder.decode(part.substring("resource=".length()), StandardCharsets.UTF_8);
-            }
-        }
-        ObjectNode body = JSON.createObjectNode();
-        ArrayNode list = body.putArray("commands");
-        for (FakeCommand command : List.copyOf(commands.values()).reversed()) {
-            if (resource == null || resource.equals(command.resource)) {
-                ObjectNode entry = Answer.of(command).put("resource", command.resource)
-                    .put("clientId", command.clientId).put("enqueuedAt", command.enqueuedAt.toString());
-                if (command.finishedAt != null) {
-                    entry.put("finishedAt", command.finishedAt.toString());
-                }
-                list.add(entry);
-            }
-        }
-        return new Answer(200, false, body.toString());
-    }
-
     private Answer read(String path) {
         if (path.startsWith("/v1/commands/")) {
             FakeCommand command = commands.get(path.substring("/v1/commands/".length()));
@@ -401,7 +382,7 @@ abstract class FakeApi implements AutoCloseable {
         }
         ObjectNode body = JSON.createObjectNode();
         ObjectNode states = body.putObject("resources");
-        followed().resources().forEach((name, state) -> states.set(name, StateJson.of(state)));
+        current().resources().forEach((name, state) -> states.set(name, StateJson.of(state)));
         return new Answer(200, false, body.toString());
     }
 
@@ -412,14 +393,6 @@ abstract class FakeApi implements AutoCloseable {
     private static <T> T take(Map<String, Deque<T>> from, String path) {
         return from.entrySet().stream().filter(entry -> path.endsWith(entry.getKey()) && !entry.getValue().isEmpty())
             .map(entry -> entry.getValue().poll()).findFirst().orElse(null);
-    }
-
-    private static JsonNode json(String body) {
-        try {
-            return body.isEmpty() ? JSON.createObjectNode() : JSON.readTree(body);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     @Override

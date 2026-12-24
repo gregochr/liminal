@@ -1,0 +1,36 @@
+package org.gregochr.liminal.session;
+
+import org.gregochr.liminal.homecontrol.RampRequest;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** What is kept of a fade reads back as it was written. */
+class NoteTest {
+
+    @Test
+    void aFadeIsReadBackAsItWasKept() {
+        Map<String, Note> notes = new LinkedHashMap<>();
+        notes.put("sonos:lounge", new Note(12, new RampRequest("sleep-3-1", "logarithmic", new BigDecimal("30"),
+            BigDecimal.ZERO, null, null, 1_800_000, Instant.parse("2026-12-14T22:00:00.123Z"), true)));
+        notes.put("hue:rooms/lamps", new Note(Note.OFF, new RampRequest("dusk-3-1", "cubic",
+            new BigDecimal("40.5"), BigDecimal.ZERO, 222, 500, 2_400_000, null, false)));
+        notes.put("sonos:bed1", new Note(7, null));
+        notes.put("sonos:study", new Note(null, new RampRequest("wake-7-1", "wake", null, BigDecimal.TEN, null, null,
+            60_000, null, false)));
+
+        assertThat(Note.read(Note.write(notes))).isEqualTo(notes);
+    }
+
+    @Test
+    void nothingKeptReadsAsNothing() {
+        assertThat(Note.read(null)).isEmpty();
+        assertThat(Note.read("")).isEmpty();
+        assertThat(Note.write(Map.of())).isEmpty();
+    }
+}

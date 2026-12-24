@@ -69,6 +69,23 @@ public final class HomeControlSonos implements ServiceReads {
         return http.state();
     }
 
+    /** The label this client's own commands carry. */
+    public static final String CLIENT = HomeControlHttp.CLIENT_ID;
+
+    /**
+     * Reads the commands lately sent to a room, whoever sent them.
+     *
+     * @param room the room
+     * @return them, the newest first, or empty if they could not be read
+     */
+    public Optional<List<ListedCommand>> commands(String room) {
+        return HomeControlHttp.isKey(room) ? http.commands(path(room)) : Optional.empty();
+    }
+
+    private static String path(String room) {
+        return "rooms/" + room;
+    }
+
     @Override
     public CommandLookup command(String commandId) {
         return http.command(commandId);

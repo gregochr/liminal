@@ -84,13 +84,14 @@ class EndActionsTest extends EngineFixture {
     }
 
     @Test
-    void anEndOvertakenByANewerCommandIsDone() {
+    void aStalePauseWasNotAppliedAndIsSentAgain() {
         brokenSleep();
-        sonos.fail("/pause", FakeApi.Fault.STALE, 100);
+        sonos.fail("/pause", FakeApi.Fault.STALE, 3);
 
         minutes(40);
 
-        assertThat(sonos.sent).filteredOn(line -> line.endsWith("/pause")).hasSize(1);
+        assertThat(sonos.sent).filteredOn(line -> line.endsWith("/pause")).hasSize(4);
+        assertThat(applied("pause")).containsExactly("pause lounge");
         assertThat(alerts).isEmpty();
     }
 

@@ -1,5 +1,7 @@
 package org.gregochr.liminal.session;
 
+import java.util.stream.Collectors;
+import java.util.Set;
 import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.StopSignal;
@@ -39,13 +41,27 @@ final class SessionRunner {
             parts.put("music", session.plan() instanceof SleepPlan
                 ? () -> new SleepMusic(session, calls).run() : () -> new WakeMusic(session, calls).run());
         }
+        // A part that was over is not started again.
+        parts.keySet().removeIf(session::settled);
+        if (parts.isEmpty()) {
+            parts.put("nothing", () -> { });
+        }
         session.change(now -> now.enlist(parts.size()));
         StopSignal saved = isNew ? save(session, calls) : null;
-        parts.forEach((name, body) -> spawn(session, name, () -> {
-            if (saved == null || awaitSaved(session, calls, saved)) {
-                body.run();
-            }
-        }));
+        parts.forEach((name, body) -> {
+            Set<String> targets = targets(session, name);
+            spawn(session, name, () -> {
+                if (saved == null || awaitSaved(session, calls, saved)) {
+                    calls.handOver(targets);
+                    body.run();
+                }
+            });
+        });
+    }
+
+    private static Set<String> targets(Session session, String part) {
+        return "music".equals(part)
+            ? session.roomsHeld().stream().map(SessionState::music).collect(Collectors.toSet()) : Set.of(part);
     }
 
     /**
@@ -75,11 +91,14 @@ final class SessionRunner {
                 return false;
             }
         }
+        if (session.halt().stopped()) {
+            return false;
+        }
         if (session.id().kind() == SessionKind.SLEEP && !session.stored()) {
             session.alert("Sleep timer failed", "liminal could not save your sleep timer, and did not start it.");
             return false;
         }
-        return !session.halt().stopped();
+        return true;
     }
 
     private void spawn(Spawner spawner, String name, Runnable work) {
@@ -91,6 +110,8 @@ final class SessionRunner {
             Object finished = Contained.call(Executors.callable(body, Boolean.TRUE), LOG, "A session's part failed");
             if (finished == null) {
                 session.alert("Something went wrong", "liminal failed while running your session.");
+            } else if (!session.abandoned()) {
+                session.settle(name);
             }
             // A call of this part's may have landed after the stop's own: so the stop is sent again.
             if (session.state().stopped() && !session.quiet().stopped()) {

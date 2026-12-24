@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -75,9 +76,11 @@ final class Fade {
      * @param resource the resource's path
      * @param post posts the fade
      * @param handled whether an outside change there is a person's, as at a light switch
+     * @param observe keeps the levels the fade is at, from a state
      */
     record Target(String what, String name, ServiceReads reads, Supplier<FollowedState> followed, String resource,
-            Function<RampRequest, CommandResult> post, boolean handled) {
+            Function<RampRequest, CommandResult> post, boolean handled,
+            Consumer<Function<String, Optional<ResourceState>>> observe) {
     }
 
     private final Session session;
@@ -100,6 +103,7 @@ final class Fade {
     private Instant forgottenSince;
     private Instant lookedAt = Instant.MIN;
     private Instant heard;
+    private ServiceState fresh;
 
     Fade(Session session, Calls calls, Target target, RampRequest request, Instant started) {
         this.session = session;
@@ -163,20 +167,16 @@ final class Fade {
             return Status.BROKEN;
         }
         if (!installed) {
-            if (install(mayPost)) {
-                pendingSince = null;
-                return Status.RUNNING;
-            }
-            pendingSince = pendingSince == null ? calls.tick() : pendingSince;
-            return Status.PENDING;
+            return posting(mayPost);
         }
         FollowedState view = target.followed().get();
-        Optional<RampMember> ours = ours(view.resource(target.resource()));
-        if (epoch == null) {
-            epoch = view.epoch();
-        }
+        Function<String, Optional<ResourceState>> latest = latest(view);
+        Optional<ResourceState> shown = latest.apply(target.resource());
+        Optional<RampMember> ours = ours(shown);
+        epoch = epoch == null ? view.epoch() : epoch;
         if (ours.isPresent()) {
-            seen(ours.get(), view.resource(target.resource()).map(ResourceState::reported).orElse(null));
+            seen(ours.get(), shown.map(ResourceState::reported).orElse(null));
+            target.observe().accept(latest);
             epoch = view.epoch();
             return Status.RUNNING;
         }
@@ -186,6 +186,11 @@ final class Fade {
             return Status.PENDING;
         }
         Status status = lookUp();
+        if (status == Status.SUCCEEDED || status == Status.BROKEN) {
+            // The levels it left are read now: the last tick may be a step behind.
+            Calls.readable(target.reads(), List.of(target.resource()))
+                .ifPresent(state -> target.observe().accept(state::resource));
+        }
         return status == Status.BROKEN ? broke() : status;
     }
 
@@ -201,11 +206,32 @@ final class Fade {
         return Status.PENDING;
     }
 
+    private Status posting(BooleanSupplier mayPost) {
+        if (install(mayPost)) {
+            pendingSince = null;
+            return Status.RUNNING;
+        }
+        pendingSince = pendingSince == null ? calls.tick() : pendingSince;
+        return Status.PENDING;
+    }
+
+    /** What there is to go by: past the fade's end the service is asked, as a follower's copy may be stuck. */
+    private Function<String, Optional<ResourceState>> latest(FollowedState view) {
+        if (member != null && calls.now().isAfter(member.endAt())) {
+            look();
+            if (fresh != null) {
+                return fresh::resource;
+            }
+        }
+        return view::resource;
+    }
+
     /** The service is read now and then: what the follower holds goes stale when the service does. */
     private void look() {
         if (calls.since(lookedAt).compareTo(LOOK) >= 0) {
             lookedAt = calls.tick();
-            if (Calls.readable(target.reads(), List.of(target.resource())).isPresent()) {
+            fresh = Calls.readable(target.reads(), List.of(target.resource())).orElse(null);
+            if (fresh != null) {
                 heard = calls.tick();
             }
         }
@@ -252,6 +278,8 @@ final class Fade {
         reported = now;
         commandId = ramp.commandId();
         forgottenSince = null;
+        RampRequest asSeen = asSeen(ramp);
+        session.note(target.name(), note -> note.ramp(asSeen));
         if (ramp.failures() >= STRUGGLING && !struggling) {
             struggling = true;
             session.alert("Fade struggling", "liminal is having trouble fading " + target.what() + ".");
@@ -282,7 +310,11 @@ final class Fade {
     }
 
     private boolean post(String current) {
-        RampRequest now = standing();
+        Optional<RampRequest> standing = standing();
+        if (standing.isEmpty()) {
+            return false;
+        }
+        RampRequest now = standing.get();
         Optional<CommandResult> result = calls.guarded(target.name(), () -> target.post().apply(now));
         if (result.isEmpty()) {
             return false;
@@ -300,18 +332,39 @@ final class Fade {
         return id != null && installed(id, current);
     }
 
+    private static RampRequest asSeen(RampMember ramp) {
+        return new RampRequest(ramp.rampKey(), ramp.curve(), ramp.from(), ramp.to(), ramp.mirekFrom(),
+            ramp.mirekTo(), ramp.durationMs(), ramp.startAt(), ramp.thenOff());
+    }
+
     /**
-     * The fade as it would stand now: as it was last seen, with any nudges; posted late, from when it should have
-     * started.
+     * The fade as it would stand now: as it was last seen, by this run or one before it, with any nudges. One never
+     * seen and posted late goes from when it should have started; where it has no level to start from, which a past
+     * start needs, it goes from the level there is now, for the time left, or not at all once there is none.
      */
-    private RampRequest standing() {
-        if (member != null) {
-            return new RampRequest(request.rampKey(), member.curve(), member.from(), member.to(), member.mirekFrom(),
-                member.mirekTo(), member.durationMs(), member.startAt(), member.thenOff());
+    private Optional<RampRequest> standing() {
+        RampRequest kept = member != null ? asSeen(member) : session.note(target.name()).ramp();
+        // A start in the past needs where it started from.
+        if (kept != null && (kept.from() != null || kept.startAt() == null)) {
+            return Optional.of(kept);
         }
-        return !calls.now().isAfter(started.plus(LATE)) ? request : new RampRequest(request.rampKey(),
-            request.curve(), request.from(), request.to(), request.mirekFrom(), request.mirekTo(),
-            request.durationMs(), started, request.thenOff());
+        Duration gone = Duration.between(started, calls.now());
+        return gone.compareTo(LATE) <= 0 ? Optional.of(request) : late(gone.toMillis());
+    }
+
+    private Optional<RampRequest> late(long gone) {
+        if (request.from() != null) {
+            return Optional.of(new RampRequest(request.rampKey(), request.curve(), request.from(), request.to(),
+                request.mirekFrom(), request.mirekTo(), request.durationMs(), started, request.thenOff()));
+        }
+        long left = request.durationMs() - gone;
+        if (left <= 0) {
+            return Optional.empty();
+        }
+        Integer mirek = request.mirekFrom() == null ? null : (int) (request.mirekFrom()
+            + (request.mirekTo() - request.mirekFrom()) * gone / request.durationMs());
+        return Optional.of(new RampRequest(request.rampKey(), request.curve(), null, request.to(), mirek,
+            request.mirekTo(), left, null, request.thenOff()));
     }
 
     private boolean installed(String id, String current) {

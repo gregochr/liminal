@@ -1,5 +1,7 @@
 package org.gregochr.liminal.session;
 
+import java.time.ZoneId;
+import java.time.LocalDate;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.SavedSession;
 import org.gregochr.liminal.repository.AlarmRepository;
@@ -20,6 +22,7 @@ public final class JpaSessionStore implements SessionStore {
     private final SavedSessionRepository sessions;
     private final AlarmRepository alarms;
     private final TransactionTemplate transactions;
+    private final ZoneId zone;
 
     /**
      * Makes the store.
@@ -27,9 +30,11 @@ public final class JpaSessionStore implements SessionStore {
      * @param sessions the sessions
      * @param alarms the alarms
      * @param manager what runs transactions
+     * @param zone the zone alarms' dates are in
      */
     public JpaSessionStore(SavedSessionRepository sessions, AlarmRepository alarms,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager, ZoneId zone) {
+        this.zone = zone;
         this.sessions = sessions;
         this.alarms = alarms;
         this.transactions = new TransactionTemplate(manager);
@@ -44,7 +49,9 @@ public final class JpaSessionStore implements SessionStore {
             }
             sessions.save(session);
             if (SessionKind.WAKE.name().equals(session.getKind())) {
-                alarms.disableIfOfType(session.getOwnerId(), AlarmType.ONE_OFF);
+                // One whose date has been set ahead since this firing is left to ring then.
+                alarms.disableIfOfType(session.getOwnerId(), AlarmType.ONE_OFF,
+                    LocalDate.ofInstant(session.getStartedAt(), zone));
             }
             return true;
         }));
@@ -58,6 +65,11 @@ public final class JpaSessionStore implements SessionStore {
     @Override
     public boolean exists(String sessionKey) {
         return Boolean.TRUE.equals(transactions.execute(status -> sessions.existsById(sessionKey)));
+    }
+
+    @Override
+    public void deleteEndedBefore(Instant before) {
+        transactions.executeWithoutResult(status -> sessions.deleteEndedBefore(before));
     }
 
     @Override

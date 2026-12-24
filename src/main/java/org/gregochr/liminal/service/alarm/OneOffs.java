@@ -8,6 +8,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 /**
  * Switches off a one-off that has had its firing, also one stopped or given up before it was saved. One that cannot be
@@ -40,7 +41,8 @@ public class OneOffs {
             transactions.executeWithoutResult(status -> alarms.findById(alarmId)
                 .filter(alarm -> alarm.getAlarmType() == AlarmType.ONE_OFF)
                 .filter(alarm -> !times.oneOffDue(alarm).isAfter(due))
-                .ifPresent(alarm -> alarms.disableIfOfType(alarm.getId(), AlarmType.ONE_OFF)));
+                .ifPresent(alarm -> alarms.disableIfOfType(alarm.getId(), AlarmType.ONE_OFF,
+                    LocalDate.ofInstant(due, times.zone()))));
             ledger.paid(alarmId);
             return true;
         } catch (RuntimeException e) {

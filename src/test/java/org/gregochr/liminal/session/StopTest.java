@@ -178,17 +178,32 @@ class StopTest extends EngineFixture {
     }
 
     @Test
-    void anOfflineRoomIsNotTakenToBeQuiet() {
+    void anOfflineRoomIsPausedAsSoonAsItIsBack() {
         startSleep(sleep());
         seconds(1);
-        sonos.fail("/pause", FakeApi.Fault.OFFLINE, 3);
         sonos.room("lounge").online = false;
-        sonos.room("lounge").playback = null;
 
         engine.stopSleep(USER);
         seconds(20);
+        assertThat(applied("pause")).isEmpty();
+        assertThat(alerts).isEmpty();
+        sonos.room("lounge").online = true;
+        seconds(3);
 
-        assertThat(sonos.sent).filteredOn(line -> line.endsWith("/pause")).hasSizeGreaterThanOrEqualTo(4);
+        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
+    void anOfflineRoomThatStaysAwayCouldNotBeStopped() {
+        startSleep(sleep());
+        seconds(1);
+        sonos.room("lounge").online = false;
+
+        engine.stopSleep(USER);
+        seconds(70);
+
+        assertThat(alerts).containsExactly("Could not stop");
     }
 
     @Test

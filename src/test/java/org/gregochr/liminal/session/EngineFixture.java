@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.homecontrol.HueGroup;
@@ -10,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,14 +47,14 @@ abstract class EngineFixture {
 
     FakeHue hue;
 
-    final List<String> alerts = new ArrayList<>();
+    final List<String> alerts = new CopyOnWriteArrayList<>();
 
     /** What each alert said, after whose it was. */
-    final List<String> bodies = new ArrayList<>();
+    final List<String> bodies = new CopyOnWriteArrayList<>();
 
-    final List<String> news = new ArrayList<>();
+    final List<String> news = new CopyOnWriteArrayList<>();
 
-    final List<SessionView> progress = new ArrayList<>();
+    final List<SessionView> progress = new CopyOnWriteArrayList<>();
 
     final MemoryStore store = new MemoryStore();
 
@@ -143,7 +143,7 @@ abstract class EngineFixture {
     }
 
     void startSleep(SleepPlan plan) {
-        engine.startSleep(plan);
+        engine.startSleep(plan).orElseThrow();
     }
 
     void seconds(long seconds) {

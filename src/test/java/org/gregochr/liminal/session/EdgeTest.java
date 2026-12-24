@@ -44,8 +44,8 @@ class EdgeTest extends EngineFixture {
         minutes(1);
 
         assertThat(posts(sonos, "/ramp")).isEqualTo(2);
-        // Posted again it is where it would have been: the same start and length.
-        assertThat(sonos.ramps.get(LOUNGE).startAt).isEqualTo(NOW);
+        // A sleep has no level to give for a start in the past: it goes from now, and ends when it would have.
+        assertThat(sonos.ramps.get(LOUNGE).endAt()).isBetween(NOW.plusSeconds(1800), NOW.plusSeconds(1810));
         assertThat(sonos.ramps.get(LOUNGE).key).isEqualTo(SLEEP_KEY);
     }
 

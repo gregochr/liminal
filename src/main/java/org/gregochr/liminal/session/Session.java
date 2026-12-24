@@ -7,7 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -34,6 +36,10 @@ final class Session {
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
+    private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> unapplied = new ConcurrentHashMap<>();
+    private final Map<String, Note> notes = new ConcurrentHashMap<>();
+    private volatile StopSignal saving;
     private volatile boolean abandoned;
     private volatile boolean persisted;
 
@@ -47,6 +53,7 @@ final class Session {
         this.view = new AtomicReference<>(new SessionView(id, plan.userId(), null, null, null, 0));
         this.news = new Outbox(context.ports().spawner(), id.key() + " news");
         this.saves = new Outbox(context.ports().spawner(), id.key() + " saves");
+        this.notes.putAll(Note.read(saved.getFades()));
     }
 
     SessionId id() {
@@ -87,6 +94,59 @@ final class Session {
     /** Sessions that had some of this one's rooms, whose calls on the wire it waits for. */
     List<Session> predecessors() {
         return predecessors;
+    }
+
+    /** The older sessions' calls that did not come back within the handover. */
+    Set<StopSignal> overdue() {
+        return overdue;
+    }
+
+    /** How bright each light was when an off of the current stop was not applied to it. */
+    Map<String, Integer> unapplied() {
+        return unapplied;
+    }
+
+    /** A person has stopped it: nothing of its own waits any longer, its first save included. */
+    void stop() {
+        unapplied.clear();
+        change(SessionState::stop);
+        halt.stop();
+        StopSignal waiting = saving;
+        if (waiting != null) {
+            waiting.stop();
+        }
+    }
+
+    Note note(String what) {
+        return notes.getOrDefault(what, Note.NONE);
+    }
+
+    /** Keeps what was seen of a fade on a room or light, saving it if it is new. */
+    void note(String what, UnaryOperator<Note> change) {
+        Note before = note(what);
+        Note after = change.apply(before);
+        if (!after.equals(before)) {
+            notes.put(what, after);
+            save();
+        }
+    }
+
+    /** Whether this part was saved as over. */
+    boolean settled(String part) {
+        return saved(record -> Records.list(record.getOver()).contains(part));
+    }
+
+    /** A part has ended for good: a restart does not start it again. */
+    void settle(String part) {
+        remember(record -> {
+            Set<String> over = new LinkedHashSet<>(Records.list(record.getOver()));
+            over.add(part);
+            record.setOver(String.join(",", over));
+        });
+    }
+
+    boolean abandoned() {
+        return abandoned;
     }
 
     /** For a shutdown: nothing is sent and nothing more is saved, so that it is all found again. */
@@ -139,7 +199,8 @@ final class Session {
     void partEnded() {
         Instant now = ports().now();
         SessionState before = change(current -> current.partEnded(now));
-        if (before.parts() == 1 && before.endedAt() == null) {
+        // A shutdown never saves an end: what it interrupts is found again.
+        if (before.parts() == 1 && before.endedAt() == null && !abandoned) {
             remember(record -> record.setEndedAt(now));
             tell(screens -> screens.ended(view.get()));
         }
@@ -153,6 +214,7 @@ final class Session {
             copy.setPlayed(String.join(",", now.played()));
             copy.setRooms(String.join(",", now.rooms()));
             copy.setLights(String.join(",", now.lights()));
+            copy.setFades(Note.write(notes));
             return copy;
         }
     }
@@ -206,6 +268,7 @@ final class Session {
      */
     StopSignal saveNew(Instant deadline, boolean insist) {
         StopSignal done = new StopSignal();
+        saving = done;
         saves.add(() -> {
             boolean written = attempt();
             if (!written && !insist) {
