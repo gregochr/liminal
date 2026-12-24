@@ -9,7 +9,9 @@ import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
@@ -34,7 +36,13 @@ public final class SessionEngine {
     private final Registry registry = new Registry();
     private final SessionRunner runner = new SessionRunner();
     private volatile boolean closed;
+    private volatile boolean loaded;
+    /** Stops pressed before the saved sessions were read, to be carried out as they are. */
+    private final Map<Owner, Instant> stopsToCarryOut = new HashMap<>();
     private final StopSignal retrying = new StopSignal();
+
+    private record Owner(SessionKind kind, long id) {
+    }
 
     /**
      * Makes an engine.
@@ -126,12 +134,27 @@ public final class SessionEngine {
      * @return what it came to
      */
     public synchronized CompletableFuture<StopOutcome> stopSleep(long userId) {
-        return stop(registry.of(SessionKind.SLEEP, userId));
+        return stop(SessionKind.SLEEP, userId);
     }
 
     /** Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. */
     synchronized CompletableFuture<StopOutcome> stopWake(long alarmId) {
-        return stop(registry.of(SessionKind.WAKE, alarmId));
+        return stop(SessionKind.WAKE, alarmId);
+    }
+
+    /** Before the saved sessions are read, a stop is remembered, and is never told there was nothing to stop. */
+    private CompletableFuture<StopOutcome> stop(SessionKind kind, long ownerId) {
+        if (loaded) {
+            return stop(registry.of(kind, ownerId));
+        }
+        stopsToCarryOut.put(new Owner(kind, ownerId), context.ports().now());
+        return stop(registry.of(kind, ownerId))
+            .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
+    }
+
+    /** Whether the saved sessions have been read, so that what there is to stop is known. */
+    public boolean loaded() {
+        return loaded;
     }
 
     private CompletableFuture<StopOutcome> stop(List<Session> sessions) {
@@ -179,8 +202,24 @@ public final class SessionEngine {
         // The newest first: a room two of them name is the later one's.
         records.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt(record)), LOG,
             "A saved session could not be taken up again"));
+        allRead();
         Contained.call(Executors.callable(() -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))),
             LOG, "Old sessions could not be deleted");
+        return true;
+    }
+
+    private synchronized void allRead() {
+        loaded = true;
+        stopsToCarryOut.clear();
+    }
+
+    /** Marks a saved session as stopped, if that was asked for before it was read. */
+    private boolean stoppedUnread(SessionId id, SavedSession record) {
+        Instant pressed = stopsToCarryOut.get(new Owner(id.kind(), id.ownerId()));
+        if (pressed == null || record.getStoppedAt() != null || record.getStartedAt().isAfter(pressed)) {
+            return false;
+        }
+        record.setStoppedAt(pressed);
         return true;
     }
 
@@ -189,8 +228,12 @@ public final class SessionEngine {
         if (closed || registry.find(id).isPresent()) {
             return;
         }
+        boolean unsaved = stoppedUnread(id, record);
         Session session = session(id, Records.plan(record), record);
         session.persisted();
+        if (unsaved) {
+            session.save();
+        }
         Records.list(record.getPlayed()).forEach(room -> session.change(now -> now.playing(room)));
         registry.addOlder(session);
         boolean ended = record.getEndedAt() != null;
