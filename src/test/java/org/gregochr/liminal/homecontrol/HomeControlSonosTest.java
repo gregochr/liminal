@@ -1,7 +1,6 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -38,9 +37,12 @@ class HomeControlSonosTest extends SonosFixture {
     }
 
     @Test
-    void membersMustBeSaid() {
-        assertThatThrownBy(() -> sonos.playFavourite("lounge", "radio_one", null, 1))
-            .isInstanceOf(NullPointerException.class);
+    void membersLeftUnsaidKeepTheGrouping() throws IOException {
+        done("POST", "/v1/rooms/lounge/favourites/radio_one");
+
+        sonos.playFavourite("lounge", "radio_one", null, null);
+
+        assertThat(service.only().json()).isEqualTo(HomeControlHttp.JSON.readTree("{}"));
     }
 
     @Test

@@ -124,9 +124,14 @@ final class FakeSonos extends FakeApi {
 
     private void play(String key, String favourite, JsonNode body) {
         List<String> members = new ArrayList<>();
-        members.add(key);
-        body.path("members").forEach(member -> members.add(member.asText()));
-        group(members.toArray(String[]::new));
+        if (body.has("members")) {
+            members.add(key);
+            body.get("members").forEach(member -> members.add(member.asText()));
+            group(members.toArray(String[]::new));
+        } else {
+            // Without members it plays into the group as it is; a dead speaker in it hears nothing.
+            rooms.get(key).members.stream().filter(member -> rooms.get(member).online).forEach(members::add);
+        }
         for (String member : members) {
             Room room = rooms.get(member);
             room.playback = "PLAYING";

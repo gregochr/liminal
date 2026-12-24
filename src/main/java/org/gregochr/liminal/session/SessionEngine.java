@@ -192,7 +192,9 @@ public final class SessionEngine {
         session.change(SessionState::stop);
         session.halt().stop();
         new StopRequest().send(session, Stopping.Mode.LATE, true);
-        end(session);
+        if (!session.state().running()) {
+            end(session);
+        }
     }
 
     private void end(Session session) {

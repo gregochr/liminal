@@ -65,14 +65,15 @@ record SessionState(List<String> rooms, List<String> lights, Set<String> played,
     }
 
     SessionState enlist(int more) {
-        return new SessionState(rooms, lights, played, stopped, dropped, parts + more, null, inFlight, stopping,
+        return new SessionState(rooms, lights, played, stopped, dropped, parts + more, endedAt, inFlight, stopping,
             again);
     }
 
+    /** It first ends when its last part does; a late stop's calls do not move that. */
     SessionState partEnded(Instant now) {
         int left = Math.max(0, parts - 1);
-        return new SessionState(rooms, lights, played, stopped, dropped, left, left == 0 ? now : endedAt, inFlight,
-            stopping, again);
+        return new SessionState(rooms, lights, played, stopped, dropped, left,
+            left == 0 && endedAt == null ? now : endedAt, inFlight, stopping, again);
     }
 
     /** Was saved as over at that time. */

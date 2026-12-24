@@ -126,28 +126,21 @@ final class SleepMusic {
         String lead = Rooms.lead(calls.ports().sonos().state(), mine, session.id().musicKey());
         Fade fade = fade(lead);
         Silence silence = new Silence(session, "the music");
-        boolean again = false;
-        boolean broken = false;
         while (unchanged()) {
-            if (!broken) {
-                Fade.Status status = fade.tick(() -> calls.now().isBefore(end) && chosen(lead));
-                if (status == Fade.Status.BROKEN) {
-                    broken = again;
-                    again = true;
-                    fade.again();
-                } else if (status == Fade.Status.RUNNING) {
-                    saw(fade);
-                } else if (status != Fade.Status.PENDING) {
-                    return;
-                } else if (regrouped) {
-                    session.alert("Fade ended early", "The fade of the music was left alone, because the rooms have been "
-                        + "regrouped.");
-                    return;
-                }
-                fade.tellIfUnposted(UNPOSTED, "liminal could not start fading your music down.");
+            Fade.Status status = fade.tick(() -> calls.now().isBefore(end) && chosen(lead));
+            if (status.settled()) {
+                return;
             }
+            if (status == Fade.Status.RUNNING) {
+                saw(fade);
+            } else if (status == Fade.Status.PENDING && regrouped) {
+                session.alert("Fade ended early",
+                    "The fade of the music was left alone, because the rooms have been regrouped.");
+                return;
+            }
+            fade.tellIfUnposted(UNPOSTED, "liminal could not start fading your music down.");
             silence.heardAfter(fade.unheard());
-            if (!calls.now().isBefore(end) && (broken || !fade.installed() || fade.member() == null || silence.over(end, fade.unheard()))) {
+            if (!calls.now().isBefore(end) && (fade.unseen() || silence.over(end, fade.unheard()))) {
                 new EndActions(session, calls, seen).pause(mine);
                 return;
             }
@@ -175,9 +168,9 @@ final class SleepMusic {
         if (fade.reported() != null && fade.reported().volume() != null) {
             seen.put(fade.target().resource().substring("rooms/".length()), fade.reported().volume());
         }
-        session.show(view -> new SessionView(view.id(), view.userId(),
-            fade.reported() == null ? view.volume() : fade.reported().volume(), fade.member().startAt(),
-            fade.member().endAt(), fade.member().failures()));
+        Integer volume = fade.reported() == null ? null : fade.reported().volume();
+        session.show(view -> new SessionView(view.id(), view.userId(), volume == null ? view.volume() : volume,
+            fade.member().startAt(), fade.member().endAt(), fade.member().failures()));
     }
 
     private Fade fade(String lead) {

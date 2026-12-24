@@ -294,7 +294,8 @@ class EdgeTest extends EngineFixture {
     @Test
     void anInterruptedWaitSendsNothingMore() {
         AtomicInteger waits = new AtomicInteger();
-        ports = new SessionPorts(ports.sonos(), ports.hue(), ports.followed(), sim.clock, ports.nanos(), (signal, delay) -> {
+        ports = new SessionPorts(ports.sonos(), ports.hue(), ports.followed(), sim.clock, ports.nanos(), (signal,
+            delay) -> {
             if (waits.getAndIncrement() == 0) {
                 throw new InterruptedException();
             }

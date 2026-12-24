@@ -36,7 +36,6 @@ final class WakeKeep {
     private Fade fade;
     private String lead;
     private boolean faded;
-    private boolean again;
     private Instant heard;
     private Instant silentSince;
     private Instant regroupedSince;
@@ -60,23 +59,29 @@ final class WakeKeep {
                 return Result.LEFT;
             }
             Result result = look(mine);
-            // Past its time it is still followed to its end, but no longer posted.
-            if (result == null && !faded && lead != null
-                    && (calls.now().isBefore(fadeEnd) || fade != null && fade.installed())) {
+            if (result == null && stepping(fadeEnd)) {
                 result = step(mine, started, fadeEnd);
             }
             if (result != null) {
                 return result;
             }
             silence.heardAfter(calls.since(heard));
-            if (!calls.now().isBefore(end) && (faded || fade == null || !fade.installed()
-                    || fade.member() == null || silence.over(end, calls.since(heard)))) {
+            if (!calls.now().isBefore(end) && over(end)) {
                 return Result.END;
             }
             if (!calls.rest(Fade.TICK)) {
                 return Result.LEFT;
             }
         }
+    }
+
+    /** Past its time a fade is still followed to its end, but no longer posted. */
+    private boolean stepping(Instant fadeEnd) {
+        return !faded && lead != null && (calls.now().isBefore(fadeEnd) || fade != null && fade.installed());
+    }
+
+    private boolean over(Instant end) {
+        return faded || fade == null || fade.unseen() || silence.over(end, calls.since(heard));
     }
 
     /** Reads the rooms: whether the music still sounds, and whether they are still ours. */
@@ -89,22 +94,35 @@ final class WakeKeep {
         heard = calls.tick();
         ServiceState state = fresh.get();
         List<String> online = Rooms.onlineOf(state, mine);
+        follow(fresh, online, mine);
         boolean sounding = online.stream().anyMatch(room -> Rooms.sounding(state, room)
             && Rooms.favourite(state, room, plan.favourite()));
-        if (!online.isEmpty() && !online.contains(lead)) {
-            lead = Rooms.lead(fresh, mine, session.id().musicKey());
-            lead = online.contains(lead) ? lead : online.get(0);
-            fade = null;
-        }
         boolean regrouped = !online.isEmpty() && !Rooms.ours(state, lead, mine);
         ready = sounding && !regrouped;
-        silentSince = sounding ? null : Optional.ofNullable(silentSince).orElse(calls.tick());
-        regroupedSince = regrouped ? Optional.ofNullable(regroupedSince).orElse(calls.tick()) : null;
-        if (regroupedSince != null && calls.since(regroupedSince).compareTo(LOSS) >= 0) {
+        silentSince = since(silentSince, !sounding);
+        regroupedSince = since(regroupedSince, regrouped);
+        if (lasted(regroupedSince)) {
             session.alert("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
             return Result.LEFT;
         }
-        return silentSince != null && calls.since(silentSince).compareTo(LOSS) >= 0 ? Result.LOST : null;
+        return lasted(silentSince) ? Result.LOST : null;
+    }
+
+    /** Keeps the fade on a room that is online. */
+    private void follow(Optional<ServiceState> fresh, List<String> online, List<String> mine) {
+        if (!online.isEmpty() && !online.contains(lead)) {
+            String running = Rooms.lead(fresh, mine, session.id().musicKey());
+            lead = online.contains(running) ? running : online.get(0);
+            fade = null;
+        }
+    }
+
+    private Instant since(Instant first, boolean still) {
+        return still ? Optional.ofNullable(first).orElse(calls.tick()) : null;
+    }
+
+    private boolean lasted(Instant first) {
+        return first != null && calls.since(first).compareTo(LOSS) >= 0;
     }
 
     private Result step(List<String> mine, Instant started, Instant fadeEnd) {
@@ -113,22 +131,15 @@ final class WakeKeep {
         }
         Fade.Status status = fade.tick(() -> ready && calls.now().isBefore(fadeEnd));
         fade.tellIfUnposted(UNPOSTED, "liminal could not fade up the wake-up music.");
-        if (status == Fade.Status.RUNNING) {
+        if (status == Fade.Status.RUNNING || status == Fade.Status.SUCCEEDED) {
             saw(mine);
-        } else if (status == Fade.Status.PAUSED) {
-            return fade.pausedBy() == null ? Result.LOST : Result.LEFT;
-        } else if (status == Fade.Status.SUCCEEDED) {
-            saw(mine);
-            faded = true;
-        } else if (status == Fade.Status.TAKEN) {
-            // Somebody has set the volume: what they set stays.
-            return Result.LEFT;
-        } else if (status == Fade.Status.BROKEN) {
-            faded = again;
-            again = true;
-            fade.again();
         }
-        return null;
+        faded = status == Fade.Status.SUCCEEDED || status == Fade.Status.BROKEN;
+        if (status == Fade.Status.PAUSED) {
+            return fade.pausedBy() == null ? Result.LOST : Result.LEFT;
+        }
+        // Somebody has set the volume: what they set stays.
+        return status == Fade.Status.TAKEN ? Result.LEFT : null;
     }
 
     private void saw(List<String> mine) {

@@ -8,7 +8,6 @@ import org.springframework.http.HttpMethod;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 /** The calls liminal makes to sonos-service. */
@@ -76,22 +75,24 @@ public final class HomeControlSonos implements ServiceReads {
     }
 
     /**
-     * Plays a favourite on exactly the room and the members, setting the volume first if one is given.
+     * Plays a favourite on exactly the room and the members, or into the room's group as it is, setting the volume
+     * first if one is given.
      *
      * @param room the room that coordinates
      * @param favourite the favourite's key
-     * @param members the other rooms; empty means this room alone
+     * @param members the other rooms; empty means this room alone, and null leaves the grouping as it is
      * @param volume the volume to set before the audio starts, or null
      * @return the result
      */
     public CommandResult playFavourite(String room, String favourite, List<String> members, Integer volume) {
-        Objects.requireNonNull(members, "members");
         if (!HomeControlHttp.isKey(favourite)) {
             return invalidKey();
         }
         ObjectNode body = HomeControlHttp.JSON.createObjectNode();
-        ArrayNode array = body.putArray("members");
-        members.forEach(array::add);
+        if (members != null) {
+            ArrayNode array = body.putArray("members");
+            members.forEach(array::add);
+        }
         WireWriter.put(body, "volume", volume);
         return send(HttpMethod.POST, body, room, "/favourites/{alias}", favourite);
     }

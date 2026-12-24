@@ -1,7 +1,5 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.homecontrol.HueGroup;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;

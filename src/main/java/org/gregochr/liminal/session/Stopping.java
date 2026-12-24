@@ -62,12 +62,18 @@ final class Stopping {
         }
     }
 
+    /** A stop still working is a part of its session: it is not over until the calls are. */
     private void spawn(String name, Runnable work) {
+        session.change(now -> now.enlist(1));
         session.ports().spawner().spawn(session.id().musicKey() + " stop " + name, () -> {
-            do {
-                session.change(now -> now.stopTrying(name));
-                work.run();
-            } while (session.change(now -> now.stopDone(name)).again().contains(name));
+            try {
+                do {
+                    session.change(now -> now.stopTrying(name));
+                    work.run();
+                } while (session.change(now -> now.stopDone(name)).again().contains(name));
+            } finally {
+                session.partEnded();
+            }
         });
     }
 

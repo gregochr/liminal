@@ -220,7 +220,7 @@ org.gregochr.liminal
 ├── homecontrol/                        # clients of the home-control services; used by service and config only,
 │                                       # depends on no other layer. Only session uses it yet
 ├── session/                            # the sleep and wake engine over homecontrol: sessions, the stop rules,
-│                                       # the outcome table, taking up again, WakeRun. The app does not use it yet
+│                                       # the outcome table, sessions saved whole and taken up again. Not used by the app yet
 ├── controller/
 │   ├── AlarmController.java            # CRUD + snooze/stop
 │   ├── SleepController.java            # /api/sleep/**

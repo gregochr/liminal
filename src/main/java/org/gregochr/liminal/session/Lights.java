@@ -65,26 +65,21 @@ final class Lights {
     }
 
     private void follow(Fade fade, Instant deadline, Instant end) {
-        boolean posted = false;
-        boolean broken = false;
         Silence silence = new Silence(session, "the lights");
         while (session.state().mayAct(name)) {
-            if (!broken) {
-                Fade.Status status = fade.tick(() -> calls.now().isBefore(end));
-                if (status == Fade.Status.RUNNING) {
-                    told = true;
-                    show(fade);
-                } else if (status == Fade.Status.BROKEN) {
-                    broken = posted;
-                    posted = true;
-                    fade.again();
-                } else if (status != Fade.Status.PENDING) {
-                    return;
-                }
-                notStarted(deadline);
+            Fade.Status status = fade.tick(() -> calls.now().isBefore(end));
+            if (status.settled()) {
+                return;
+            }
+            if (status == Fade.Status.RUNNING) {
+                told = true;
+                show(fade);
             }
             silence.heardAfter(fade.unheard());
-            if (!calls.now().isBefore(end) && (broken || !fade.installed() || fade.member() == null || silence.over(end, fade.unheard()))) {
+            if (calls.now().isBefore(end)) {
+                notStarted(deadline);
+            } else if (fade.unseen() || silence.over(end, fade.unheard())) {
+                // A session taken up after its end has nothing left to start.
                 finish();
                 return;
             }

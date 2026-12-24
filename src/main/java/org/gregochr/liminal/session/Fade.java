@@ -56,8 +56,13 @@ final class Fade {
         TAKEN,
         /** The music was paused. */
         PAUSED,
-        /** It ended for no good reason. */
-        BROKEN
+        /** It ended for no good reason, again after being posted again, and is given up. */
+        BROKEN;
+
+        /** Whether there is nothing more to follow, and nothing more to send: it ran out, or was taken. */
+        boolean settled() {
+            return this == SUCCEEDED || this == TAKEN || this == PAUSED;
+        }
     }
 
     /**
@@ -85,6 +90,8 @@ final class Fade {
     private RampMember member;
     private Reported reported;
     private boolean installed;
+    private boolean reposted;
+    private boolean givenUp;
     private boolean struggling;
     private String commandId;
     private String epoch;
@@ -141,10 +148,9 @@ final class Fade {
         }
     }
 
-    /** Puts it in place again, after a short wait. */
-    void again() {
-        installed = false;
-        nextTry = calls.tick().plus(RETRY);
+    /** Whether nothing can be seen of it running: never posted, lost or given up. */
+    boolean unseen() {
+        return givenUp || !installed || member == null;
     }
 
     /**
@@ -153,6 +159,9 @@ final class Fade {
      * @param mayPost whether it may be posted now, asked only when it is about to be
      */
     Status tick(BooleanSupplier mayPost) {
+        if (givenUp) {
+            return Status.BROKEN;
+        }
         if (!installed) {
             if (install(mayPost)) {
                 pendingSince = null;
@@ -176,7 +185,20 @@ final class Fade {
             nextTry = Instant.MIN;
             return Status.PENDING;
         }
-        return lookUp();
+        Status status = lookUp();
+        return status == Status.BROKEN ? broke() : status;
+    }
+
+    /** The first time, it is posted again after a short wait; the second is the last. */
+    private Status broke() {
+        if (reposted) {
+            givenUp = true;
+            return Status.BROKEN;
+        }
+        reposted = true;
+        installed = false;
+        nextTry = calls.tick().plus(RETRY);
+        return Status.PENDING;
     }
 
     /** The service is read now and then: what the follower holds goes stale when the service does. */

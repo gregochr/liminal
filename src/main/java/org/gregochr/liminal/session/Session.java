@@ -139,7 +139,7 @@ final class Session {
     void partEnded() {
         Instant now = ports().now();
         SessionState before = change(current -> current.partEnded(now));
-        if (before.parts() == 1) {
+        if (before.parts() == 1 && before.endedAt() == null) {
             remember(record -> record.setEndedAt(now));
             tell(screens -> screens.ended(view.get()));
         }

@@ -19,6 +19,8 @@ final class SessionRunner {
 
     private static final Duration TRYING = Duration.ofSeconds(60);
 
+    private static final Duration SAVE_WAIT = Duration.ofSeconds(15);
+
     /**
      * Starts everything the session still has. Every part is enlisted before the first one runs, so that a quick one
      * cannot make the session look ended while another has yet to begin.
@@ -64,8 +66,12 @@ final class SessionRunner {
     }
 
     private boolean awaitSaved(Session session, Calls calls, StopSignal saved) {
-        while (!saved.stopped() && !session.halt().stopped()) {
-            if (!calls.await(saved, TRYING)) {
+        // A database that hangs, rather than fails, holds a wake no longer than this.
+        boolean wake = session.id().kind() == SessionKind.WAKE;
+        Instant since = calls.tick();
+        while (!saved.stopped() && !session.halt().stopped()
+                && !(wake && calls.since(since).compareTo(SAVE_WAIT) >= 0)) {
+            if (!calls.await(saved, wake ? SAVE_WAIT : TRYING)) {
                 return false;
             }
         }
