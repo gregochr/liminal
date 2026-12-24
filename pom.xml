@@ -53,10 +53,12 @@
         <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>
         <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down.
              PIT runs once per scope, so that neither scope's score can hide the other's: the service layer with the
-             values below, and the home-control clients with the pit-homecontrol profile's. -->
+             values below, and the home-control clients and session engine with the pit-homecontrol profile's. -->
         <pit.mutation.threshold>70</pit.mutation.threshold>
         <pit.targetClasses>org.gregochr.liminal.service.*</pit.targetClasses>
         <pit.targetTests>org.gregochr.liminal.service.*</pit.targetTests>
+        <!-- A second package to mutate in the same run; the same one again where there is only one. -->
+        <pit.also>org.gregochr.liminal.service.*</pit.also>
         <pit.mutators>DEFAULTS</pit.mutators>
     </properties>
 
@@ -826,12 +828,14 @@
                 </dependencies>
                 <configuration>
                     <!-- The service layer by default; the pit-homecontrol profile points these at the home-control
-                         clients. -->
+                         clients and the session engine. -->
                     <targetClasses>
                         <param>${pit.targetClasses}</param>
+                        <param>${pit.also}</param>
                     </targetClasses>
                     <targetTests>
                         <param>${pit.targetTests}</param>
+                        <param>${pit.also}</param>
                     </targetTests>
                     <!-- The Pact consumer tests write the committed pact files, which a mutant must never do. -->
                     <excludedGroups>
@@ -865,13 +869,14 @@
     </build>
 
     <profiles>
-        <!-- PIT over the home-control clients, at home-control's bar: STRONGER mutators and 85%.
+        <!-- PIT over the home-control clients and the session engine, at home-control's bar: STRONGER mutators and 85%.
              ./mvnw -Ppit-homecontrol test-compile org.pitest:pitest-maven:mutationCoverage -->
         <profile>
             <id>pit-homecontrol</id>
             <properties>
                 <pit.targetClasses>org.gregochr.liminal.homecontrol.*</pit.targetClasses>
                 <pit.targetTests>org.gregochr.liminal.homecontrol.*</pit.targetTests>
+                <pit.also>org.gregochr.liminal.session.*</pit.also>
                 <pit.mutators>STRONGER</pit.mutators>
                 <pit.mutation.threshold>85</pit.mutation.threshold>
             </properties>

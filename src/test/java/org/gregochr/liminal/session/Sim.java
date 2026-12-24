@@ -1,0 +1,127 @@
+package org.gregochr.liminal.session;
+
+import org.gregochr.liminal.homecontrol.MutableClock;
+import org.gregochr.liminal.homecontrol.Pause;
+import org.gregochr.liminal.homecontrol.StopSignal;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Threads and waits on virtual time. Only one of the engine's threads runs at a time, and the clock moves only when
+ * all of them are waiting, so a run is the same every time.
+ */
+final class Sim implements Pause, Spawner {
+
+    private static final int PATIENCE_SECONDS = 30;
+
+    private static final class Task {
+
+        private final Semaphore go = new Semaphore(0);
+        private final Semaphore parked = new Semaphore(0);
+        private String name;
+        private Instant wakeAt;
+        private StopSignal signal;
+        private boolean running;
+        private boolean finished;
+    }
+
+    final MutableClock clock = new MutableClock();
+
+    private final ThreadLocal<Task> current = new ThreadLocal<>();
+    private final List<Task> tasks = new ArrayList<>();
+    private final List<Throwable> failures = new ArrayList<>();
+
+    @Override
+    public synchronized void spawn(String name, Runnable work) {
+        Task task = new Task();
+        task.name = name;
+        task.wakeAt = clock.instant();
+        tasks.add(task);
+        Thread.ofPlatform().daemon().name("sim " + name).start(() -> {
+            task.go.acquireUninterruptibly();
+            current.set(task);
+            try {
+                work.run();
+            } catch (RuntimeException | Error e) {
+                synchronized (this) {
+                    failures.add(e);
+                }
+            } finally {
+                task.finished = true;
+                task.parked.release();
+            }
+        });
+    }
+
+    @Override
+    public void await(StopSignal stop, Duration delay) {
+        if (stop.stopped()) {
+            return;
+        }
+        Task task = current.get();
+        task.wakeAt = clock.instant().plus(delay);
+        task.signal = stop;
+        task.parked.release();
+        task.go.acquireUninterruptibly();
+    }
+
+    /** Runs the threads for this long of virtual time. */
+    void run(Duration span) {
+        Instant until = clock.instant().plus(span);
+        Task next = next(until);
+        while (next != null) {
+            advanceTo(due(next));
+            resume(next);
+            next = next(until);
+        }
+        advanceTo(until);
+    }
+
+    /** Runs whatever is due now, leaving a thread that is in the middle of a call where it is. */
+    void runNow() {
+        run(Duration.ZERO);
+    }
+
+    synchronized List<Throwable> failures() {
+        return List.copyOf(failures);
+    }
+
+    /** The names of the threads that have not finished. */
+    synchronized List<String> alive() {
+        return tasks.stream().filter(task -> !task.finished).map(task -> task.name).toList();
+    }
+
+    private void advanceTo(Instant when) {
+        if (when.isAfter(clock.instant())) {
+            clock.advance(Duration.between(clock.instant(), when));
+        }
+    }
+
+    private Instant due(Task task) {
+        return task.signal != null && task.signal.stopped() ? clock.instant() : task.wakeAt;
+    }
+
+    private synchronized Task next(Instant until) {
+        return tasks.stream().filter(task -> !task.finished && !task.running && !due(task).isAfter(until))
+            .min(Comparator.comparing(this::due)).orElse(null);
+    }
+
+    private void resume(Task task) {
+        task.running = true;
+        task.go.release();
+        try {
+            if (!task.parked.tryAcquire(PATIENCE_SECONDS, TimeUnit.SECONDS)) {
+                throw new AssertionError("The thread " + task.name + " neither waited nor finished");
+            }
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        }
+        task.running = false;
+    }
+}

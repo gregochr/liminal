@@ -26,7 +26,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** A service on the loopback address: canned answers, a record of what was sent, and event streams a test drives. */
-final class FakeService implements AutoCloseable {
+public final class FakeService implements AutoCloseable {
 
     /** How long a test waits for something that must happen. */
     static final int PATIENCE_SECONDS = 20;
@@ -34,16 +34,16 @@ final class FakeService implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** One request as it arrived. */
-    record Sent(String method, String path, String query, Map<String, List<String>> headers, String body) {
+    public record Sent(String method, String path, String query, Map<String, List<String>> headers, String body) {
 
-        String header(String name) {
+        public String header(String name) {
             List<String> values = headers.entrySet().stream()
                 .filter(entry -> entry.getKey().equalsIgnoreCase(name)).map(Map.Entry::getValue).findFirst()
                 .orElse(null);
             return values == null ? null : String.join(",", values);
         }
 
-        JsonNode json() throws IOException {
+        public JsonNode json() throws IOException {
             return JSON.readTree(body);
         }
     }
@@ -90,15 +90,16 @@ final class FakeService implements AutoCloseable {
     private final List<Sent> requests = new CopyOnWriteArrayList<>();
     private final BlockingQueue<Stream> streams = new LinkedBlockingQueue<>();
     private final CountDownLatch closing = new CountDownLatch(1);
+    private volatile Fallback fallback;
 
-    FakeService() throws IOException {
+    public FakeService() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.setExecutor(executor);
         server.createContext("/", this::serve);
         server.start();
     }
 
-    URI url() {
+    public URI url() {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     }
 
@@ -107,6 +108,15 @@ final class FakeService implements AutoCloseable {
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             return URI.create("http://127.0.0.1:" + socket.getLocalPort());
         }
+    }
+
+    /** Answers every request that has no route of its own. */
+    public interface Fallback {
+        void handle(Sent request, HttpExchange exchange) throws IOException;
+    }
+
+    public void fallback(Fallback answerer) {
+        fallback = answerer;
     }
 
     void route(String method, String path, Route route) {
@@ -186,7 +196,7 @@ final class FakeService implements AutoCloseable {
         return stream;
     }
 
-    List<Sent> requests() {
+    public List<Sent> requests() {
         return requests;
     }
 
@@ -195,7 +205,7 @@ final class FakeService implements AutoCloseable {
         return requests.get(0);
     }
 
-    static void respond(HttpExchange exchange, int status, Map<String, String> headers, String body)
+    public static void respond(HttpExchange exchange, int status, Map<String, String> headers, String body)
             throws IOException {
         headers.forEach(exchange.getResponseHeaders()::add);
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
@@ -208,10 +218,16 @@ final class FakeService implements AutoCloseable {
 
     private void serve(HttpExchange exchange) throws IOException {
         URI uri = exchange.getRequestURI();
-        requests.add(new Sent(exchange.getRequestMethod(), uri.getRawPath(), uri.getRawQuery(),
+        Sent sent = new Sent(exchange.getRequestMethod(), uri.getRawPath(), uri.getRawQuery(),
             Map.copyOf(exchange.getRequestHeaders()),
-            new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+            new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+        requests.add(sent);
         Route route = routes.get(exchange.getRequestMethod() + " " + uri.getRawPath());
+        Fallback any = fallback;
+        if (route == null && any != null) {
+            any.handle(sent, exchange);
+            return;
+        }
         if (route == null) {
             respond(exchange, 418, Map.of(), "");
             return;
