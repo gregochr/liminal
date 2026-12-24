@@ -11,3 +11,5 @@ removed.
 Alerts show as on only when the server has confirmed this device's subscription; otherwise Settings offers to turn
 them on, and tries again when Settings opens and when live updates return. Saving settings, stopping and snoozing,
 and changing alarms stay busy across screen changes, so nothing is sent twice.
+
+Forms and pickers are modal dialogs: the page behind cannot be used, and notices appear above them.

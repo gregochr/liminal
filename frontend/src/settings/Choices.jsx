@@ -66,6 +66,8 @@ export default function Choices({ cfg, change, catalogue, onOpenPicker }) {
       )}
       {FAVOURITES[picking] && (
         <FavouritePicker
+          // The choice in hand belongs to one of the two settings.
+          key={picking}
           title={FAVOURITES[picking]}
           offered={favourites}
           chosen={cfg[picking] ?? null}

@@ -68,7 +68,7 @@ describe('AlarmsScreen: saving an alarm', () => {
     await press('Save')
 
     const dialog = screen.getByRole('dialog', { name: 'New Alarm' })
-    const errors = await within(dialog).findByRole('alert')
+    const errors = (await within(dialog).findByText('other: bad')).closest('[role="alert"]')
     expect(errors).toHaveTextContent('Days: must not be empty')
     expect(errors).toHaveTextContent('other: bad')
     expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'true')
@@ -420,5 +420,21 @@ describe('AlarmsScreen: one change to an alarm at a time', () => {
     view.rerender(<NotifyProvider><Screen alarmList={[]} config={config()} setScreen={setScreen} /></NotifyProvider>)
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('AlarmsScreen: the form belongs to one alarm', () => {
+  it('starts again for another alarm, so one is never saved over another', async () => {
+    alarmsApi.update.mockResolvedValue({})
+    show([alarm(), alarm({ id: 8, wakeTime: '09:15:00' })])
+    const [first, second] = screen.getAllByRole('button', { name: 'Edit alarm' })
+    await userEvent.click(first)
+
+    // Behind a modal dialog in a browser; jsdom still lets it be clicked.
+    await userEvent.click(second)
+    expect(screen.getByLabelText('Time')).toHaveValue('09:15')
+    await press('Save')
+
+    expect(alarmsApi.update).toHaveBeenCalledExactlyOnceWith(8, expect.objectContaining({ wakeTime: '09:15' }))
   })
 })

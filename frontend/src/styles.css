@@ -705,8 +705,17 @@ input[type=range]::-webkit-slider-thumb {
 .plain-fieldset { border: none; min-width: 0; }
 output { display: block; }
 .modal-backdrop { position: absolute; inset: 0; background: transparent; border: none; }
-dialog.modal { position: relative; border: none; color: var(--text); }
-dialog.modal:focus { outline: none; }
+/* The dialog is the whole overlay; these undo the browser's own box for it. */
+dialog.modal-overlay {
+  width: 100%; height: 100%;
+  max-width: none; max-height: none;
+  margin: 0; padding: 0;
+  border: none;
+  color: var(--text);
+}
+dialog.modal-overlay::backdrop { background: transparent; }
+dialog.modal-overlay:focus { outline: none; }
+.modal { position: relative; }
 .alarm-entry { margin-bottom: 8px; }
 .alarm-entry .note { padding: 0 2px; }
 

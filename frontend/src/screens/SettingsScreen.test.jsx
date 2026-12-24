@@ -56,7 +56,7 @@ async function show(cfg = config()) {
 const row = (label) => screen.getByRole('button', { name: new RegExp(`^${label}`) })
 const press = (name) => userEvent.click(screen.getByRole('button', { name }))
 const open = (label) => userEvent.click(row(label))
-const check = (name) => userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: new RegExp(`^${name}`) }))
+const tick = (name) => userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: new RegExp(`^${name}`) }))
 const pick = (name) => userEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: new RegExp(`^${name}`) }))
 const saved = () => configApi.update.mock.calls[0][0]
 
@@ -99,7 +99,7 @@ describe('SettingsScreen: choosing', () => {
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Sonos' }))
     await open('Speaker Rooms')
-    await check('Bedroom')
+    await tick('Bedroom')
     await press('Done')
     await open('Wake Up Favourite')
     await pick('Classic FM')
@@ -121,7 +121,7 @@ describe('SettingsScreen: choosing', () => {
   it('keeps the order of rooms: the first leads, and one can be moved up or removed', async () => {
     await show()
     await open('Speaker Rooms')
-    await check('Kitchen')
+    await tick('Kitchen')
     const chosen = () => within(screen.getByRole('list', { name: /Chosen rooms/ })).getAllByRole('listitem').map(li => li.textContent)
     expect(chosen()).toEqual(['1. Bedroom (leads)Remove', '2. KitchenUpRemove'])
 
@@ -141,7 +141,7 @@ describe('SettingsScreen: choosing', () => {
 
     await press('Move study up')
     await press('Remove Bedroom')
-    await check('Kitchen')
+    await tick('Kitchen')
     await press('Done')
     await press('Save settings')
 
@@ -168,13 +168,13 @@ describe('SettingsScreen: choosing', () => {
     expect(box('Upstairs')).toBeDisabled()
     expect(screen.getByText('Not with Bedroom lights')).toBeInTheDocument()
 
-    await check('Bedroom lights')
-    await check('Upstairs')
+    await tick('Bedroom lights')
+    await tick('Upstairs')
 
     expect(box('Bedroom lights')).toBeDisabled()
     expect(screen.getByText('Not with Upstairs')).toBeInTheDocument()
     expect(box('Hall')).toBeEnabled()
-    await check('Hall')
+    await tick('Hall')
     await press('Done')
     await press('Save settings')
     await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
@@ -365,8 +365,22 @@ describe('SettingsScreen: saving', () => {
   })
 })
 
+describe('SettingsScreen: the two favourites', () => {
+  it('never carries one picker over to the other setting', async () => {
+    await show(config({ wakeFavourite: { key: 'a', name: 'Alpha' }, sleepFavourite: { key: 'b', name: 'Beta' } }))
+    await open('Wake Up Favourite')
+
+    // Behind a modal dialog in a browser; jsdom still lets it be clicked.
+    await open('Sleep Favourite')
+    await press('Done')
+    await press('Save settings')
+
+    expect(saved().sleepFavourite).toEqual({ key: 'b', name: 'Beta' })
+  })
+})
+
 describe('SettingsScreen: alerts', () => {
-  const test = async (devices) => {
+  const sendTest = async (devices) => {
     notifications.test.mockResolvedValue({ devices })
     await show()
     await press('Send a test alert')
@@ -377,7 +391,7 @@ describe('SettingsScreen: alerts', () => {
     [1, 'The test alert reached 1 device.'],
     [2, 'The test alert reached 2 devices.'],
   ])('says how many devices a test reached: %i', async (devices, message) => {
-    await test(devices)
+    await sendTest(devices)
 
     expect(await screen.findByText(message)).toHaveProperty('tagName', 'OUTPUT')
   })

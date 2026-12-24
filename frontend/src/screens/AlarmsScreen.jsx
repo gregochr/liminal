@@ -149,6 +149,8 @@ export default function AlarmsScreen({ alarmList, config, setScreen, actions }) 
 
       {editing && (editing.id === null || edited) && (
         <AlarmForm
+          // Its fields are copied from the alarm once, so another alarm needs another form.
+          key={editing.id ?? 'new'}
           alarm={edited}
           config={config}
           catalogue={catalogue}
