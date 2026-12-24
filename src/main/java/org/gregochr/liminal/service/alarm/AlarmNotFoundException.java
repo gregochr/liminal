@@ -1,4 +1,4 @@
-package org.gregochr.liminal.service;
+package org.gregochr.liminal.service.alarm;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;

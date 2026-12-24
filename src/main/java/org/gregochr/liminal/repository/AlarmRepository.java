@@ -31,12 +31,12 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
 
     /**
      * Every enabled alarm across all users, with {@code days} eagerly fetched — used by
-     * {@code AlarmReconciler} on startup.
+     * {@code the schedule check} on startup.
      *
      * <p>The fetch join is load-bearing, not an optimisation. {@code Alarm.days} is a lazy
      * {@code @ElementCollection} and {@code open-in-view} is false, so a plain
      * {@code findByEnabledTrue()} throws {@code LazyInitializationException} the moment
-     * {@code buildCronTrigger} reads it — which would make startup reconciliation fail for
+     * the scheduler reads it — which would make startup reconciliation fail for
      * every recurring alarm, silently, exactly as if it had never run. Caught by
      * {@code AlarmPersistenceIT} on its first execution.
      */

@@ -60,7 +60,8 @@ public class Alarm {
     @Column(nullable = false)
     private AlarmType alarmType;
 
-    @ElementCollection
+    // Eager: with open-in-view off, a lazy list cannot be written out in a response or read by a Quartz job.
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "alarm_days", joinColumns = @JoinColumn(name = "alarm_id"))
     @Column(name = "day_of_week")
     @Enumerated(EnumType.STRING)
