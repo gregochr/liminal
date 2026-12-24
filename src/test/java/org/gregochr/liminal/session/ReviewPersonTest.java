@@ -156,6 +156,17 @@ class ReviewPersonTest extends EngineFixture {
     }
 
     @Test
+    void aWakeThatDoesNotRiseHasNoEndToFinish() {
+        startWake(lounge(40, 40, 0));
+        minutes(1);
+        sonos.down = true;
+
+        minutes(60);
+
+        assertThat(alerts).doesNotContain("Fade did not finish");
+    }
+
+    @Test
     void aVolumeTurnedDownWhileLiminalWasAwayIsNotOverridden() {
         startWake(lounge(10, 40, 20));
         minutes(1);
@@ -407,6 +418,20 @@ class ReviewPersonTest extends EngineFixture {
         seconds(30);
 
         assertThat(store.saved).containsOnlyKeys("wake-7-" + (EPOCH_SECOND + 10));
+    }
+
+    @Test
+    void sessionsEndedThirtyDaysAgoAreDeletedAtStartUp() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(40);
+        engine.shutdown();
+        sim.run(Duration.ofDays(31));
+        engine = engine();
+
+        engine.resume();
+        seconds(1);
+
+        assertThat(store.saved).isEmpty();
     }
 
     @Test

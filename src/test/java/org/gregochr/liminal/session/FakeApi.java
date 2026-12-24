@@ -120,7 +120,8 @@ abstract class FakeApi implements AutoCloseable {
         Map<String, ResourceState> resources = new LinkedHashMap<>();
         if (listed) {
             for (String path : resources()) {
-                resources.put(path, new ResourceState(reported(path), pending(path), Optional.ofNullable(ramps.get(path)).map(FakeRamp::member).orElse(null)));
+                resources.put(path, new ResourceState(reported(path), pending(path),
+                    Optional.ofNullable(ramps.get(path)).map(FakeRamp::member).orElse(null)));
             }
         }
         heard = new FollowedState("epoch-" + epoch, resources);
