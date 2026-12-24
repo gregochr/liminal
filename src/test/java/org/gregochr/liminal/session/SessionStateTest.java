@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.MutableClock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -7,8 +8,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -85,23 +86,36 @@ class SessionStateTest {
 
     @Test
     void changesMadeAtOnceAreBothKept() throws Exception {
-        for (int round = 0; round < 200; round++) {
-            AtomicReference<SessionState> state = new AtomicReference<>(started().enlist(1));
-            CyclicBarrier together = new CyclicBarrier(2);
-            List<Thread> threads = Stream.<UnaryOperator<SessionState>>of(SessionState::stop,
-                current -> current.partEnded(END)).map(change -> Thread.ofPlatform().start(() -> {
-                    try {
-                        together.await();
-                    } catch (Exception e) {
-                        throw new AssertionError(e);
-                    }
-                    state.getAndUpdate(change);
-                })).toList();
-            for (Thread thread : threads) {
-                thread.join();
-            }
-            assertThat(state.get().stopped()).isTrue();
-            assertThat(state.get().parts()).isEqualTo(1);
+        SessionPorts ports = new SessionPorts(null, null, null, new MutableClock(), () -> 0, null,
+            (name, work) -> { });
+        SessionPlan plan = EngineFixture.sleep();
+        SessionId id = SessionId.sleep(EngineFixture.USER, END);
+        Session session = new Session(id, plan, Records.of(id, plan, END, END),
+            new SessionContext(ports, (userId, title, body) -> { }, null, new MemoryStore()));
+        session.change(now -> now.enlist(2));
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch go = new CountDownLatch(1);
+        // The stop is half made when a part ends; it is made again over what the part left.
+        Thread stopping = Thread.ofPlatform().start(() -> session.change(now -> {
+            inside.countDown();
+            awaitUninterruptibly(go);
+            return now.stop();
+        }));
+        assertThat(inside.await(10, TimeUnit.SECONDS)).isTrue();
+
+        session.partEnded();
+        go.countDown();
+        stopping.join();
+
+        assertThat(session.state().stopped()).isTrue();
+        assertThat(session.state().parts()).isEqualTo(1);
+    }
+
+    private static void awaitUninterruptibly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
         }
     }
 

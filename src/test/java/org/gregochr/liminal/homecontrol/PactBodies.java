@@ -212,6 +212,30 @@ final class PactBodies {
     }
 
     /**
+     * Adds a {@code GET /v1/commands?resource=} that lists a pause another client sent.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param resource the resource asked about
+     */
+    static void listedPause(PactBuilder builder, String description, String state, String resource) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("GET").path("/v1/commands").queryParameter("resource", resource)
+                .header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json"))
+                .body(LambdaDsl.newJsonBody(body -> body.minArrayLike("commands", 1, command -> {
+                    command.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    command.stringValue("command", "pause");
+                    command.stringValue("status", "succeeded");
+                    command.stringValue("resource", resource);
+                    command.stringType("clientId", "deck");
+                    command.stringMatcher("finishedAt", "\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z", FINISHED_AT);
+                })).build())));
+    }
+
+    /**
      * Adds a command that is waited for and answers 200 with its {@code succeeded} outcome.
      *
      * @param builder the pact being built

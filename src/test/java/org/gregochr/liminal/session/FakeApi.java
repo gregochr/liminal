@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import java.util.concurrent.CopyOnWriteArrayList;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -60,19 +61,19 @@ abstract class FakeApi implements AutoCloseable {
     final FakeService http;
     final Map<String, FakeRamp> ramps = new LinkedHashMap<>();
     /** What has been applied, in order. */
-    final List<String> done = new ArrayList<>();
+    final List<String> done = new CopyOnWriteArrayList<>();
     /** Every request but the reads, as "METHOD path". */
-    final List<String> sent = new ArrayList<>();
+    final List<String> sent = new CopyOnWriteArrayList<>();
     private final Map<String, FakeCommand> commands = new LinkedHashMap<>();
     private final Map<String, Deque<Fail>> faults = new LinkedHashMap<>();
     private final Map<String, Deque<Integer>> delays = new LinkedHashMap<>();
     private int epoch = 1;
     private int ids;
-    boolean listed = true;
-    boolean down;
+    volatile boolean listed = true;
+    volatile boolean down;
     /** Told of each request before it is handled, and after, off the engine's threads. */
-    Consumer<String> before = request -> { };
-    Consumer<String> after = request -> { };
+    volatile Consumer<String> before = request -> { };
+    volatile Consumer<String> after = request -> { };
 
     /** The command being applied, which is what a ramp it cancels names; null for a change from outside. */
     private String acting;
@@ -105,8 +106,18 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private FollowedState heard;
+    private FollowedState stuck;
+
+    /** The event stream stops bringing anything: what was last heard is all the follower has from now on. */
+    synchronized void stick() {
+        stuck = current();
+    }
 
     synchronized FollowedState followed() {
+        return stuck != null ? stuck : current();
+    }
+
+    private FollowedState current() {
         if (down && heard != null) {
             return heard;
         }
@@ -401,7 +412,7 @@ abstract class FakeApi implements AutoCloseable {
         }
         ObjectNode body = JSON.createObjectNode();
         ObjectNode states = body.putObject("resources");
-        followed().resources().forEach((name, state) -> states.set(name, StateJson.of(state)));
+        current().resources().forEach((name, state) -> states.set(name, StateJson.of(state)));
         return new Answer(200, false, body.toString());
     }
 

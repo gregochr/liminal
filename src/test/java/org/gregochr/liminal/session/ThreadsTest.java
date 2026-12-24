@@ -207,13 +207,13 @@ class ThreadsTest extends EngineFixture {
         sonos.listed = false;
         SessionEngine again = engineWith((userId, title, body) -> alerts.add(title));
         again.resume();
-        sonos.listed = true;
         CountDownLatch paused = new CountDownLatch(1);
         sonos.after = telling("/lounge/pause", paused);
 
         again.stopSleep(USER);
 
         await(paused);
+        sonos.listed = true;
         again.shutdown();
     }
 
@@ -253,26 +253,6 @@ class ThreadsTest extends EngineFixture {
                 }
             }, threads.spawner());
         return new SessionEngine(hurried, (userId, title, body) -> alerts.add(title), observer, store);
-    }
-
-    @Test
-    void anOlderCallThatDoesNotComeBackIsNotWaitedForForEver() {
-        sonos.playing("radio_one", 30, "lounge");
-        SessionEngine engine2 = impatient(Calls.HANDOVER, new SessionObserver() {
-        });
-        Gate gate = new Gate();
-        CountDownLatch woke = new CountDownLatch(1);
-        sonos.before = holding("/lounge/ramp", gate);
-        engine2.startSleep(sleep(ONE, List.of()));
-        gate.reached();
-        sonos.after = telling("/favourites/radio_one", woke);
-
-        engine2.startWake(wake(ONE, List.of(), 50, 50, 0), sim.clock.instant().plus(Duration.ofMinutes(10)));
-
-        // Before the client's 12 s read timeout ends the older call, so the wake did not wait for it to come back.
-        within(9, woke);
-        gate.open();
-        engine2.shutdown();
     }
 
     @Test

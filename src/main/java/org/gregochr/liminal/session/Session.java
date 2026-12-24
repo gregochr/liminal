@@ -36,6 +36,7 @@ final class Session {
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
+    private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
     private final Map<String, Note> notes = new ConcurrentHashMap<>();
     private volatile StopSignal saving;
     private volatile boolean abandoned;
@@ -92,6 +93,11 @@ final class Session {
     /** Sessions that had some of this one's rooms, whose calls on the wire it waits for. */
     List<Session> predecessors() {
         return predecessors;
+    }
+
+    /** The older sessions' calls that did not come back within the handover. */
+    Set<StopSignal> overdue() {
+        return overdue;
     }
 
     /** A person has stopped it: nothing of its own waits any longer, its first save included. */

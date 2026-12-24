@@ -17,7 +17,7 @@ final class MemoryStore implements SessionStore {
     /** How many calls are still to fail. */
     int failures;
 
-    Runnable before = () -> { };
+    volatile Runnable before = () -> { };
 
     @Override
     public synchronized boolean add(SavedSession session) {

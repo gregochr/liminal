@@ -1,5 +1,8 @@
 package org.gregochr.liminal.session;
 
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.Role;
@@ -91,6 +94,64 @@ class JpaSessionStoreTest {
 
         assertThat(alarms.findById(once.getId())).get().extracting(Alarm::getEnabled).isEqualTo(false);
         assertThat(alarms.findById(weekly.getId())).get().extracting(Alarm::getEnabled).isEqualTo(true);
+    }
+
+    @Test
+    void aOneOffDatedAfterTheFiringIsLeftToRing() {
+        Alarm later = alarm(AlarmType.ONE_OFF);
+        later.setDate(LocalDate.ofInstant(STARTED, ZoneOffset.UTC).plusDays(1));
+        alarms.save(later);
+        Alarm today = alarm(AlarmType.ONE_OFF);
+        today.setDate(LocalDate.ofInstant(STARTED, ZoneOffset.UTC));
+        alarms.save(today);
+
+        store.add(record("wake-1-1", SessionKind.WAKE, later.getId()));
+        store.add(record("wake-2-1", SessionKind.WAKE, today.getId()));
+
+        assertThat(alarms.findById(later.getId())).get().extracting(Alarm::getEnabled).isEqualTo(true);
+        assertThat(alarms.findById(today.getId())).get().extracting(Alarm::getEnabled).isEqualTo(false);
+    }
+
+    @Test
+    void theSaveAndTheDisablingAreOneTransaction() {
+        AlarmRepository failing = mock(AlarmRepository.class);
+        when(failing.disableIfOfType(7L, AlarmType.ONE_OFF, LocalDate.ofInstant(STARTED, ZoneOffset.UTC)))
+            .thenThrow(new IllegalStateException("database down"));
+        SessionStore broken = new JpaSessionStore(sessions, failing, manager, ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> broken.add(record("wake-7-1", SessionKind.WAKE, 7))).hasMessage("database down");
+        assertThat(sessions.existsById("wake-7-1")).isFalse();
+    }
+
+    @Test
+    void sessionsEndedLongAgoAreDeletedAndNoOther() {
+        SavedSession old = record("sleep-1-1", SessionKind.SLEEP, 1);
+        old.setEndedAt(STARTED);
+        store.add(old);
+        store.add(record("sleep-1-2", SessionKind.SLEEP, 1));
+
+        store.deleteEndedBefore(STARTED.plusSeconds(1));
+
+        assertThat(store.exists("sleep-1-1")).isFalse();
+        assertThat(store.exists("sleep-1-2")).isTrue();
+    }
+
+    @Test
+    void whatEachPartCameToIsKept() {
+        SavedSession kept = record("wake-1-1", SessionKind.WAKE, 1);
+        kept.setOver("music,hue:rooms/lamps");
+        kept.setLosses(2);
+        kept.setSeeking(true);
+        kept.setFades("sonos:lounge;12");
+
+        store.add(kept);
+
+        assertThat(store.openOrEndedSince(STARTED)).singleElement().satisfies(read -> {
+            assertThat(read.getOver()).isEqualTo("music,hue:rooms/lamps");
+            assertThat(read.getLosses()).isEqualTo(2);
+            assertThat(read.isSeeking()).isTrue();
+            assertThat(read.getFades()).isEqualTo("sonos:lounge;12");
+        });
     }
 
     @Test

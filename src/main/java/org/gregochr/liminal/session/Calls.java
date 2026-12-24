@@ -140,7 +140,10 @@ final class Calls {
         for (Session older : session.predecessors()) {
             for (String what : whats) {
                 for (StopSignal returns : older.state().calls(what)) {
-                    await(returns, HANDOVER);
+                    // One that has had the whole handover is not waited for again.
+                    if (!session.overdue().contains(returns) && await(returns, HANDOVER) && !returns.stopped()) {
+                        session.overdue().add(returns);
+                    }
                 }
             }
         }
