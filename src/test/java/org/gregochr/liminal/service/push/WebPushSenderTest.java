@@ -31,12 +31,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** Web Push against a push service on this machine. */
 class WebPushSenderTest {
 
-    private static final Map<String, Integer> STATUSES = Map.of("/410", 410);
+    private static final Map<String, Integer> STATUSES = Map.of("/410", 410, "/moved", 307);
     private static final byte[] PAYLOAD = "{\"title\":\"t\"}".getBytes();
 
     private final CountDownLatch release = new CountDownLatch(1);
     private final List<String> encodings = new ArrayList<>();
     private final List<String> authorizations = new ArrayList<>();
+    private final List<String> urgencies = new ArrayList<>();
+    private final List<String> paths = new ArrayList<>();
     private final ExecutorService threads = Executors.newCachedThreadPool();
     private HttpServer server;
     private VapidProperties keys;
@@ -50,6 +52,9 @@ class WebPushSenderTest {
         server.createContext("/", exchange -> {
             encodings.add(exchange.getRequestHeaders().getFirst("Content-Encoding"));
             authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            urgencies.add(exchange.getRequestHeaders().getFirst("Urgency"));
+            paths.add(exchange.getRequestURI().getPath());
+            exchange.getResponseHeaders().add("Location", "/201");
             if (exchange.getRequestURI().getPath().equals("/hang")) {
                 await();
             }
@@ -107,6 +112,13 @@ class WebPushSenderTest {
         assertThat(sender.send(url("/410"), p256dh, auth, PAYLOAD)).isEqualTo(410);
         assertThat(encodings).containsOnly("aes128gcm");
         assertThat(authorizations).allSatisfy(header -> assertThat(header).startsWith("vapid "));
+        assertThat(urgencies).containsOnly("high");
+    }
+
+    @Test
+    void aRedirectIsNotFollowed() throws PushException {
+        assertThat(new WebPushSender(keys).send(url("/moved"), p256dh, auth, PAYLOAD)).isEqualTo(307);
+        assertThat(paths).containsExactly("/moved");
     }
 
     @Test
@@ -114,7 +126,7 @@ class WebPushSenderTest {
         WebPushSender sender = new WebPushSender(keys, Duration.ofMillis(100));
 
         assertThatThrownBy(() -> sender.send(url("/hang"), p256dh, auth, PAYLOAD))
-            .isInstanceOf(PushException.class).hasMessage("TimeoutException");
+            .isInstanceOf(PushException.class).hasMessage("HttpTimeoutException");
     }
 
     @Test
@@ -135,7 +147,7 @@ class WebPushSenderTest {
         server.stop(0);
 
         assertThatThrownBy(() -> sender.send(nowhere, p256dh, auth, PAYLOAD))
-            .isInstanceOf(PushException.class).hasMessage("ExecutionException");
+            .isInstanceOf(PushException.class).hasMessage("ConnectException");
         assertThatThrownBy(() -> sender.send(nowhere, "AAAA", auth, PAYLOAD)).isInstanceOf(PushException.class);
     }
 

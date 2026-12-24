@@ -4,20 +4,23 @@ import lombok.extern.slf4j.Slf4j;
 import nl.martijndwars.webpush.Encoding;
 import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.PushService;
-import org.apache.http.HttpResponse;
+import nl.martijndwars.webpush.Urgency;
+import org.apache.http.Header;
+import org.apache.http.client.methods.HttpPost;
+import org.apache.http.util.EntityUtils;
 import org.gregochr.liminal.properties.VapidProperties;
 import org.jose4j.lang.JoseException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Security;
 import java.time.Duration;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /** Web Push with this server's VAPID keys. */
 @Component
@@ -32,6 +35,7 @@ public class WebPushSender implements PushSender {
     private final Duration patience;
     private final PushService service;
     private final String publicKey;
+    private final HttpClient client;
 
     /** Makes it from the configured keys; without them alerts are off. */
     @Autowired
@@ -43,6 +47,8 @@ public class WebPushSender implements PushSender {
         this.patience = patience;
         this.service = service(keys);
         this.publicKey = service == null ? null : keys.getPublicKey();
+        this.client = HttpClient.newBuilder().connectTimeout(patience).followRedirects(HttpClient.Redirect.NEVER)
+            .build();
     }
 
     private static PushService service(VapidProperties keys) {
@@ -78,23 +84,31 @@ public class WebPushSender implements PushSender {
             throw new PushException("alerts are not set up");
         }
         try {
-            Notification notification = new Notification(endpoint, p256dh, auth, payload);
-            return answer(service.sendAsync(notification, Encoding.AES128GCM));
+            return client.send(request(endpoint, p256dh, auth, payload), HttpResponse.BodyHandlers.discarding())
+                .statusCode();
         } catch (GeneralSecurityException | IOException | JoseException | IllegalArgumentException e) {
+            throw new PushException(e.getClass().getSimpleName());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             throw new PushException(e.getClass().getSimpleName());
         }
     }
 
-    private int answer(Future<HttpResponse> sent) throws PushException {
-        try {
-            return sent.get(patience.toMillis(), TimeUnit.MILLISECONDS).getStatusLine().getStatusCode();
-        } catch (ExecutionException | TimeoutException e) {
-            sent.cancel(true);
-            throw new PushException(e.getClass().getSimpleName());
-        } catch (InterruptedException e) {
-            sent.cancel(true);
-            Thread.currentThread().interrupt();
-            throw new PushException(e.getClass().getSimpleName());
+    /**
+     * The library encrypts and signs; the sending is the JDK's, which follows no redirect. High urgency, so that a
+     * phone asleep by the bed does not hold back the news that an alarm failed.
+     */
+    private HttpRequest request(String endpoint, String p256dh, String auth, byte[] payload)
+            throws GeneralSecurityException, IOException, JoseException {
+        Notification notification = new Notification(endpoint, p256dh, auth,
+            new String(payload, StandardCharsets.UTF_8), Urgency.HIGH);
+        HttpPost post = service.preparePost(notification, Encoding.AES128GCM);
+        HttpRequest.Builder request = HttpRequest.newBuilder(post.getURI())
+            .timeout(patience)
+            .POST(HttpRequest.BodyPublishers.ofByteArray(EntityUtils.toByteArray(post.getEntity())));
+        for (Header header : post.getAllHeaders()) {
+            request.header(header.getName(), header.getValue());
         }
+        return request.build();
     }
 }

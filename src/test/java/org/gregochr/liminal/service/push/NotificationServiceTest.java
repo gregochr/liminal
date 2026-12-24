@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.properties.PushProperties;
 import org.gregochr.liminal.repository.PushSubscriptionRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.FieldsException;
@@ -43,6 +44,7 @@ class NotificationServiceTest {
 
     private final Map<String, Object> answers = new HashMap<>();
     private final List<String> payloads = new ArrayList<>();
+    private final List<Long> told = new ArrayList<>();
     private CapturedOutput output;
     private String publicKey = "public";
     private NotificationService service;
@@ -69,7 +71,10 @@ class NotificationServiceTest {
     @BeforeEach
     void setUp(CapturedOutput captured) {
         output = captured;
-        service = new NotificationService(subscriptions, users, sender, new ObjectMapper(), Runnable::run);
+        PushProperties hosts = new PushProperties();
+        hosts.setAllowedHosts(List.of("push.example.test"));
+        service = new NotificationService(subscriptions, users, sender, new ObjectMapper(), Runnable::run,
+            new PushAddresses(hosts), told::add);
         sam = user("sam");
         alex = user("alex");
     }
@@ -156,6 +161,29 @@ class NotificationServiceTest {
         service.unsubscribe(sam, ENDPOINT);
 
         assertThat(endpoints(sam)).isEmpty();
+    }
+
+    @Test
+    void theScreensAreToldWhenADeviceComesOrGoes() {
+        service.subscribe(sam, request(ENDPOINT, "k"));
+        assertThat(told).containsExactly(sam);
+        service.unsubscribe(sam, ENDPOINT);
+        assertThat(told).containsExactly(sam, sam);
+        service.subscribe(sam, request(ENDPOINT, "k"));
+        answers.put(ENDPOINT, 410);
+
+        service.deliver(sam, "t", "b");
+
+        assertThat(told).hasSize(4);
+    }
+
+    @Test
+    void anAddressNoLongerAllowedIsNotSentTo() {
+        subscriptions.save(PushSubscription.builder().user(users.getReferenceById(sam))
+            .endpoint("https://192.168.0.10/x").p256dh("k").auth("a").build());
+
+        assertThat(service.deliver(sam, "t", "b")).isZero();
+        assertThat(payloads).isEmpty();
     }
 
     @Test

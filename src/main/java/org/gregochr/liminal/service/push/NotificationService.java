@@ -7,10 +7,9 @@ import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.repository.PushSubscriptionRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.FieldsException;
+import org.gregochr.liminal.service.UserNews;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -34,15 +33,19 @@ public class NotificationService {
     private final PushSender sender;
     private final ObjectMapper json;
     private final Executor executor;
+    private final PushAddresses addresses;
+    private final UserNews news;
 
     /** Makes it. */
     public NotificationService(PushSubscriptionRepository subscriptions, UserRepository users, PushSender sender,
-            ObjectMapper json, Executor backgroundExecutor) {
+            ObjectMapper json, Executor backgroundExecutor, PushAddresses addresses, UserNews news) {
         this.subscriptions = subscriptions;
         this.users = users;
         this.sender = sender;
         this.json = json;
         this.executor = backgroundExecutor;
+        this.addresses = addresses;
+        this.news = news;
     }
 
     /** The server's public key, or null when alerts are not set up. */
@@ -70,11 +73,13 @@ public class NotificationService {
         subscription.setP256dh(request.keys().p256dh());
         subscription.setAuth(request.keys().auth());
         subscriptions.save(subscription);
+        news.changed(userId);
         log.info("Push subscription kept — userId={}", userId);
     }
 
-    private static void check(SubscriptionRequest request) {
-        if (!secureAddress(request.endpoint())) {
+    private void check(SubscriptionRequest request) {
+        if (request.endpoint() == null || request.endpoint().length() > LONGEST_ENDPOINT
+                || !addresses.allowed(request.endpoint())) {
             throw new FieldsException(Map.of("endpoint", "This is not an address alerts can be sent to."));
         }
         SubscriptionRequest.Keys keys = request.keys();
@@ -87,22 +92,11 @@ public class NotificationService {
         return key != null && !key.isBlank() && key.length() <= LONGEST_KEY;
     }
 
-    private static boolean secureAddress(String endpoint) {
-        if (endpoint == null || endpoint.length() > LONGEST_ENDPOINT) {
-            return false;
-        }
-        try {
-            URI uri = new URI(endpoint);
-            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null;
-        } catch (URISyntaxException e) {
-            return false;
-        }
-    }
-
     /** Forgets this user's subscription for an endpoint, if there is one. */
     public void unsubscribe(long userId, String endpoint) {
         subscriptions.findByEndpoint(endpoint).stream().filter(mine -> mine.getUser().getId() == userId)
             .forEach(subscriptions::delete);
+        news.changed(userId);
     }
 
     /** Sends an alert without keeping the caller waiting. */
@@ -147,6 +141,10 @@ public class NotificationService {
     }
 
     private boolean push(long userId, PushSubscription device, byte[] payload) {
+        if (!addresses.allowed(device.getEndpoint())) {
+            log.warn("A subscription is not at a push service liminal sends to — userId={}", userId);
+            return false;
+        }
         try {
             int status = sender.send(device.getEndpoint(), device.getP256dh(), device.getAuth(), payload);
             if (status >= 200 && status < 300) {
@@ -155,6 +153,7 @@ public class NotificationService {
             if (status == 404 || status == 410) {
                 log.info("A push subscription is gone and is deleted — userId={}, status={}", userId, status);
                 subscriptions.delete(device);
+                news.changed(userId);
             } else {
                 log.warn("A push was not accepted — userId={}, status={}", userId, status);
             }
