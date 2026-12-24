@@ -29,10 +29,19 @@ final class FakeSonos extends FakeApi {
         String favourite;
         List<String> members;
         String coordinator;
+        private String wasPlayback;
+        private String wasFavourite;
+        private Instant changed = Instant.MIN;
     }
 
     /** How long after a restart rooms are listed before favourites are. */
     static final Duration FAVOURITES_LATE = Duration.ofSeconds(5);
+
+    /** A transport change shows in the state only with the speaker's event, after the command has ended. */
+    private static final Duration EVENT = Duration.ofSeconds(1);
+
+    /** How long after a restart the favourites are away: the read at start-up may fail (FavouritesCache). */
+    Duration favouritesLate = FAVOURITES_LATE;
 
     private Instant favouritesFrom = Instant.MIN;
 
@@ -76,7 +85,7 @@ final class FakeSonos extends FakeApi {
     @Override
     synchronized void restart() {
         super.restart();
-        favouritesFrom = sim.clock.instant().plus(FAVOURITES_LATE);
+        favouritesFrom = sim.clock.instant().plus(favouritesLate);
     }
 
     /** Music as somebody left it: playing this favourite to these rooms. */
@@ -99,8 +108,9 @@ final class FakeSonos extends FakeApi {
     Reported reported(String resource) {
         Room room = rooms.get(resource.substring("rooms/".length()));
         Room lead = rooms.get(room.coordinator);
-        String favourite = sim.clock.instant().isBefore(favouritesFrom) ? null : lead.favourite;
-        return new Reported(room.online, false, lead.playback, room.members, room.coordinator, favourite,
+        boolean stale = sim.clock.instant().isBefore(lead.changed.plus(EVENT));
+        String favourite = favouritesAway() ? null : stale ? lead.wasFavourite : lead.favourite;
+        return new Reported(room.online, false, stale ? lead.wasPlayback : lead.playback, room.members, room.coordinator, favourite,
             room.volume, room.muted, false, null, null, null);
     }
 
@@ -110,6 +120,19 @@ final class FakeSonos extends FakeApi {
      * coordinator's unlisted members to leave, and fails at an offline one: {@code PlayWrites.regroup}. A ramp with a
      * {@code startAt} in the past needs {@code from}: {@code RampValidation}.
      */
+    private boolean favouritesAway() {
+        return sim.clock.instant().isBefore(favouritesFrom);
+    }
+
+    /** A command changes what a room plays; the state shows it a moment later. */
+    private void changing(Room room) {
+        if (!sim.clock.instant().isBefore(room.changed.plus(EVENT))) {
+            room.wasPlayback = room.playback;
+            room.wasFavourite = room.favourite;
+        }
+        room.changed = sim.clock.instant();
+    }
+
     @Override
     Answer refuse(String method, String resource, String rest, JsonNode body) {
         String key = resource.substring("rooms/".length());
@@ -137,6 +160,11 @@ final class FakeSonos extends FakeApi {
     @Override
     void write(String resource, FakeRamp ramp, Instant now) {
         Room room = rooms.get(resource.substring("rooms/".length()));
+        if (stoppedFromOutside(room, ramp)) {
+            // A pause or another source that no command asked for: nobody is named (SonosRampWatch).
+            cancel(resource, "paused");
+            return;
+        }
         BigDecimal seen = BigDecimal.valueOf(room.volume);
         if (ramp.written != null && ramp.written.compareTo(seen) != 0) {
             // Somebody else has moved it: the ramp goes on from there, as SonosRampWatch rebases it.
@@ -150,6 +178,16 @@ final class FakeSonos extends FakeApi {
         int level = ramp.level(seen, now).setScale(0, RoundingMode.HALF_UP).intValue();
         room.members.forEach(member -> setVolume(member, level));
         ramp.written = BigDecimal.valueOf(room.volume);
+    }
+
+    private boolean stoppedFromOutside(Room room, FakeRamp ramp) {
+        Room lead = rooms.get(room.coordinator);
+        boolean playing = "PLAYING".equals(lead.playback) || "TRANSITIONING".equals(lead.playback);
+        if (ramp.source == null) {
+            ramp.source = playing ? String.valueOf(lead.favourite) : null;
+            return false;
+        }
+        return room.online && lead.online && (!playing || !ramp.source.equals(String.valueOf(lead.favourite)));
     }
 
     @Override
@@ -190,6 +228,7 @@ final class FakeSonos extends FakeApi {
         }
         for (String member : members) {
             Room room = rooms.get(member);
+            changing(room);
             room.playback = "PLAYING";
             room.favourite = favourite;
             if (body.has("volume")) {
@@ -203,10 +242,11 @@ final class FakeSonos extends FakeApi {
     }
 
     private void pause(String key) {
+        cancelGroup(key, "paused");
         for (String member : rooms.get(key).members) {
+            changing(rooms.get(member));
             rooms.get(member).playback = "PAUSED";
         }
-        cancelGroup(key, "paused");
         done.add("pause " + key);
     }
 
@@ -241,7 +281,10 @@ final class FakeSonos extends FakeApi {
         ObjectNode body = JSON.createObjectNode();
         ArrayNode list = body.putArray("rooms");
         rooms.forEach((key, room) -> list.addObject().put("key", key).put("volumeCap", room.cap));
-        body.putArray("favourites");
+        ArrayNode favourites = body.putArray("favourites");
+        if (!favouritesAway()) {
+            List.of("radio_one", "radio_two").forEach(key -> favourites.addObject().put("key", key));
+        }
         return body;
     }
 }

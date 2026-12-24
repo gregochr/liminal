@@ -31,6 +31,8 @@ abstract class FakeApi implements AutoCloseable {
 
     private static final Duration WAIT = Duration.ofSeconds(10);
 
+    private static final Duration RECORDED = Duration.ofMinutes(10);
+
     /** How a call goes wrong. */
     enum Fault {
         /** 503 at the door. */
@@ -167,6 +169,9 @@ abstract class FakeApi implements AutoCloseable {
         }
         for (Map.Entry<String, FakeRamp> entry : List.copyOf(ramps.entrySet())) {
             write(entry.getKey(), entry.getValue(), now);
+            if (ramps.get(entry.getKey()) != entry.getValue()) {
+                continue;
+            }
             if (!entry.getValue().endAt().isAfter(now)) {
                 ramps.remove(entry.getKey());
                 finish(entry.getValue().commandId, "succeeded", null);
@@ -183,6 +188,15 @@ abstract class FakeApi implements AutoCloseable {
      *
      * @return its id
      */
+    /** Another client's command that the device does not carry out. */
+    synchronized String otherFails(String resource, String rest) {
+        FakeCommand command = accept(resource, rest, () -> { }, FakeApi.JSON.createObjectNode(),
+            new Fail(Fault.FAILS, 0));
+        command.clientId = "deck";
+        settle();
+        return command.id;
+    }
+
     synchronized String other(String resource, String rest, JsonNode body) {
         FakeCommand command = accept(resource, rest, command("POST", resource, rest, body), body, null);
         command.clientId = "deck";
@@ -278,7 +292,7 @@ abstract class FakeApi implements AutoCloseable {
         String path = request.path();
         if ("GET".equals(request.method())) {
             return "/v1/commands".equals(path)
-                ? Answer.listing(commands.values(), request.query()) : read(path);
+                ? Answer.listing(onRecord(), request.query()) : read(path);
         }
         sent.add(request.method() + " " + path);
         String[] parts = path.split("/", 5);
@@ -296,6 +310,13 @@ abstract class FakeApi implements AutoCloseable {
             return delete(resource, request.query());
         }
         return run(request, resource, rest, fail);
+    }
+
+    /** What GET /v1/commands lists: final outcomes, for ten minutes (CommandStore in platform-core). */
+    private List<FakeCommand> onRecord() {
+        Instant since = sim.clock.instant().minus(RECORDED);
+        return commands.values().stream()
+            .filter(command -> command.finishedAt != null && command.finishedAt.isAfter(since)).toList();
     }
 
     private Answer run(FakeService.Sent request, String resource, String rest, Fail fail) {

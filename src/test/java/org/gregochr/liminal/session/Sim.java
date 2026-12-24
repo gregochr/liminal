@@ -42,12 +42,24 @@ final class Sim implements Pause, Spawner {
     private final List<Task> tasks = new ArrayList<>();
     private final List<Throwable> failures = new ArrayList<>();
 
+    private volatile String eager;
+
+    /**
+     * Runs a thread whose name holds this to its first wait before spawn returns, as a real one may:
+     * without it, nothing spawned runs until the spawner has finished.
+     */
+    void eager(String part) {
+        eager = part;
+    }
+
     @Override
-    public synchronized void spawn(String name, Runnable work) {
+    public void spawn(String name, Runnable work) {
         Task task = new Task();
         task.name = name;
         task.wakeAt = clock.instant();
-        tasks.add(task);
+        synchronized (this) {
+            tasks.add(task);
+        }
         Thread.ofPlatform().daemon().name("sim " + name).start(() -> {
             task.go.acquireUninterruptibly();
             current.set(task);
@@ -62,6 +74,10 @@ final class Sim implements Pause, Spawner {
                 task.parked.release();
             }
         });
+        String now = eager;
+        if (now != null && name.contains(now)) {
+            resume(task);
+        }
     }
 
     @Override
