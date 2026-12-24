@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -192,6 +193,27 @@ final class Session {
 
     SessionView view() {
         return view.get();
+    }
+
+    /** How the screens show it, or empty if there is nothing of it to show: nothing is left that a stop would do. */
+    Optional<Shown> shown() {
+        SessionState now = state.get();
+        Shown.Progress progress = progress(now);
+        boolean nothing = now.dropped() || progress == Shown.Progress.ENDED
+            && (now.rooms().isEmpty() || now.stopped() && notStopped.isEmpty());
+        Integer target = plan instanceof WakePlan wake ? wake.levels().target() : null;
+        return nothing ? Optional.empty() : Optional.of(new Shown(view.get(), progress, target));
+    }
+
+    private Shown.Progress progress(SessionState now) {
+        if (!now.running()) {
+            return Shown.Progress.ENDED;
+        }
+        if (now.stopped()) {
+            return Shown.Progress.STOPPING;
+        }
+        boolean gettingGoing = !now.rooms().isEmpty() && musicStartedAt() == null && !settled("music");
+        return gettingGoing ? Shown.Progress.STARTING : Shown.Progress.RUNNING;
     }
 
     /** Tells the screens, in order and on their own thread. */

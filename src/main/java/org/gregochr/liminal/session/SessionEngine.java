@@ -279,6 +279,19 @@ public final class SessionEngine {
             .map(Session::view).toList();
     }
 
+    /**
+     * The sessions of a user that the screens show: those doing something, and those that ended but can still be
+     * stopped.
+     *
+     * @param userId the user
+     * @return them
+     */
+    public synchronized List<Shown> shown(long userId) {
+        registry.forget(context.ports().now());
+        return registry.all().stream().filter(session -> session.plan().userId() == userId)
+            .flatMap(session -> session.shown().stream()).toList();
+    }
+
     /** Ends every session without sending or saving anything more. */
     public synchronized void shutdown() {
         closed = true;
