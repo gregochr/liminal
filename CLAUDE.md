@@ -215,7 +215,10 @@ org.gregochr.liminal
 ├── properties/                         # typed @ConfigurationProperties, below the services
 │   ├── SchedulingProperties.java
 │   ├── SpotifyProperties.java
-│   └── VapidProperties.java
+│   ├── VapidProperties.java
+│   └── HomeControlProperties.java      # where sonos-service and hue-service are
+├── homecontrol/                        # clients of the home-control services; used by service and config only,
+│                                       # depends on no other layer. Nothing uses it yet
 ├── controller/
 │   ├── AlarmController.java            # CRUD + snooze/stop
 │   ├── SleepController.java            # /api/sleep/**
@@ -544,9 +547,9 @@ All pickers use **pending state** — selections highlight immediately but nothi
   / 80.1% branches, and **30 of 71 classes are below the target of 95% lines / 90% branches per
   class**. That target is the standard (see "Engineering standards"); the gates are being ratcheted
   up to it. **Raise them, never lower them.**
-- **Mutation testing** — PIT with the default mutators, scoped to `org.gregochr.liminal.service`
-  (829 mutations, 70% score measured 2026-12-15) with a **mutation threshold of 70**; it runs weekly,
-  not on PRs. The standard is to run it on every PR (see "Engineering standards").
+- **Mutation testing** — PIT runs on every PR and weekly, in two scopes: `org.gregochr.liminal.service`
+  with the default mutators and a **mutation threshold of 70** (829 mutations, 70% measured 2026-12-15), and
+  `org.gregochr.liminal.homecontrol` with the STRONGER mutators and a threshold of 85.
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
@@ -567,7 +570,7 @@ an API test.
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
 | `jacoco-maven-plugin` | Coverage report + 80% line/branch gate on `verify` |
-| `pitest-maven` | Mutation testing scoped to service layer |
+| `pitest-maven` | Mutation testing: the service layer, and `homecontrol` under `-Ppit-homecontrol` |
 
 ### Test dependencies
 | Dependency | Scope | Purpose |
@@ -581,7 +584,8 @@ was removed when dependency analysis began failing the build. Add it back with t
 ### Architecture and dependency rules
 
 - `ArchitectureTest` (ArchUnit) runs with the unit tests: controller → service → repository → model
-  only (`config` sits above services, `properties` below them); controllers never touch repositories;
+  only (`config` sits above services, `properties` below them; `homecontrol` is used by `service` and `config` only
+  and depends on no other layer); controllers never touch repositories;
   `model` depends on nothing else; no package cycles; every class lives in a known package; no
   `System.out`/`System.err`. Fix a violation by moving code, never by loosening the rule.
 - `maven-dependency-plugin:analyze-only` runs in `verify` with `failOnWarning`: every artifact the code
@@ -629,14 +633,16 @@ functions 30, lines 44 (measured 2026-12-15: 41.26 / 40.23 / 30.96 / 44.86). The
 the floor only goes up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
-Scoped to the service layer (`org.gregochr.liminal.service.*`), default mutators, and run weekly
-by `pitest.yml`. It now has a **mutation threshold of 70** (`pit.mutation.threshold`, measured
-2026-12-15: 829 mutations), ratcheted up, never down:
-```xml
-<targetClasses>
-  <param>org.gregochr.liminal.service.*</param>
-</targetClasses>
-```
+Two scopes, one run each, so that neither score can hide the other's. Thresholds are in `pom.xml` and are ratcheted
+up, never down.
+
+| Scope | Mutators | Threshold | Command |
+|---|---|---|---|
+| `service.*` | DEFAULTS | 70 | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` |
+| `homecontrol.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
+
+Both run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
+`pact` and left out of PIT, which must never rewrite the committed pact files.
 
 Expand to controllers once service coverage is solid.
 
@@ -644,7 +650,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck) |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |

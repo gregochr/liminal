@@ -54,7 +54,8 @@ author's own libraries, served from a `file://` Maven repository declared in
 - **Lint**: actionlint, hadolint, yamllint (strict) and ShellCheck on every PR.
 - **CodeQL**: `security-and-quality` for `java-kotlin` and
   `javascript-typescript`, gated on error-severity results.
-- **Weekly**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit, PIT.
+- **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` at 85 (STRONGER).
+- **Weekly**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
 
 Style, formatting, import order, and lint-rule violations are therefore not
 useful findings. Logic, security, concurrency, and reliability are.
@@ -100,8 +101,8 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
 - **Coverage.** The JaCoCo gate is a bundle rule (80% lines and branches) plus a per-class
   floor (0.21 / 0.00), with all controllers and more excluded; the bundle measures 83.7% / 80.1%,
   and 30 of 71 classes are below the per-class standard (95% lines / 90% branches). PIT scores
-  70% (829 mutations, `service.*` only) with a threshold of 70. These gates are being ratcheted up to
-  the standard; do not report them as broken, and never suggest lowering them.
+  70% on `service.*` (829 mutations) with a threshold of 70; `homecontrol.*` has its own threshold of 85.
+  These gates are being ratcheted up to the standard; do not report them as broken, and never suggest lowering them.
 - **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
   version of this file listed it as open.
 - **"Push notification on alarm failure"** — `NotificationService`'s failure
