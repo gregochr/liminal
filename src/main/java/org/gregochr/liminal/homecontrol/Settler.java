@@ -107,6 +107,9 @@ public final class Settler {
 
         /** One look; null if the command is still unsettled. */
         private Settlement step() {
+            if (stopped()) {
+                return null;
+            }
             if (ramp != null) {
                 Optional<ServiceState> state = service.state();
                 if (state.filter(fresh -> ramp.installedIn(fresh, commandId)).isPresent()) {

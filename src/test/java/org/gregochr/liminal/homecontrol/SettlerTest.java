@@ -242,6 +242,18 @@ class SettlerTest extends SettlerFixture {
     }
 
     @Test
+    void aSignalAlreadyStoppedAsksTheServiceNothing() {
+        reads.states.add(Optional.of(INSTALLED));
+        reads.lookups.add(found("running"));
+        stop.stop();
+
+        assertThat(settle(ID, EXPECTED)).isEqualTo(new Settlement.Stopped());
+        assertThat(reads.stateReads).isEmpty();
+        assertThat(reads.commandReads).isEmpty();
+        assertThat(waits).isEmpty();
+    }
+
+    @Test
     void anAnswerThatSaidTheCommandHadEndedNeedsNoWait() {
         reads.states.add(Optional.of(pending(ROOM)));
 
