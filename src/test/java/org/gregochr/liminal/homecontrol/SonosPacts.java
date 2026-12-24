@@ -12,7 +12,7 @@ import au.com.dius.pact.core.model.V4Pact;
 
 /**
  * What liminal sends to and reads from sonos-service (STEP-9, section 4, "liminal", and STEP-9G, row L1): one pact of
- * fourteen requests and eight messages. The ramp requests are the sleep ramp's start, the wake ramp's start, the
+ * fifteen requests and eight messages. The ramp requests are the sleep ramp's start, the wake ramp's start, the
  * restart re-post of the sleep ramp (with a provider-supplied past start) and the pause that ends a ramp (liminal never
  * deletes a Sonos ramp, so there is no DELETE here). The others are what a sleep, a wake and the settings screen need:
  * the catalogue, fresh state, a favourite play, its refusals, unmute, the volume and a command's outcome. The messages
@@ -41,6 +41,7 @@ final class SonosPacts {
 
     static final String CATALOGUE = "a read of the rooms and favourites";
     static final String STATE = "a read of the state of a room with a ramp";
+    static final String STATE_GROUP = "a read of the state of two rooms playing a favourite as one group";
     static final String PLAY_ALONE = "a play of a radio favourite on one room alone";
     static final String PLAY_GROUP = "a play of a radio favourite on two rooms at a volume";
     static final String PLAY_UNKNOWN = "a play of a favourite the service does not know";
@@ -80,7 +81,9 @@ final class SonosPacts {
         + "missing_one";
     private static final String SIGNED_OUT = "room lounge answers commands and favourite signed_out_one cannot be "
         + "played";
-    private static final String ASLEEP = "room lounge's speaker is offline";
+    private static final String ASLEEP = "room bed1's speaker is offline";
+    private static final String ONE_GROUP = "rooms lounge and bed1 play favourite radio_one as one group, neither "
+        + "muted, and the household is online";
     private static final String MUTED = "room lounge is muted and can be unmuted";
     private static final String ON_RECORD = "a succeeded command is on record";
 
@@ -132,6 +135,26 @@ final class SonosPacts {
         return builder.toPact();
     }
 
+    /**
+     * The one interaction that asks what an earlier one asks, under another state. It has a pact method of its own,
+     * because one mock server cannot tell two identical requests apart.
+     *
+     * @param builder the builder, for the same consumer and provider
+     * @return the pact of that interaction
+     */
+    static V4Pact groupPact(PactBuilder builder) {
+        PactBodies.get(builder, STATE_GROUP, ONE_GROUP, "/v1/state", body -> {
+            body.stringValue("service", "sonos");
+            body.object("resources", resources -> {
+                resources.object(LOUNGE, SonosPacts::loadedGroupRoom);
+                resources.object("rooms/bed1", SonosPacts::loadedGroupRoom);
+                resources.object("household/home", home -> home.object("reported",
+                    reported -> reported.booleanValue("online", true)));
+            });
+        });
+        return builder.toPact();
+    }
+
     private static void calls(PactBuilder builder) {
         PactBodies.get(builder, CATALOGUE, CATALOGUE_KNOWN, "/v1/catalogue", body -> {
             body.eachLike("rooms", room -> {
@@ -154,6 +177,7 @@ final class SonosPacts {
             body.stringValue("service", "sonos");
             body.object("resources", resources -> resources.object(LOUNGE, lounge -> {
                 reported(lounge);
+                lounge.nullValue("pendingCommandId");
                 PactBodies.ramp(lounge, false, false);
             }));
         });
@@ -170,7 +194,7 @@ final class SonosPacts {
         PactBodies.refused(builder, PLAY_UNPLAYABLE, SIGNED_OUT, PLAY_PATH + "signed_out_one",
             body -> body.array("members", members -> { }),
             new PactBodies.Problem(409, "conflict", "unplayable", "Preference-Applied", "wait"));
-        PactBodies.refused(builder, PLAY_OFFLINE, ASLEEP, PLAY_PATH + "radio_one",
+        PactBodies.refused(builder, PLAY_OFFLINE, ASLEEP, "/v1/rooms/bed1/favourites/radio_one",
             body -> body.array("members", members -> { }),
             new PactBodies.Problem(503, "device-offline", null, "Retry-After", "5"));
         PactBodies.done(builder, UNMUTE, MUTED, "POST", "/v1/rooms/lounge/unmute", "unmute", null);
@@ -226,6 +250,22 @@ final class SonosPacts {
         });
     }
 
+    /** A room of the group a wake wants: everything its decisions read. */
+    private static void loadedGroupRoom(LambdaDslObject room) {
+        room.object("reported", reported -> {
+            reported.booleanValue("online", true);
+            reported.stringValue("playback", "PLAYING");
+            reported.array("members", members -> {
+                members.stringValue("bed1");
+                members.stringValue("lounge");
+            });
+            reported.stringValue("favourite", "radio_one");
+            reported.booleanValue("muted", false);
+            reported.integerType("volume", 20);
+        });
+        room.nullValue("pendingCommandId");
+    }
+
     private static void reported(LambdaDslObject data) {
         data.object("reported", reported -> {
             reported.booleanValue("online", true);
@@ -240,6 +280,8 @@ final class SonosPacts {
      * @return the pact
      */
     static V4Pact built() {
-        return pact(new PactBuilder(CONSUMER, PROVIDER, PactSpecVersion.V4));
+        PactBuilder builder = new PactBuilder(CONSUMER, PROVIDER, PactSpecVersion.V4);
+        groupPact(builder);
+        return pact(builder);
     }
 }

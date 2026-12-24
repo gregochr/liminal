@@ -142,6 +142,7 @@ final class HuePacts {
                     reported.booleanType("on", true);
                     reported.numberType("brightness", 40.0);
                 });
+                lounge.nullValue("pendingCommandId");
                 PactBodies.ramp(lounge, true, false);
             }));
         });

@@ -36,7 +36,7 @@ class SonosServicePactTest {
     @Test
     void thePactHasItsRequestsAndItsMessages() {
         Wire.hasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.REPOST, SonosPacts.PAUSE,
-            SonosPacts.CATALOGUE, SonosPacts.STATE, SonosPacts.PLAY_ALONE,
+            SonosPacts.CATALOGUE, SonosPacts.STATE, SonosPacts.STATE_GROUP, SonosPacts.PLAY_ALONE,
             SonosPacts.PLAY_GROUP, SonosPacts.PLAY_UNKNOWN, SonosPacts.PLAY_UNPLAYABLE, SonosPacts.PLAY_OFFLINE,
             SonosPacts.UNMUTE, SonosPacts.VOLUME, SonosPacts.COMMAND, SonosPacts.SNAPSHOT, SonosPacts.RAMPING,
             SonosPacts.STRUGGLING, SonosPacts.NO_RAMP, SonosPacts.PAUSED, SonosPacts.OFFLINE, SonosPacts.FAILED,
@@ -109,7 +109,7 @@ class SonosServicePactTest {
     }
 
     /**
-     * The one test that writes the pact file: every request, made against Pact's mock server. It is a class of its
+     * The only tests that write the pact file: every request, made against Pact's mock server. It is a class of its
      * own because Pact's extension applies to every test of the class it is registered on, and the message tests need
      * no mock server.
      */
@@ -161,8 +161,30 @@ class SonosServicePactTest {
             assertThat(fresh.resource(LOUNGE).orElseThrow().reported().playback()).isEqualTo("PLAYING");
             RampExpectation sleep = new RampExpectation(LOUNGE, PactBodies.SLEEP_KEY, null, BigDecimal.ZERO);
             assertThat(sleep.installedIn(fresh, null)).isTrue();
+            assertThat(fresh.resource(LOUNGE).orElseThrow().pendingCommandId()).isNull();
             assertThat(sonos.command(PactBodies.COMMAND_ID)).isInstanceOfSatisfying(CommandLookup.Found.class,
                 found -> assertThat(found.outcome().ended()).isTrue());
+        }
+
+        @Pact(consumer = SonosPacts.CONSUMER, provider = SonosPacts.PROVIDER)
+        V4Pact groupPact(PactBuilder builder) {
+            return SonosPacts.groupPact(builder);
+        }
+
+        @Test
+        @PactTestFor(providerName = SonosPacts.PROVIDER, pactMethod = "groupPact", pactVersion = PactSpecVersion.V4)
+        @MockServerConfig(hostInterface = "127.0.0.1", port = "0")
+        void liminalReadsWhatAWakeDecidesOn(MockServer server) {
+            ServiceState state = new HomeControlSonos(URI.create(server.getUrl())).state().orElseThrow();
+
+            for (String path : List.of(LOUNGE, "rooms/bed1")) {
+                ResourceState room = state.resource(path).orElseThrow();
+                assertThat(room.pendingCommandId()).isNull();
+                assertThat(room.reported().playback()).isEqualTo("PLAYING");
+                assertThat(room.reported().members()).containsExactly("bed1", "lounge");
+                assertThat(room.reported().favourite()).isEqualTo("radio_one");
+                assertThat(room.reported().muted()).isFalse();
+            }
         }
 
         private void plays(HomeControlSonos sonos, CommandResult done) {
@@ -172,6 +194,8 @@ class SonosServicePactTest {
                 .isEqualTo(new CommandResult.Refused("unknown-resource", null));
             assertThat(sonos.playFavourite("lounge", "signed_out_one", List.of(), null))
                 .isEqualTo(new CommandResult.Refused("unplayable", null));
+            assertThat(sonos.playFavourite("bed1", "radio_one", List.of(), null))
+                .isEqualTo(new CommandResult.NotApplied("device-offline"));
         }
     }
 }
