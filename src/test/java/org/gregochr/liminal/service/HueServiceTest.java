@@ -294,62 +294,6 @@ class HueServiceTest {
         verifyNoInteractions(client);
     }
 
-    // -- sendExternalOverride (chaos: simulates a competing app) --
-
-    @Test
-    void sendExternalOverride_sendsFullBrightCoolWhiteToEveryRoom() {
-        PlaybackConfig config = config();
-        config.setHueRoomIds(List.of("gl-1", "gl-2"));
-        doReturn(client).when(service).createClient(any());
-
-        service.sendExternalOverride(config);
-
-        verify(client).setGroupLightState("gl-1", 254, 153, 10);
-        verify(client).setGroupLightState("gl-2", 254, 153, 10);
-    }
-
-    @Test
-    void sendExternalOverride_noOpWhenHueDisabled() {
-        PlaybackConfig config = config();
-        config.setHueEnabled(false);
-        config.setHueRoomIds(List.of("gl-1"));
-
-        service.sendExternalOverride(config);
-
-        verifyNoInteractions(client);
-    }
-
-    @Test
-    void sendExternalOverride_noOpWhenNotConfigured() {
-        PlaybackConfig config = config();
-        config.setHueAppKey(null);
-        config.setHueRoomIds(List.of("gl-1"));
-
-        service.sendExternalOverride(config);
-
-        verifyNoInteractions(client);
-    }
-
-    @Test
-    void sendExternalOverride_noOpWhenNoRoomsSelected() {
-        PlaybackConfig config = config();
-        config.setHueRoomIds(List.of());
-
-        service.sendExternalOverride(config);
-
-        verifyNoInteractions(client);
-    }
-
-    @Test
-    void sendExternalOverride_noOpWhenRoomsNull() {
-        PlaybackConfig config = config();
-        config.setHueRoomIds(null);
-
-        service.sendExternalOverride(config);
-
-        verifyNoInteractions(client);
-    }
-
     // -- Helpers --
 
     private PlaybackConfig config() {

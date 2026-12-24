@@ -223,32 +223,6 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, false);
   }
 
-  // Chaos — Sonos (existing)
-  if (method === 'GET' && url === '/api/test-bench/chaos') {
-    return send(res, 200, {
-      failureRate: 0, failNextSteps: 0, tokenKilled: false,
-      networkBlackedOut: false, callbacksBlocked: false,
-      anyActive: false,
-      hue: { stepFailureRate: 0, failNextSteps: 0, bridgeUnreachable: false, authKilled: false, ctRejected: false, anyActive: false },
-    });
-  }
-  if (method === 'POST' && url === '/api/test-bench/chaos/failure-rate') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/fail-next') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/drop-playback') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/kill-token') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/network-blackout') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/block-callbacks') { return send(res, 200, {}); }
-  if (method === 'DELETE' && url === '/api/test-bench/chaos') { return send(res, 200, {}); }
-
-  // Chaos — Hue
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/step-failure-rate') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/fail-next') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/bridge-unreachable') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/kill-auth') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/reject-ct') { return send(res, 200, {}); }
-  if (method === 'POST' && url === '/api/test-bench/chaos/hue/external-override') { return send(res, 200, {}); }
-  if (method === 'DELETE' && url === '/api/test-bench/chaos/hue') { return send(res, 200, {}); }
-
   // Notifications
   if (method === 'POST' && url === '/api/notifications/subscribe') {
     return send(res, 200, {});

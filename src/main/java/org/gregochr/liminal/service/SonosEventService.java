@@ -22,9 +22,6 @@ public class SonosEventService {
     private final Map<String, ActiveRampContext> activeRamps = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastCallbackReceived = new ConcurrentHashMap<>();
 
-    // Chaos mode
-    private volatile Instant callbackBlockedUntil = Instant.MIN;
-
     /** Creates the service with the Sonos playback service and the push service. */
     public SonosEventService(SonosPlaybackService sonosPlaybackService,
                              SseEmitterService sseEmitterService,
@@ -122,14 +119,6 @@ public class SonosEventService {
         return activeRamps.containsKey(groupId);
     }
 
-    public PlaybackConfig getAnyActiveConfig() {
-        return activeRamps.values().stream()
-                .map(ActiveRampContext::config)
-                .filter(c -> c != null)
-                .findFirst()
-                .orElse(null);
-    }
-
     // -- Stale callback detection --
 
     /** Tells whether no callback has arrived for the group within the staleness window. */
@@ -144,23 +133,6 @@ public class SonosEventService {
     /** Records that a callback has just arrived for the group. */
     public void markCallbackReceived(String groupId) {
         lastCallbackReceived.put(groupId, Instant.now());
-    }
-
-    // -- Chaos mode --
-
-    /** Rejects incoming callbacks for the given number of seconds, for fault injection. */
-    public void blockCallbacks(int durationSeconds) {
-        callbackBlockedUntil = Instant.now().plusSeconds(durationSeconds);
-        log.info("Chaos injected — type=block-callbacks, duration={}s", durationSeconds);
-    }
-
-    /** Ends the callback block. */
-    public void clearChaos() {
-        callbackBlockedUntil = Instant.MIN;
-    }
-
-    public boolean isCallbackBlocked() {
-        return Instant.now().isBefore(callbackBlockedUntil);
     }
 
     // -- Context record --
