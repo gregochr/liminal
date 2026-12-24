@@ -13,4 +13,11 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 - **Deploying**: a new database volume, and `LIMINAL_SUBNET` and `LIMINAL_GATEWAY` in `.env`. The app refuses to start
   under `prod` without the two home-control addresses.
 
+- **Stop** reaches the engine before any lock or the database. A change to an alarm, its settings or alerts is shown on
+  the open screens at once; a database that is down or slow does not hold back a ringing alarm on them.
+- **Schedules** are checked every two minutes, and a trigger that cannot be read is replaced, so one never silences
+  the others.
+- **Alerts** go only to the browsers' push services (`liminal.push.allowed-hosts`), with high urgency, and no redirect
+  is followed. An expired sign-in is answered 401.
+
 The session engine is joined to the app in a following change; until then an alarm pushes that it could not play.
