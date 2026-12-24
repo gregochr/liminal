@@ -40,7 +40,7 @@ public class ScheduleCheck {
 
     /** Checks everything; one alarm that fails does not keep the others from being checked. */
     public void run() {
-        schedule.clearUnreadableLeftovers();
+        clearLeftovers();
         Set<Long> ids = new HashSet<>(schedule.alarmIds());
         alarms.findEnabledWithDays().forEach(alarm -> ids.add(alarm.getId()));
         int failed = 0;
@@ -59,6 +59,15 @@ public class ScheduleCheck {
             throw new IllegalStateException(failed + " alarm schedules could not be checked");
         }
         log.debug("Alarm schedules checked — alarms={}", ids.size());
+    }
+
+    /** A failure here does not keep the alarms from being checked. */
+    private void clearLeftovers() {
+        try {
+            schedule.clearUnreadableLeftovers();
+        } catch (RuntimeException e) {
+            log.warn("Leftover triggers could not be checked: {}", e.getClass().getSimpleName());
+        }
     }
 
     /** An alarm being got going is left alone: its job is in use, and it is checked again in a few minutes. */

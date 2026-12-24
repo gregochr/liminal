@@ -29,7 +29,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -200,6 +202,19 @@ class ScheduleCheckTest {
         assertThatThrownBy(() -> check.run()).isInstanceOf(IllegalStateException.class);
 
         assertThat(output.getAll().split("schedule could not be checked — alarmId=1", -1)).hasSize(2);
+    }
+
+    @Test
+    void leftoversThatCannotBeLookedAtDoNotKeepTheAlarmsFromBeingChecked() {
+        AlarmSchedule failing = mock(AlarmSchedule.class);
+        doThrow(new ScheduleException(new SchedulerException("x"))).when(failing).clearUnreadableLeftovers();
+        when(failing.alarmIds()).thenReturn(java.util.Set.of(3L));
+        when(alarms.findById(3L)).thenReturn(Optional.empty());
+
+        new ScheduleCheck(alarms, failing, new AlarmLocks(), ledger,
+            mock(OneOffs.class), new MutableClock()).run();
+
+        verify(failing).cancelSnooze(3L);
     }
 
     @Test

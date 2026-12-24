@@ -136,4 +136,30 @@ class StateAssemblerTest {
         assertThat(reads).hasValue(2);
         assertThat(after.wakes()).hasSize(1);
     }
+
+    @Test
+    void aReadThatDiesOrIsInterruptedStillSendsTheSessions() throws Exception {
+        engine.sessions.put(1L, List.of(session(9L, LATE, SessionPhase.RUNNING, 4)));
+        when(alarms.findByUserId(1L)).thenThrow(new StackOverflowError());
+
+        assertThat(assembler.build(1, null).wakes()).hasSize(1);
+
+        CountDownLatch release = new CountDownLatch(1);
+        StateAssembler stuck = new StateAssembler(engine, alarms, schedule, settings, banners,
+            task -> Thread.ofPlatform().daemon().start(() -> awaited(release)), Duration.ofSeconds(5));
+        Thread.currentThread().interrupt();
+        LiveState state = stuck.build(1, null);
+        release.countDown();
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(state.wakes()).hasSize(1);
+    }
+
+    private static void awaited(CountDownLatch release) {
+        try {
+            release.await(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 }

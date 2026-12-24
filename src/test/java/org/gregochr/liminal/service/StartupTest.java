@@ -7,10 +7,13 @@ import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.live.Followers;
 import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.scheduling.TaskScheduler;
 
 import java.util.ArrayList;
@@ -25,6 +28,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class StartupTest {
 
     private final Engine engine = mock(Engine.class);
@@ -148,5 +152,18 @@ class StartupTest {
         startup.start();
 
         assertThat(exits).containsExactly("exit");
+    }
+
+    @Test
+    void aCheckThatGoesOnFailingIsLoggedOnce(CapturedOutput output) {
+        answering();
+        doThrow(new IllegalStateException()).when(check).run();
+        ArgumentCaptor<Runnable> retry = ArgumentCaptor.forClass(Runnable.class);
+        startup.start();
+        verify(later).schedule(retry.capture(), org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(15)));
+
+        retry.getValue().run();
+
+        assertThat(output.getAll().split("alarm schedules could not be checked; it is tried again", -1)).hasSize(2);
     }
 }

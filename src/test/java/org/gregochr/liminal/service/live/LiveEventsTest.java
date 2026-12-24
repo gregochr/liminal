@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -212,5 +213,31 @@ class LiveEventsTest {
 
         assertThat(second.closed.await(5, TimeUnit.SECONDS)).isTrue();
         assertThat(live.open()).isZero();
+    }
+
+    @Test
+    void aWriterThatIsInterruptedClosesItsStreamAndStaysInterrupted() {
+        AtomicBoolean closed = new AtomicBoolean();
+        Browser browser = new Browser(1, new Sink() {
+            @Override
+            public void event(String name, String json) {
+            }
+
+            @Override
+            public void heartbeat() {
+            }
+
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        }, assembler, JSON, clock);
+        Thread.currentThread().interrupt();
+
+        browser.run();
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(closed).isTrue();
+        assertThat(browser.gone()).isTrue();
     }
 }

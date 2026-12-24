@@ -136,6 +136,17 @@ class AlarmFiringTest {
     }
 
     @Test
+    void anAlarmIsInFlightUntilEveryFiringOfItHasEnded() {
+        ledger.began(3);
+        ledger.began(3);
+
+        ledger.ended(3);
+        assertThat(ledger.inFlight(3)).isTrue();
+        ledger.ended(3);
+        assertThat(ledger.inFlight(3)).isFalse();
+    }
+
+    @Test
     void anEarlierStopDoesNotSilenceALaterFiring() {
         stored(AlarmType.RECURRING, true);
         ledger.stopped(1, TODAY.minusSeconds(1));
