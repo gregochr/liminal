@@ -90,43 +90,41 @@ export const alarms = {
   update: (id, alarm) => request('PUT', `/api/alarms/${id}`, alarm),
   delete: (id) => request('DELETE', `/api/alarms/${id}`),
   toggleEnabled: (id, enabled) => request('PATCH', `/api/alarms/${id}/enabled`, { enabled }),
-  active: () => request('GET', '/api/alarms/active'),
   snooze: (id) => request('POST', `/api/alarms/${id}/snooze`),
   cancelSnooze: (id) => request('DELETE', `/api/alarms/${id}/snooze`),
   stop: (id) => request('POST', `/api/alarms/${id}/stop`),
 };
 
-// Config
+// Config. update() sends the whole object: the server replaces what it holds.
 export const config = {
   get: () => request('GET', '/api/config'),
   update: (cfg) => request('PUT', '/api/config', cfg),
-  toggleSonos: (enabled) => request('PATCH', '/api/config/services/sonos', { enabled }),
-  toggleSpotify: (enabled) => request('PATCH', '/api/config/services/spotify', { enabled }),
-  toggleHue: (enabled) => request('PATCH', '/api/config/services/hue', { enabled }),
-  devices: () => request('GET', '/api/config/devices'),
-  hueRooms: () => request('GET', '/api/config/devices/hue'),
-  households: () => request('GET', '/api/config/households'),
-  setHousehold: (householdId) => request('PATCH', '/api/config/household', { householdId }),
+};
+
+// What sonos-service and hue-service offer, through the Liminal server.
+export const catalogue = {
+  get: () => request('GET', '/api/catalogue'),
 };
 
 // Sleep
 export const sleep = {
   start: () => request('POST', '/api/sleep/start'),
   stop: () => request('POST', '/api/sleep/stop'),
-  active: () => request('GET', '/api/sleep/active'),
 };
 
 // Notifications
 export const notifications = {
+  key: () => request('GET', '/api/notifications/key'),
   subscribe: (subscription) => request('POST', '/api/notifications/subscribe', subscription),
+  test: () => request('POST', '/api/notifications/test'),
 };
 
-// Health
 export const events = {
   // Exchanges the JWT for a 60-second ticket, so the token itself never enters a URL.
   ticket: () => request('POST', '/api/events/ticket'),
 };
 
+// Health
 export const health = {
   check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
 };

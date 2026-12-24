@@ -77,24 +77,6 @@ body { background: var(--bg); font-family: 'DM Sans', sans-serif; color: var(--t
 .sleep-card-actions { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; }
 .sleep-label { font-size: 18px; font-weight: 500; color: #FFFFFF; letter-spacing: -0.2px; }
 .sleep-sub { font-size: 13px; color: rgba(255,255,255,0.6); margin-top: 2px; font-weight: 300; }
-.sleep-sub-key { color: rgba(255,255,255,0.4); }
-.sleep-edit-btn {
-  width: 32px; height: 32px;
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.15);
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer;
-  color: rgba(255,255,255,0.6);
-  transition: all 0.2s;
-  flex-shrink: 0;
-}
-.sleep-edit-btn:hover { background: rgba(255,255,255,0.2); color: rgba(255,255,255,0.9); }
-.sleep-edit-btn:disabled, .sleep-edit-btn.sleep-edit-disabled {
-  opacity: 0.25;
-  cursor: not-allowed;
-  pointer-events: none;
-}
 .sleep-moon-btn {
   width: 48px; height: 48px;
   background: rgba(255,255,255,0.1);
@@ -545,32 +527,6 @@ input[type=range]::-webkit-slider-thumb {
 .snooze-btn:not(:disabled):hover { background: var(--accent-dark); }
 .snooze-btn:not(:disabled):active { transform: scale(0.94); }
 
-/* Service selector */
-.service-selector {
-  display: flex; gap: 10px; margin-bottom: 12px;
-}
-.service-card {
-  flex: 1; display: flex; flex-direction: column; align-items: center;
-  padding: 14px 10px 12px;
-  background: var(--surface); border: 2px solid var(--border);
-  border-radius: var(--radius); cursor: pointer;
-  position: relative; transition: all 0.2s;
-  font-family: 'DM Sans', sans-serif;
-}
-.service-card:hover { border-color: var(--accent); background: var(--surface-2); }
-.service-card.selected { border-color: var(--accent-dark); background: rgba(196,168,130,0.08); }
-.service-card-label {
-  font-size: 12px; font-weight: 600; color: var(--text-secondary);
-  letter-spacing: 0.3px;
-}
-.service-card.selected .service-card-label { color: var(--accent-dark); }
-.service-card-check {
-  position: absolute; top: 8px; right: 8px;
-  width: 18px; height: 18px; border-radius: 50%;
-  background: var(--accent-dark);
-  display: flex; align-items: center; justify-content: center;
-}
-
 /* Health check */
 .health-pill {
   display: flex; align-items: center; gap: 5px;
@@ -706,3 +662,72 @@ input[type=range]::-webkit-slider-thumb {
   animation: spin 0.8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Banners */
+.banners:not(:empty) { padding: calc(16px + env(safe-area-inset-top)) 24px 0; }
+.banner {
+  background: #FDF0EE;
+  border: 1px solid #F5D5D1;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 13px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+}
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.stop-notice { padding: 0 24px; font-size: 14px; }
+.stop-notice:not(:empty) { margin-bottom: 16px; }
+
+/* Cards and rows */
+.card-action { display: flex; flex-direction: column; align-items: center; }
+.card-actions { display: flex; align-items: center; gap: 10px; }
+.wake-cards .off-card, .wake-cards .snooze-card { margin-bottom: 10px; gap: 10px; }
+.sleep-section .section-header, .wake-cards .section-header { margin-bottom: 10px; }
+.add-row { display: flex; align-items: center; gap: 8px; }
+.alarm-label { font-size: 12px; color: var(--accent); font-weight: 500; }
+.wake-setting { margin-top: 20px; }
+.wake-setting-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+.wake-setting-head { display: flex; align-items: center; gap: 6px; }
+.wake-setting-link { margin-left: 34px; }
+.link-button {
+  background: none; border: none; padding: 4px; cursor: pointer;
+  font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500; color: var(--accent-dark);
+}
+.slider-current { color: var(--accent-dark); font-weight: 500; }
+.btn-small { flex: none; padding: 8px 12px; font-size: 12px; }
+.btn-wide { width: 100%; }
+.note { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.note-warning, .field-errors { color: #9B2C2C; }
+.field-errors { font-size: 13px; margin-top: 16px; }
+.plain-fieldset { border: none; min-width: 0; }
+output { display: block; }
+.modal-backdrop { position: absolute; inset: 0; background: transparent; border: none; }
+dialog.modal { position: relative; border: none; color: var(--text); }
+dialog.modal:focus { outline: none; }
+.alarm-entry { margin-bottom: 8px; }
+.alarm-entry .note { padding: 0 2px; }
+
+/* Settings */
+.config-section > .section-title { margin-bottom: 12px; }
+.config-column { flex-direction: column; align-items: stretch; gap: 8px; }
+.config-column .note { margin-top: 0; }
+.picker-row { border-bottom: 1px solid var(--border); }
+.picker-row:last-child { border-bottom: none; }
+.picker-row > .note { padding: 0 18px 10px; margin-top: 0; }
+.row-button {
+  width: 100%; text-align: left; background: none; border: none;
+  font-family: 'DM Sans', sans-serif;
+}
+.row-button:disabled { opacity: 0.55; }
+.row-button .config-name, .row-button .config-value { display: block; }
+.sonos-logo { overflow: hidden; }
+.curve-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+.curve-option { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.choice-list { border: none; box-shadow: none; margin-bottom: 16px; }
+.chosen-rooms { list-style: none; margin-bottom: 12px; }
+.chosen-room { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.save-bar .curve-row .btn { flex: 1; }
+.last-section { padding-bottom: 100px; }

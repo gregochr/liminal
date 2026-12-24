@@ -1,133 +1,463 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { useState } from 'react'
+import { act, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettingsScreen from './SettingsScreen.jsx'
-import { config as configApi, health as healthApi } from '../api.js'
+import { config as configApi, catalogue as catalogueApi, health, notifications } from '../api.js'
+import { alertSupport, isSubscribed, turnOnAlerts } from '../push/alerts.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
+import { catalogue, config } from '../test/fixtures.js'
 
 vi.mock('../api.js', () => ({
-  config: {
-    devices: vi.fn(),
-    households: vi.fn(),
-    hueRooms: vi.fn(),
-    update: vi.fn(),
-    toggleSonos: vi.fn(),
-    toggleSpotify: vi.fn(),
-    toggleHue: vi.fn(),
-    setHousehold: vi.fn(),
-  },
+  config: { update: vi.fn() },
+  catalogue: { get: vi.fn() },
   health: { check: vi.fn() },
-  notifications: { subscribe: vi.fn() },
+  notifications: { key: vi.fn(), test: vi.fn() },
 }))
+vi.mock('../push/alerts.js', () => ({ alertSupport: vi.fn(), isSubscribed: vi.fn(), turnOnAlerts: vi.fn() }))
 
-const cfg = {
-  sonosEnabled: true,
-  spotifyConnected: true,
-  spotifyEnabled: false,
-  wakeServiceType: 'CLASSIC_FM',
-  wakeStreamId: 'classicfm-calm',
-  sleepServiceType: 'CLASSIC_FM',
-  sleepStreamId: 'classicfm-calm',
-  sleepFadeCurve: 'LOGARITHMIC',
-  sleepRampMinutes: 35,
-}
+const onSaved = vi.fn()
+const onReload = vi.fn()
+const onLogout = vi.fn()
 
-function renderScreen(playbackConfig = cfg) {
-  const onConfigUpdate = vi.fn()
-  renderWithNotify(
+function Harness({ cfg }) {
+  const [draft, setDraft] = useState(null)
+  return (
     <SettingsScreen
-      playbackConfig={playbackConfig}
-      onConfigUpdate={onConfigUpdate}
+      config={cfg}
+      draft={draft}
+      setDraft={setDraft}
+      onSaved={onSaved}
+      onReload={onReload}
       currentUser={{ username: 'chris' }}
-      onLogout={() => {}}
-    />,
+      onLogout={onLogout}
+    />
   )
-  return onConfigUpdate
 }
+
+// The pickers wait for the catalogue: until it is read, nothing in them can be changed.
+async function show(cfg = config()) {
+  renderWithNotify(<Harness cfg={cfg} />)
+  if (cfg) await waitFor(() => expect(row('Speaker Rooms')).toBeEnabled())
+}
+
+const row = (label) => screen.getByRole('button', { name: new RegExp(`^${label}`) })
+const press = (name) => userEvent.click(screen.getByRole('button', { name }))
+const open = (label) => userEvent.click(row(label))
+const check = (name) => userEvent.click(within(screen.getByRole('dialog')).getByRole('checkbox', { name: new RegExp(`^${name}`) }))
+const pick = (name) => userEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: new RegExp(`^${name}`) }))
+const saved = () => configApi.update.mock.calls[0][0]
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.spyOn(window, 'alert').mockImplementation(() => {})
-  healthApi.check.mockResolvedValue('ok')
-  configApi.devices.mockResolvedValue([])
-  configApi.households.mockResolvedValue([])
-  configApi.hueRooms.mockResolvedValue([])
+  catalogueApi.get.mockResolvedValue(catalogue())
+  health.check.mockResolvedValue('ok')
+  notifications.key.mockResolvedValue({ key: 'vapid' })
+  alertSupport.mockReturnValue('ok')
+  isSubscribed.mockResolvedValue(false)
+  configApi.update.mockResolvedValue(null)
 })
 
-describe('SettingsScreen: background loads', () => {
-  it('reports a failed device load quietly and leaves the screen usable', async () => {
-    configApi.devices.mockRejectedValue(httpError(503))
-    renderScreen()
+describe('SettingsScreen: choosing', () => {
+  it('saves nothing until asked, and offers no save while nothing has changed', async () => {
+    await show()
+    expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
 
-    const status = await screen.findByRole('status')
-    expect(status).toHaveTextContent("Couldn't load your speakers")
-    // Not an alert, and nothing is covering or disabling the settings underneath.
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByText('Connected Services')).toBeInTheDocument()
-    expect(screen.getByText('Wake Up Stream')).toBeInTheDocument()
-    expect(console.error).toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Sonos' }))
+
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled()
+    expect(configApi.update).not.toHaveBeenCalled()
+  })
+
+  it('sends the whole config, keeping fields it does not show', async () => {
+    const before = config({ somethingNew: 'keep me' })
+    await show(before)
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Philips Hue' }))
+    await press('Save settings')
+
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved()).toEqual({ ...before, hueEnabled: false })
+    await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved()))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument())
+  })
+
+  it('switches a service on and makes its choices in one save', async () => {
+    await show(config({ sonosEnabled: false, sonosRooms: [], wakeFavourite: null, sleepFavourite: null }))
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Sonos' }))
+    await open('Speaker Rooms')
+    await check('Bedroom')
+    await press('Done')
+    await open('Wake Up Favourite')
+    await pick('Classic FM')
+    await press('Done')
+    await open('Sleep Favourite')
+    await pick('Calm')
+    await press('Done')
+    await press('Save settings')
+
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved()).toMatchObject({
+      sonosEnabled: true,
+      sonosRooms: [{ key: 'bedroom', name: 'Bedroom' }],
+      wakeFavourite: { key: 'classic-fm', name: 'Classic FM' },
+      sleepFavourite: { key: 'calm', name: 'Calm' },
+    })
+  })
+
+  it('keeps the order of rooms: the first leads, and one can be moved up or removed', async () => {
+    await show()
+    await open('Speaker Rooms')
+    await check('Kitchen')
+    const chosen = () => within(screen.getByRole('list', { name: /Chosen rooms/ })).getAllByRole('listitem').map(li => li.textContent)
+    expect(chosen()).toEqual(['1. Bedroom (leads)Remove', '2. KitchenUpRemove'])
+
+    await press('Move Kitchen up')
+    expect(chosen()).toEqual(['1. Kitchen (leads)Remove', '2. BedroomUpRemove'])
+    await press('Done')
+    await press('Save settings')
+
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved().sonosRooms.map(r => r.key)).toEqual(['kitchen', 'bedroom'])
+  })
+
+  it('moves the third room up past the second only, and can unchoose', async () => {
+    const rooms = ['bedroom', 'kitchen', 'study'].map(key => ({ key, name: key }))
+    await show(config({ sonosRooms: rooms }))
+    await open('Speaker Rooms')
+
+    await press('Move study up')
+    await press('Remove Bedroom')
+    await check('Kitchen')
+    await press('Done')
+    await press('Save settings')
+
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved().sonosRooms.map(r => r.key)).toEqual(['study'])
+  })
+
+  it('changes nothing when a picker is cancelled', async () => {
+    await show()
+
+    for (const label of ['Speaker Rooms', 'Sleep Favourite', 'Hue Rooms and Zones']) {
+      await open(label)
+      await press('Cancel')
+    }
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
+  })
+
+  it('will not take a zone with one of its rooms, either way round', async () => {
+    await show()
+    await open('Hue Rooms and Zones')
+    const box = (name) => screen.getByRole('checkbox', { name: new RegExp(`^${name}`) })
+    expect(box('Upstairs')).toBeDisabled()
+    expect(screen.getByText('Not with Bedroom lights')).toBeInTheDocument()
+
+    await check('Bedroom lights')
+    await check('Upstairs')
+
+    expect(box('Bedroom lights')).toBeDisabled()
+    expect(screen.getByText('Not with Upstairs')).toBeInTheDocument()
+    expect(box('Hall')).toBeEnabled()
+    await check('Hall')
+    await press('Done')
+    await press('Save settings')
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved().hueGroups).toEqual([
+      { resource: 'zones/upstairs', name: 'Upstairs' },
+      { resource: 'rooms/hall', name: 'Hall' },
+    ])
+  })
+
+  it('saves the fade length from 5 to 90 minutes and the curve', async () => {
+    await show()
+    const slider = screen.getByLabelText(/Fade Duration/)
+    expect(slider).toHaveAttribute('min', '5')
+    expect(slider).toHaveAttribute('max', '90')
+
+    fireEvent.change(slider, { target: { value: '37' } })
+    await press('Simple')
+    expect(screen.getByRole('button', { name: 'Simple' })).toHaveAttribute('aria-pressed', 'true')
+    await press('Save settings')
+
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved()).toMatchObject({ sleepMinutes: 37, sleepCurve: 'linear' })
+  })
+
+  it('shows the curve graph on request', async () => {
+    await show()
+
+    await press('About the advanced curve')
+
+    expect(screen.getByText('HUE LIGHTING')).toBeInTheDocument()
+  })
+
+  it('hides the Hue choices while Hue is off', async () => {
+    await show(config({ hueEnabled: false }))
+
+    expect(screen.queryByRole('button', { name: /^Hue Rooms/ })).not.toBeInTheDocument()
   })
 })
 
-describe('SettingsScreen: failed actions', () => {
-  it('tells the user when turning Sonos off failed', async () => {
-    configApi.toggleSonos.mockRejectedValue(httpError(500))
-    const onConfigUpdate = renderScreen()
+describe('SettingsScreen: choices that need attention', () => {
+  it('warns that renaming an unpinned choice would lose it', async () => {
+    await show(config({
+      sonosRooms: [{ key: 'kitchen', name: 'Kitchen' }],
+      sleepFavourite: { key: 'jazz', name: 'Jazz' },
+      hueGroups: [{ resource: 'rooms/hall', name: 'Hall' }],
+    }))
 
-    // The first checkbox on the screen is the Sonos service toggle.
-    await userEvent.click(screen.getAllByRole('checkbox')[0])
-
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't turn Sonos off")
-    expect(alert).toHaveTextContent('Your Sonos setting was not changed.')
-    expect(onConfigUpdate).not.toHaveBeenCalled()
+    for (const name of ['Kitchen', 'Jazz', 'Hall']) {
+      expect(screen.getByText(new RegExp(`Renaming ${name} would lose this choice.*pin`))).toBeInTheDocument()
+    }
+    expect(screen.queryByText(/Renaming Classic FM/)).not.toBeInTheDocument()
   })
 
-  it('explains a Spotify 409 in the page instead of a blocking alert()', async () => {
-    configApi.toggleSpotify.mockRejectedValue(httpError(409, 'Spotify not connected'))
-    renderScreen()
+  it('keeps a choice that is not in the catalogue, marked missing, in the row and the picker', async () => {
+    await show(config({
+      sonosRooms: [{ key: 'attic', name: 'Attic' }],
+      sleepFavourite: { key: 'gone', name: 'Gone FM' },
+      hueGroups: [{ resource: 'rooms/shed', name: 'Shed' }],
+    }))
 
-    await userEvent.click(screen.getAllByRole('checkbox')[1])
+    expect(row('Speaker Rooms')).toHaveTextContent('Attic (missing)')
+    expect(row('Sleep Favourite')).toHaveTextContent('Gone FM (missing)')
+    expect(row('Hue Rooms')).toHaveTextContent('Shed (missing)')
+    expect(screen.getByText(/Gone FM is missing from Sonos/)).toBeInTheDocument()
+    expect(screen.getByText(/Shed is missing from Hue/)).toBeInTheDocument()
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't turn Spotify on")
-    expect(alert).toHaveTextContent('Connect Spotify first.')
-    expect(window.alert).not.toHaveBeenCalled()
+    await open('Speaker Rooms')
+    expect(screen.getByRole('dialog')).toHaveTextContent('Attic (leads) (missing from Sonos)')
+    await press('Cancel')
+    await open('Sleep Favourite')
+    expect(screen.getByRole('radio', { name: 'Gone FM (missing from Sonos)' })).toBeChecked()
+    await press('Cancel')
+    await open('Hue Rooms')
+    const shed = screen.getByRole('checkbox', { name: 'Shed (missing from Hue)' })
+    expect(shed).toBeChecked()
+    await userEvent.click(shed)
+    await press('Done')
+    await press('Save settings')
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved().hueGroups).toEqual([])
+    expect(saved().sleepFavourite).toEqual({ key: 'gone', name: 'Gone FM' })
   })
 
-  it('reports a failed stream save and keeps the picker open', async () => {
-    configApi.update.mockRejectedValue(httpError(400, 'Validation failed', { fields: { wakeStreamId: 'is not a known stream' } }))
-    renderScreen()
+  it('shows but will not change the choices of an unavailable service, and saves the rest', async () => {
+    catalogueApi.get.mockResolvedValue(catalogue({ sonos: { available: false, rooms: [], favourites: [] } }))
+    renderWithNotify(<Harness cfg={config()} />)
+    await waitFor(() => expect(row('Hue Rooms')).toBeEnabled())
 
-    await userEvent.click(screen.getByText('Wake Up Stream'))
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    for (const label of ['Speaker Rooms', 'Wake Up Favourite', 'Sleep Favourite']) expect(row(label)).toBeDisabled()
+    expect(row('Speaker Rooms')).toHaveTextContent('Bedroom')
+    expect(row('Speaker Rooms')).not.toHaveTextContent('missing')
+    expect(screen.getAllByText("Sonos can't be reached, so this can't be changed now.")).toHaveLength(3)
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't save the wake-up stream")
-    expect(alert).toHaveTextContent('wakeStreamId is not a known stream')
-    // Still open, so the user's pick is not thrown away.
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '10' } })
+    await press('Save settings')
+    await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1))
+    expect(saved()).toEqual(config({ sleepMinutes: 10 }))
   })
 
-  it('reports a failed fade-curve change', async () => {
-    configApi.update.mockRejectedValue(new TypeError('Failed to fetch'))
-    renderScreen()
+  it('treats both as unavailable when the catalogue cannot be read', async () => {
+    catalogueApi.get.mockRejectedValue(httpError(503))
+    renderWithNotify(<Harness cfg={config()} />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Simple' }))
+    await screen.findByText("Hue can't be reached, so this can't be changed now.")
+    expect(row('Speaker Rooms')).toBeDisabled()
+    expect(row('Hue Rooms')).toBeDisabled()
+  })
+})
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't save the fade curve")
-    expect(alert).toHaveTextContent("Can't reach the Liminal server")
+describe('SettingsScreen: saving', () => {
+  it('keeps what was typed and shows the field errors when a save fails', async () => {
+    configApi.update.mockRejectedValue(httpError(400, 'Validation failed', {
+      fields: { sleepMinutes: 'too long', 'sonosRooms[0].key': 'unknown', odd: 'no' },
+    }))
+    await show()
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '80' } })
+
+    await press('Save settings')
+
+    const lists = await screen.findAllByRole('alert')
+    const errors = lists.find(el => el.classList.contains('field-errors'))
+    expect(errors).toHaveTextContent('Sleep fade length: too long')
+    expect(errors).toHaveTextContent('Speaker rooms: unknown')
+    expect(errors).toHaveTextContent('odd: no')
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('80')
+    expect(screen.getByText("Couldn't save your settings")).toBeInTheDocument()
+    expect(onSaved).not.toHaveBeenCalled()
   })
 
-  it('shows nothing when a settings save succeeds', async () => {
-    configApi.update.mockResolvedValue({})
-    const onConfigUpdate = renderScreen()
+  it('shows a 503 reason with nothing saved, and Discard goes back', async () => {
+    configApi.update.mockRejectedValue(httpError(503, 'Sonos cannot be checked'))
+    await show()
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '80' } })
 
-    await userEvent.click(screen.getByText('Wake Up Stream'))
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await press('Save settings')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sonos cannot be checked')
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing was saved.')
 
-    await vi.waitFor(() => expect(onConfigUpdate).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await press('Discard changes')
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('35')
+  })
+
+  it('keeps a change made while the save was on its way', async () => {
+    let answer
+    configApi.update.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    await show()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Philips Hue' }))
+    await press('Save settings')
+    expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '20' } })
+    answer(null)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('20')
+  })
+
+  it('offers nothing to save over settings it could not load', async () => {
+    await show(null)
+
+    expect(screen.queryByRole('button', { name: /Speaker Rooms/ })).not.toBeInTheDocument()
+    await press('Load settings again')
+    expect(onReload).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks health again on request, and signs out', async () => {
+    health.check.mockResolvedValueOnce('error').mockResolvedValue('ok')
+    await show()
+    const pill = () => screen.getByRole('button', { name: /Health Check \(chris\)/ })
+    await waitFor(() => expect(pill()).toHaveClass('error'))
+
+    await userEvent.click(pill())
+    await waitFor(() => expect(pill()).toHaveClass('ok'))
+
+    await press('Sign Out')
+    expect(onLogout).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SettingsScreen: alerts', () => {
+  const test = async (devices) => {
+    notifications.test.mockResolvedValue({ devices })
+    await show()
+    await press('Send a test alert')
+  }
+
+  it.each([
+    [0, 'The test alert reached 0 devices. Nobody would be told if an alarm failed.'],
+    [1, 'The test alert reached 1 device.'],
+    [2, 'The test alert reached 2 devices.'],
+  ])('says how many devices a test reached: %i', async (devices, message) => {
+    await test(devices)
+
+    expect(await screen.findByText(message)).toHaveProperty('tagName', 'OUTPUT')
+  })
+
+  it('says when a test could not be sent', async () => {
+    notifications.test.mockRejectedValue(httpError(500))
+    await show()
+
+    await press('Send a test alert')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't send a test alert")
+  })
+
+  it('turns alerts on for this device with the server key', async () => {
+    turnOnAlerts.mockResolvedValue(true)
+    await show()
+    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on alerts on this device' }))
+
+    expect(await screen.findByText('Alerts are on for this device.')).toBeInTheDocument()
+    expect(turnOnAlerts).toHaveBeenCalledExactlyOnceWith('vapid')
+  })
+
+  it('says when permission was not given', async () => {
+    turnOnAlerts.mockResolvedValue(false)
+    await show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on alerts on this device' }))
+
+    expect(await screen.findByText(/Alerts were not allowed/)).toBeInTheDocument()
+  })
+
+  it('says when turning them on failed', async () => {
+    turnOnAlerts.mockRejectedValue(new Error('push service refused'))
+    await show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on alerts on this device' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't turn on alerts on this device")
+  })
+
+  it('shows that they are already on', async () => {
+    isSubscribed.mockResolvedValue(true)
+    await show()
+
+    expect(await screen.findByText('Alerts are on for this device.')).toBeInTheDocument()
+  })
+
+  it('says when the server has no key, and offers no way to turn them on', async () => {
+    notifications.key.mockResolvedValue({ key: null })
+    await show()
+
+    expect(await screen.findByText(/not set up on the server/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Turn on alerts/ })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['blocked', /Alerts are blocked/],
+    ['install', /add Liminal to the home screen/],
+    ['unsupported', /cannot receive alerts/],
+  ])('explains %s', async (support, words) => {
+    alertSupport.mockReturnValue(support)
+    await show()
+    await waitFor(() => expect(notifications.key).toHaveBeenCalledTimes(1))
+
+    expect(screen.getByText(words)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Turn on alerts/ })).not.toBeInTheDocument()
+  })
+
+  it('carries on when the key or the subscription cannot be read', async () => {
+    notifications.key.mockRejectedValue(httpError(500))
+    isSubscribed.mockRejectedValue(new Error('no'))
+    await show()
+
+    expect(await screen.findByText("Couldn't check whether alerts are set up")).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Turn on alerts/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('SettingsScreen: a config with parts missing', () => {
+  it('copes with no choices at all', async () => {
+    await show({ sonosEnabled: true, hueEnabled: true, sleepMinutes: 35, sleepCurve: 'linear' })
+
+    expect(screen.getAllByText('None chosen')).toHaveLength(4)
+    for (const label of ['Speaker Rooms', 'Wake Up Favourite', 'Hue Rooms and Zones']) {
+      await open(label)
+      await press('Cancel')
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('names no user when there is none, and ignores a health answer after leaving', async () => {
+    let answer
+    health.check.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const view = renderWithNotify(
+      <SettingsScreen config={null} draft={null} setDraft={() => {}} onSaved={onSaved} onReload={onReload} onLogout={onLogout} />,
+    )
+    expect(screen.getByRole('button', { name: 'Health Check' })).toBeInTheDocument()
+    view.unmount()
+
+    await act(async () => answer('ok'))
+
+    expect(console.error).not.toHaveBeenCalled()
   })
 })

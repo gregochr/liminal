@@ -5,19 +5,27 @@ import TransitionsScreen from './screens/TransitionsScreen.jsx';
 import AlarmsScreen from './screens/AlarmsScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
 import BottomNav from './components/BottomNav.jsx';
+import Banners from './components/Banners.jsx';
+import { useLiveUpdates } from './live/useLiveUpdates.js';
+import { refreshAlerts } from './push/alerts.js';
 import { useNotify } from './notify/useNotify.js';
 
-export default function App() {
-  const [authenticated, setAuthenticated] = useState(!!getToken());
+// Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
+// what was loaded.
+function SignedIn({ onLogout }) {
   const [loading, setLoading] = useState(true);
   const [screen, setScreen] = useState('transitions');
   const [alarmList, setAlarmList] = useState([]);
   const [playbackConfig, setPlaybackConfig] = useState(null);
+  // Unsaved settings live here so that changing screen does not lose them.
+  const [draft, setDraft] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const notify = useNotify();
+  const live = useLiveUpdates();
 
+  // A server that has lost this device's subscription gets it back.
   useEffect(() => {
-    setAuthErrorHandler(() => setAuthenticated(false));
+    refreshAlerts().catch(error => console.error('Could not refresh alerts:', error));
   }, []);
 
   // Bumping loadAttempt re-runs the load effect: that is what "Try again" on the
@@ -30,11 +38,8 @@ export default function App() {
 
   // Every setState in here happens in a promise callback, never synchronously in the effect
   // body, which is what react-hooks/set-state-in-effect asks for. The spinner is raised by
-  // whoever triggers a (re)load instead: `loading` starts true, handleLogin sets it, and
-  // retryLoad sets it. When signed out there is nothing to load and nothing to set: the
-  // login screen is showing and ignores `loading`.
+  // whoever triggers a (re)load instead: `loading` starts true and retryLoad sets it.
   useEffect(() => {
-    if (!authenticated) return undefined;
     let cancelled = false;
 
     Promise.all([alarmsApi.list(), configApi.get(), users.me()])
@@ -60,7 +65,7 @@ export default function App() {
       });
 
     return () => { cancelled = true; };
-  }, [authenticated, loadAttempt, notify, retryLoad]);
+  }, [loadAttempt, notify, retryLoad]);
 
   const refreshAlarms = useCallback(async () => {
     try {
@@ -76,33 +81,18 @@ export default function App() {
     }
   }, [notify]);
 
-  const refreshConfig = useCallback(async () => {
+  // After a save: show what the server now holds (it chooses the names), or failing that, what was sent.
+  const settingsSaved = useCallback(async (sent) => {
     try {
-      const data = await configApi.get();
-      setPlaybackConfig(data);
+      setPlaybackConfig(await configApi.get());
     } catch (e) {
+      setPlaybackConfig(sent);
       notify.backgroundFailed("Couldn't refresh your settings", e, {
         key: 'refresh-config',
-        consequence: 'What you see may be out of date.',
+        consequence: 'Your changes were saved.',
       });
     }
   }, [notify]);
-
-  const handleLogin = () => {
-    setLoading(true);
-    setAuthenticated(true);
-  };
-
-  const handleLogout = () => {
-    setToken(null);
-    setAuthenticated(false);
-    setCurrentUser(null);
-    setScreen('transitions');
-  };
-
-  if (!authenticated) {
-    return <LoginScreen onLogin={handleLogin} />;
-  }
 
   if (loading) {
     return (
@@ -116,26 +106,49 @@ export default function App() {
 
   return (
     <div className="app">
+      <Banners banners={live.state?.banners ?? []} down={live.down} unsaved={draft !== null} />
       {screen === 'transitions' && (
-        <TransitionsScreen playbackConfig={playbackConfig} />
+        <TransitionsScreen live={live} config={playbackConfig} alarmList={alarmList} />
       )}
       {screen === 'alarms' && (
         <AlarmsScreen
           alarmList={alarmList}
           onRefresh={refreshAlarms}
-          playbackConfig={playbackConfig}
+          config={playbackConfig}
           setScreen={setScreen}
         />
       )}
       {screen === 'config' && (
         <SettingsScreen
-          playbackConfig={playbackConfig}
-          onConfigUpdate={refreshConfig}
+          config={playbackConfig}
+          draft={draft}
+          setDraft={setDraft}
+          onSaved={settingsSaved}
+          onReload={retryLoad}
           currentUser={currentUser}
-          onLogout={handleLogout}
+          onLogout={onLogout}
         />
       )}
       <BottomNav screen={screen} setScreen={setScreen} />
     </div>
   );
+}
+
+export default function App() {
+  const [authenticated, setAuthenticated] = useState(!!getToken());
+
+  useEffect(() => {
+    setAuthErrorHandler(() => setAuthenticated(false));
+  }, []);
+
+  const handleLogout = () => {
+    setToken(null);
+    setAuthenticated(false);
+  };
+
+  if (!authenticated) {
+    return <LoginScreen onLogin={() => setAuthenticated(true)} />;
+  }
+
+  return <SignedIn onLogout={handleLogout} />;
 }
