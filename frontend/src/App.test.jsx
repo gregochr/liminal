@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import App from './App.jsx'
 import NotifyProvider from './notify/NotifyProvider.jsx'
 import { alarms, config, catalogue, users, events, health, notifications, getToken, setToken, setAuthErrorHandler, auth } from './api.js'
-import { refreshAlerts, signOutAlerts } from './push/alerts.js'
+import { refreshAlerts, signOutAlerts, turnOnAlerts } from './push/alerts.js'
 import { FakeEventSource } from './test/fakeEventSource.js'
 import { httpError } from './test/renderWithNotify.jsx'
 import * as fixtures from './test/fixtures.js'
@@ -15,7 +15,7 @@ vi.mock('./api.js', () => ({
   setAuthErrorHandler: vi.fn(),
   auth: { login: vi.fn() },
   users: { me: vi.fn() },
-  alarms: { list: vi.fn(), create: vi.fn(), stop: vi.fn(), snooze: vi.fn() },
+  alarms: { list: vi.fn(), create: vi.fn(), delete: vi.fn(), toggleEnabled: vi.fn(), stop: vi.fn(), snooze: vi.fn() },
   config: { get: vi.fn(), update: vi.fn() },
   catalogue: { get: vi.fn() },
   sleep: { start: vi.fn(), stop: vi.fn() },
@@ -24,8 +24,7 @@ vi.mock('./api.js', () => ({
   health: { check: vi.fn() },
 }))
 vi.mock('./push/alerts.js', () => ({
-  alertSupport: () => 'unsupported',
-  isSubscribed: async () => false,
+  alertSupport: () => 'ok',
   turnOnAlerts: vi.fn(),
   turnOffAlerts: vi.fn(),
   signOutAlerts: vi.fn(),
@@ -61,7 +60,7 @@ beforeEach(() => {
   users.me.mockResolvedValue({ username: 'chris' })
   config.get.mockResolvedValue(fixtures.config())
   catalogue.get.mockResolvedValue(fixtures.catalogue())
-  refreshAlerts.mockResolvedValue(undefined)
+  refreshAlerts.mockResolvedValue(null)
   signOutAlerts.mockResolvedValue(undefined)
   health.check.mockResolvedValue('ok')
   notifications.key.mockResolvedValue({ key: null })
@@ -353,5 +352,189 @@ describe('App: alarm list answers out of order', () => {
 
     expect(screen.getByText('06:00')).toBeInTheDocument()
     expect(screen.queryByText("Couldn't refresh your alarms")).not.toBeInTheDocument()
+  })
+})
+
+const held = () => {
+  const pending = {}
+  pending.promise = new Promise((resolve, reject) => Object.assign(pending, { resolve, reject }))
+  return pending
+}
+
+describe('App: what was sent is not forgotten on changing screen', () => {
+  const changeFade = (value) => fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value } })
+  const save = () => screen.getByRole('button', { name: 'Save settings' })
+
+  it('sends one settings save at a time, and keeps what was edited meanwhile', async () => {
+    const first = held()
+    config.update.mockReturnValueOnce(first.promise).mockImplementation(async sent => sent)
+    await connected()
+    await nav(/Settings|Config/)
+    changeFade('20')
+    await userEvent.click(save())
+
+    await nav(/Alarms/)
+    await nav(/Settings|Config/)
+
+    expect(save()).toBeDisabled()
+    changeFade('50')
+    await userEvent.click(save())
+    expect(config.update).toHaveBeenCalledTimes(1)
+
+    await act(async () => first.resolve(fixtures.config({ sleepMinutes: 20 })))
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('50')
+    await userEvent.click(save())
+    expect(config.update).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument()
+  })
+
+  it('shows a failed save\'s field errors after coming back', async () => {
+    const first = held()
+    config.update.mockReturnValue(first.promise)
+    await connected()
+    await nav(/Settings|Config/)
+    changeFade('20')
+    await userEvent.click(save())
+    await nav(/Alarms/)
+
+    await act(async () => first.reject(httpError(400, 'Validation failed', { fields: { sleepMinutes: 'no' } })))
+    await nav(/Settings|Config/)
+
+    expect(screen.getByText('Sleep fade length: no')).toBeInTheDocument()
+  })
+
+  it('never puts a late read of the settings over a newer save', async () => {
+    const late = held()
+    users.me.mockRejectedValueOnce(httpError(503))
+    await act(async () => renderApp())
+    const retry = await screen.findByRole('button', { name: /try again/i })
+    await nav(/Settings|Config/)
+    await userEvent.click(screen.getByRole('button', { name: 'Load settings again' }))
+    await screen.findByLabelText(/Fade Duration/)
+
+    // The toast from the first failure is still up, and reads again while a save is on its way.
+    const first = held()
+    config.update.mockReturnValue(first.promise)
+    changeFade('20')
+    await userEvent.click(save())
+    config.get.mockReturnValueOnce(late.promise)
+    await userEvent.click(retry)
+    await act(async () => first.resolve(fixtures.config({ sleepMinutes: 20 })))
+    await act(async () => late.resolve(fixtures.config({ sleepMinutes: 5 })))
+
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('20')
+  })
+
+  it.each([
+    ['Stop', () => alarms.stop, /^Stop 07:00/],
+    ['Snooze', () => alarms.snooze, /^Snooze 07:00/],
+  ])('keeps %s disabled, and sent once, until it is answered', async (_, call, name) => {
+    call().mockReturnValue(new Promise(() => {}))
+    await connected(fixtures.liveState({ wakes: [{ alarmId: 7, ...fixtures.session() }] }))
+    await userEvent.click(screen.getByRole('button', { name }))
+
+    await nav(/Alarms/)
+    await nav(/Transitions/)
+
+    expect(screen.getByRole('button', { name })).toBeDisabled()
+    expect(call()).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a switch disabled until the server answers, then shows the answer', async () => {
+    const first = held()
+    alarms.toggleEnabled.mockReturnValue(first.promise)
+    await connected()
+    await nav(/Alarms/)
+    await userEvent.click(screen.getByRole('checkbox'))
+
+    await nav(/Transitions/)
+    await nav(/Alarms/)
+    expect(screen.getByRole('checkbox')).toBeDisabled()
+    expect(screen.getByRole('checkbox')).toBeChecked()
+
+    alarms.list.mockReturnValue(new Promise(() => {}))
+    await act(async () => first.resolve(fixtures.alarm({ enabled: false })))
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+    expect(screen.getByRole('checkbox')).toBeEnabled()
+  })
+
+  it('takes a deleted alarm off, and adds a created one, on the server\'s word', async () => {
+    alarms.delete.mockResolvedValue(null)
+    alarms.create.mockResolvedValue(fixtures.alarm({ id: 9, wakeTime: '09:00:00' }))
+    await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    await nav(/Alarms/)
+    alarms.list.mockReturnValue(new Promise(() => {}))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add alarm' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Mon' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('09:00')).toBeInTheDocument()
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Edit alarm' })[0])
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(screen.queryByText('07:00')).not.toBeInTheDocument()
+  })
+
+  it('confirms alerts again when Settings opens and when live updates reconnect', async () => {
+    notifications.key.mockResolvedValue({ key: 'k' })
+    refreshAlerts.mockImplementation(async (readKey) => {
+      await readKey()
+      return null
+    })
+    await connected()
+    await waitFor(() => expect(refreshAlerts).toHaveBeenCalledTimes(1))
+
+    await nav(/Settings|Config/)
+    expect(refreshAlerts).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+
+    refreshAlerts.mockImplementation(async (readKey) => {
+      await readKey()
+      return 'https://push/1'
+    })
+    vi.useFakeTimers()
+    act(() => stream().fail())
+    expect(refreshAlerts).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    vi.useRealTimers()
+    await act(async () => stream().emit('state', fixtures.liveState()))
+
+    expect(refreshAlerts).toHaveBeenCalledTimes(3)
+    expect(screen.getByText('Alerts are on for this device.')).toBeInTheDocument()
+  })
+
+  it('never puts a late read of the alarms over a change confirmed since', async () => {
+    const change = held()
+    const late = held()
+    users.me.mockRejectedValueOnce(httpError(503))
+    alarms.toggleEnabled.mockReturnValue(change.promise)
+    await act(async () => renderApp())
+    await waitFor(() => expect(stream()).toBeDefined())
+    // The first state reads the list again, though the load failed.
+    await act(async () => stream().emit('state', fixtures.liveState()))
+    await nav(/Alarms/)
+    await userEvent.click(screen.getByRole('checkbox'))
+    alarms.list.mockReturnValueOnce(late.promise).mockReturnValue(new Promise(() => {}))
+    await userEvent.click(screen.getByRole('button', { name: /try again/i }))
+
+    await act(async () => change.resolve(fixtures.alarm({ enabled: false })))
+    await act(async () => late.resolve([fixtures.alarm()]))
+
+    expect(screen.getByRole('checkbox')).not.toBeChecked()
+  })
+
+  it('keeps the alerts button busy across screens', async () => {
+    turnOnAlerts.mockReturnValue(new Promise(() => {}))
+    notifications.key.mockResolvedValue({ key: 'k' })
+    await connected()
+    await nav(/Settings|Config/)
+    await userEvent.click(await screen.findByRole('button', { name: /Turn on alerts/ }))
+
+    await nav(/Alarms/)
+    await nav(/Settings|Config/)
+
+    expect(screen.getByRole('button', { name: /Turn on alerts/ })).toBeDisabled()
+    expect(turnOnAlerts).toHaveBeenCalledTimes(1)
   })
 })

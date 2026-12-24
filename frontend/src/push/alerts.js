@@ -53,13 +53,14 @@ async function register(key) {
     await subscription.unsubscribe();
     subscription = null;
   }
-  if (mine !== generation) return;
+  if (mine !== generation) return null;
   subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
   if (mine !== generation) {
     await subscription.unsubscribe();
-    return;
+    return null;
   }
   await notifications.subscribe(subscription.toJSON());
+  return mine === generation ? subscription.endpoint : null;
 }
 
 async function currentSubscription() {
@@ -78,19 +79,24 @@ async function dropSubscription() {
     notifications.unsubscribe(subscription.endpoint),
     subscription.unsubscribe(),
   ]);
-  const failed = results.find(result => result.status === 'rejected');
-  if (failed) throw failed.reason;
+  const failed = results.filter(result => result.status === 'rejected');
+  if (failed.length) {
+    const error = failed[0].reason;
+    // Alerts can still arrive only if neither the server nor the browser let go.
+    error.stillOn = failed.length === results.length;
+    throw error;
+  }
 }
 
 /**
  * Asks for permission and registers this device with the server. Call it straight from a tap, with the
- * key already read: an iPhone only asks from a tap. Resolves to false if permission was not given.
+ * key already read: an iPhone only asks from a tap. Resolves to false if permission was not given, and
+ * otherwise to the endpoint the server confirmed, or null if alerts were turned off meanwhile.
  */
 export async function turnOnAlerts(key) {
   if (await Notification.requestPermission() !== 'granted') return false;
   localStorage.removeItem(OFF_KEY);
-  await register(key);
-  return true;
+  return register(key);
 }
 
 /** Stops alerts to this device until somebody turns them on again. */
@@ -104,19 +110,13 @@ export async function signOutAlerts() {
   await dropSubscription();
 }
 
-/** True when this browser already holds a push subscription. */
-export async function isSubscribed() {
-  if (alertSupport() !== 'ok' || Notification.permission !== 'granted') return false;
-  return Boolean(await currentSubscription());
-}
-
 /**
- * Tells the server again about a device where alerts were already allowed, so that a server that has lost
- * the subscription gets it back without anyone having to notice. Asks nothing of the user.
+ * Tells the server again about a device where alerts were already allowed, asking nothing of the user.
+ * Resolves to the endpoint the server confirmed, or to null if there was none to confirm.
  */
-export async function refreshAlerts() {
-  if (localStorage.getItem(OFF_KEY) || alertSupport() !== 'ok' || Notification.permission !== 'granted') return;
+export async function refreshAlerts(readKey) {
+  if (localStorage.getItem(OFF_KEY) || alertSupport() !== 'ok' || Notification.permission !== 'granted') return null;
   const mine = generation;
-  const { key } = await notifications.key();
-  if (key && mine === generation) await register(key);
+  const key = await readKey();
+  return key && mine === generation ? register(key) : null;
 }

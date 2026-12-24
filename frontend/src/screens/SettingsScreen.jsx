@@ -7,7 +7,6 @@ import Choices from '../settings/Choices.jsx';
 import FadeSettings from '../settings/FadeSettings.jsx';
 import AlertsSection from '../settings/AlertsSection.jsx';
 import SaveBar from '../settings/SaveBar.jsx';
-import { useSaveSettings } from '../settings/useSaveSettings.js';
 
 function HealthPill({ username }) {
   const [status, setStatus] = useState('checking');
@@ -36,10 +35,10 @@ function HealthPill({ username }) {
 }
 
 // PUT replaces everything, so there is nothing to edit until the settings have been read.
-function Settings({ config, draft, setDraft, onSaved, banners }) {
+function Settings({ config, draft, settings, banners }) {
   const { catalogue, reload } = useCatalogue();
   useCatalogueRecovery(catalogue, banners, reload);
-  const { fields, saving, change, discard, save } = useSaveSettings({ config, draft, setDraft, onSaved });
+  const { fields, saving, change, discard, save } = settings;
   const cfg = draft ?? config;
 
   return (
@@ -55,7 +54,7 @@ function Settings({ config, draft, setDraft, onSaved, banners }) {
   );
 }
 
-export default function SettingsScreen({ config, draft, setDraft, onSaved, onReload, currentUser, onLogout, banners = [] }) {
+export default function SettingsScreen({ config, draft, settings, alerts, onReload, currentUser, onLogout, banners = [] }) {
   return (
     <>
       <div className="header">
@@ -69,7 +68,7 @@ export default function SettingsScreen({ config, draft, setDraft, onSaved, onRel
       </div>
 
       {config ? (
-        <Settings config={config} draft={draft} setDraft={setDraft} onSaved={onSaved} banners={banners} />
+        <Settings config={config} draft={draft} settings={settings} banners={banners} />
       ) : (
         <div className="config-section">
           <p className="note">Your settings could not be loaded, so they cannot be changed yet.</p>
@@ -77,7 +76,7 @@ export default function SettingsScreen({ config, draft, setDraft, onSaved, onRel
         </div>
       )}
 
-      <AlertsSection />
+      <AlertsSection alerts={alerts} />
 
       <div className="config-section last-section">
         <button type="button" className="btn btn-ghost btn-wide" onClick={onLogout}>Sign Out</button>

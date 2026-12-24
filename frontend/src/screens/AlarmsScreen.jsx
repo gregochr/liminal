@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { alarms as alarmsApi } from '../api.js';
 import { DAYS, dayShort, dayFull } from '../constants.js';
-import { useNotify } from '../notify/useNotify.js';
 import { useCatalogue } from '../live/useCatalogue.js';
 import AlarmForm from '../alarms/AlarmForm.jsx';
 import AlarmNotes from '../alarms/AlarmNotes.jsx';
 import { wakeLabel } from '../alarms/wakeLabel.js';
+import { alarmKey } from '../alarms/useAlarmActions.js';
 
 function daysOf(alarm) {
   return alarm.alarmType === 'ONE_OFF' ? [alarm.date || 'One-off'] : [...new Set(alarm.days ?? [])];
@@ -39,7 +38,7 @@ function Recurrence({ alarm }) {
   );
 }
 
-function AlarmCard({ alarm, config, catalogue, onEdit, onToggle }) {
+function AlarmCard({ alarm, config, catalogue, busy, onEdit, onToggle }) {
   return (
     <div className="alarm-entry">
       <div className={`alarm-card${alarm.enabled ? '' : ' disabled'}`}>
@@ -69,6 +68,7 @@ function AlarmCard({ alarm, config, catalogue, onEdit, onToggle }) {
               <input
                 type="checkbox"
                 checked={alarm.enabled}
+                disabled={busy}
                 onChange={() => onToggle(alarm)}
               />
               <span className="toggle-track" />
@@ -89,23 +89,12 @@ function AlarmCard({ alarm, config, catalogue, onEdit, onToggle }) {
   );
 }
 
-export default function AlarmsScreen({ alarmList, onRefresh, config, setScreen }) {
-  // null: closed. { alarm: null }: a new alarm.
+export default function AlarmsScreen({ alarmList, config, setScreen, actions }) {
+  // null: closed. { id: null }: a new alarm.
   const [editing, setEditing] = useState(null);
   const { catalogue } = useCatalogue();
-  const notify = useNotify();
-
-  const toggleAlarm = async ({ id, enabled }) => {
-    try {
-      await alarmsApi.toggleEnabled(id, !enabled);
-      onRefresh();
-    } catch (error) {
-      // The checkbox is controlled by alarm.enabled, so it has already snapped back.
-      notify.actionFailed(`Couldn't turn the alarm ${enabled ? 'off' : 'on'}`, error, {
-        consequence: `The alarm is still ${enabled ? 'on' : 'off'}.`,
-      });
-    }
-  };
+  // Looked up each time, so that the form never sends back what has since been changed.
+  const edited = alarmList.find(alarm => alarm.id === editing?.id) ?? null;
 
   const groups = groupByDay(alarmList);
 
@@ -125,7 +114,7 @@ export default function AlarmsScreen({ alarmList, onRefresh, config, setScreen }
           <span className="section-title">Wake Up Alarms</span>
           <div className="add-row">
             <div className="btn-hint-inline">Add alarm</div>
-            <button type="button" className="add-btn" onClick={() => setEditing({ alarm: null })} aria-label="Add alarm">
+            <button type="button" className="add-btn" onClick={() => setEditing({ id: null })} aria-label="Add alarm">
               <svg width="14" height="14" fill="none" stroke="white" strokeWidth="2.5" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 5v14M5 12h14"/>
               </svg>
@@ -149,21 +138,22 @@ export default function AlarmsScreen({ alarmList, onRefresh, config, setScreen }
                 alarm={alarm}
                 config={config}
                 catalogue={catalogue}
-                onEdit={chosen => setEditing({ alarm: chosen })}
-                onToggle={toggleAlarm}
+                busy={actions.busy.has(alarmKey(alarm))}
+                onEdit={chosen => setEditing({ id: chosen.id })}
+                onToggle={actions.toggle}
               />
             ))}
           </div>
         ))}
       </div>
 
-      {editing && (
+      {editing && (editing.id === null || edited) && (
         <AlarmForm
-          alarm={editing.alarm}
+          alarm={edited}
           config={config}
           catalogue={catalogue}
+          actions={actions}
           onClose={() => setEditing(null)}
-          onSaved={onRefresh}
           onChangeSettings={() => { setEditing(null); setScreen('config'); }}
         />
       )}

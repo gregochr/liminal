@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { alertSupport, turnOnAlerts, turnOffAlerts, signOutAlerts, isSubscribed, refreshAlerts } from './alerts.js'
+import { alertSupport, turnOnAlerts, turnOffAlerts, signOutAlerts, refreshAlerts } from './alerts.js'
 import { notifications } from '../api.js'
 
 vi.mock('../api.js', () => ({ notifications: { key: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() } }))
 
 // "AQID" is the bytes 1, 2, 3; "-_8" uses the URL alphabet and needs padding.
 const KEY = 'AQID'
+const readKey = async () => (await notifications.key()).key
 const bytes = (...values) => new Uint8Array(values).buffer
 
 let subscription
@@ -73,7 +74,7 @@ describe('turnOnAlerts', () => {
   it('subscribes with the server key and tells the server', async () => {
     browser({ permission: 'default' })
 
-    await expect(turnOnAlerts(KEY)).resolves.toBe(true)
+    await expect(turnOnAlerts(KEY)).resolves.toBe('https://push/1')
 
     expect(pushManager.subscribe).toHaveBeenCalledExactlyOnceWith({
       userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]),
@@ -130,27 +131,12 @@ describe('turnOnAlerts', () => {
   })
 })
 
-describe('isSubscribed', () => {
-  it.each([
-    [{}, true, true],
-    [{}, false, false],
-    [{ permission: 'default' }, true, false],
-    [{ permission: 'denied' }, true, false],
-    [{ worker: false }, true, false],
-  ])('%o with a subscription %s is %s', async (setup, has, expected) => {
-    browser(setup)
-    subscription = has ? sub(bytes(1, 2, 3)) : null
-
-    await expect(isSubscribed()).resolves.toBe(expected)
-  })
-})
-
 describe('refreshAlerts', () => {
-  it('tells the server again, asking nothing', async () => {
+  it('tells the server again, asking nothing, and gives the endpoint it confirmed', async () => {
     browser()
     subscription = sub(bytes(1, 2, 3))
 
-    await refreshAlerts()
+    await expect(refreshAlerts(readKey)).resolves.toBe('https://push/1')
 
     expect(notifications.subscribe).toHaveBeenCalledTimes(1)
     expect(Notification.requestPermission).not.toHaveBeenCalled()
@@ -160,22 +146,43 @@ describe('refreshAlerts', () => {
     [{ permission: 'default' }],
     [{ permission: 'denied' }],
     [{ missing: ['PushManager'] }],
-  ])('does nothing for %o', async (setup) => {
+  ])('confirms nothing for %o', async (setup) => {
     browser(setup)
 
-    await refreshAlerts()
+    await expect(refreshAlerts(readKey)).resolves.toBeNull()
 
     expect(notifications.key).not.toHaveBeenCalled()
     expect(notifications.subscribe).not.toHaveBeenCalled()
   })
 
-  it('does nothing when the server has no key', async () => {
+  it('confirms nothing when the server has no key', async () => {
     browser()
     notifications.key.mockResolvedValue({ key: null })
 
-    await refreshAlerts()
+    await expect(refreshAlerts(readKey)).resolves.toBeNull()
 
     expect(notifications.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('fails when the server does not take the subscription', async () => {
+    browser()
+    notifications.subscribe.mockRejectedValue(new Error('down'))
+
+    await expect(refreshAlerts(readKey)).rejects.toThrow('down')
+    await expect(turnOnAlerts(KEY)).rejects.toThrow('down')
+  })
+
+  it('confirms nothing if alerts are turned off while the server is being told', async () => {
+    browser()
+    let answer
+    notifications.subscribe.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    const refreshing = refreshAlerts(readKey)
+    await vi.waitFor(() => expect(notifications.subscribe).toHaveBeenCalledTimes(1))
+
+    await turnOffAlerts()
+    answer()
+
+    await expect(refreshing).resolves.toBeNull()
   })
 })
 
@@ -208,8 +215,17 @@ describe.each([
     subscription = sub(bytes(1, 2, 3))
     notifications.unsubscribe.mockRejectedValue(new Error('down'))
 
-    await expect(drop()).rejects.toThrow('down')
+    await expect(drop()).rejects.toMatchObject({ message: 'down', stillOn: false })
     expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('says alerts can still arrive when neither let go', async () => {
+    browser()
+    subscription = sub(bytes(1, 2, 3))
+    subscription.unsubscribe.mockRejectedValue(new Error('stuck'))
+    notifications.unsubscribe.mockRejectedValue(new Error('down'))
+
+    await expect(drop()).rejects.toMatchObject({ stillOn: true })
   })
 
   it.each([
@@ -230,11 +246,11 @@ describe('after alerts are turned off', () => {
     browser()
     await turnOffAlerts()
 
-    await refreshAlerts()
+    await refreshAlerts(readKey)
     expect(notifications.subscribe).not.toHaveBeenCalled()
 
     await turnOnAlerts(KEY)
-    await refreshAlerts()
+    await refreshAlerts(readKey)
     expect(notifications.subscribe).toHaveBeenCalledTimes(2)
   })
 
@@ -242,7 +258,7 @@ describe('after alerts are turned off', () => {
     browser()
     await signOutAlerts()
 
-    await refreshAlerts()
+    await expect(refreshAlerts(readKey)).resolves.toBe('https://push/1')
 
     expect(notifications.subscribe).toHaveBeenCalledTimes(1)
   })
@@ -259,7 +275,7 @@ describe('a registration on its way when the user signs out', () => {
     browser()
     const key = held()
     notifications.key.mockReturnValue(key.promise)
-    const refreshing = refreshAlerts()
+    const refreshing = refreshAlerts(readKey)
 
     await signOutAlerts()
     key.release({ key: KEY })
@@ -273,7 +289,7 @@ describe('a registration on its way when the user signs out', () => {
     browser()
     const existing = held()
     pushManager.getSubscription.mockReturnValueOnce(existing.promise)
-    const refreshing = refreshAlerts()
+    const refreshing = refreshAlerts(readKey)
     await vi.waitFor(() => expect(pushManager.getSubscription).toHaveBeenCalledTimes(1))
 
     await signOutAlerts()
@@ -288,7 +304,7 @@ describe('a registration on its way when the user signs out', () => {
     browser()
     const made = held()
     pushManager.subscribe.mockReturnValue(made.promise)
-    const refreshing = refreshAlerts()
+    const refreshing = refreshAlerts(readKey)
     await vi.waitFor(() => expect(pushManager.subscribe).toHaveBeenCalledTimes(1))
     const late = sub(bytes(1, 2, 3))
 

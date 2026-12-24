@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { alarms as alarmsApi } from '../api.js';
+import { useEffect, useRef, useState } from 'react';
 import { DAYS, dayShort } from '../constants.js';
-import { useNotify } from '../notify/useNotify.js';
 import Modal from '../components/Modal.jsx';
 import AlarmNotes from './AlarmNotes.jsx';
 import WakeSetting from './WakeSetting.jsx';
 import { alarmProblems } from './rules.js';
+import { alarmKey } from './useAlarmActions.js';
 
 const FIELD_NAMES = {
   wakeTime: 'Time',
@@ -118,49 +117,37 @@ function WhenFields({ values, set }) {
 }
 
 /** Add or edit one alarm. `alarm` is null for a new one. */
-export default function AlarmForm({ alarm, config, catalogue, onClose, onSaved, onChangeSettings }) {
+export default function AlarmForm({ alarm, config, catalogue, actions, onClose, onChangeSettings }) {
   const [values, setValues] = useState(() => initialValues(alarm));
   const [problems, setProblems] = useState({});
-  const [saving, setSaving] = useState(false);
-  const notify = useNotify();
+  const saving = actions.busy.has(alarmKey(alarm));
+  // An answer that arrives after the form has gone must not close whatever is open by then.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   const set = (name, value) => {
     setProblems({});
     setValues(prev => ({ ...prev, [name]: value }));
   };
 
-  const send = async (call, title, consequence) => {
-    setSaving(true);
-    try {
-      await call();
-      onClose();
-      onSaved();
-    } catch (error) {
-      // The form stays open with what was typed; the server's field errors show beside the toast.
-      setProblems(error.fields ?? {});
-      notify.actionFailed(title, error, { consequence });
-    } finally {
-      setSaving(false);
-    }
+  // The form stays open with what was typed when the server refuses; its field errors show beside the toast.
+  const finish = (result) => {
+    if (!result || !open.current) return;
+    if (result.ok) onClose();
+    else setProblems(result.fields ?? {});
   };
 
   const save = async () => {
     const found = alarmProblems(values);
     setProblems(found);
     if (Object.keys(found).length) return;
-    const body = toBody(values, alarm);
-    await send(
-      () => (alarm ? alarmsApi.update(alarm.id, body) : alarmsApi.create(body)),
-      "Couldn't save the alarm",
-      alarm ? 'Your changes were not saved.' : 'The alarm was not created.',
-    );
+    finish(await actions.save(alarm, toBody(values, alarm)));
   };
 
-  const remove = () => send(
-    () => alarmsApi.delete(alarm.id),
-    "Couldn't delete the alarm",
-    'The alarm is still scheduled.',
-  );
+  const remove = async () => finish(await actions.remove(alarm));
 
   return (
     <Modal title={alarm ? 'Edit Alarm' : 'New Alarm'} onClose={onClose}>

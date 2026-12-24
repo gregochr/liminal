@@ -2,8 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AlarmsScreen from './AlarmsScreen.jsx'
+import { useAlarmActions } from '../alarms/useAlarmActions.js'
 import { alarms as alarmsApi, catalogue as catalogueApi } from '../api.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
+import NotifyProvider from '../notify/NotifyProvider.jsx'
 import { alarm, catalogue, config } from '../test/fixtures.js'
 
 vi.mock('../api.js', () => ({
@@ -14,10 +16,12 @@ vi.mock('../api.js', () => ({
 const onRefresh = vi.fn()
 const setScreen = vi.fn()
 
+function Screen(props) {
+  return <AlarmsScreen {...props} actions={useAlarmActions(onRefresh)} />
+}
+
 function show(alarmList = [], cfg = config()) {
-  renderWithNotify(
-    <AlarmsScreen alarmList={alarmList} onRefresh={onRefresh} config={cfg} setScreen={setScreen} />,
-  )
+  renderWithNotify(<Screen alarmList={alarmList} config={cfg} setScreen={setScreen} />)
 }
 
 const press = (name) => userEvent.click(screen.getByRole('button', { name }))
@@ -352,5 +356,69 @@ describe('AlarmsScreen: alarms with parts missing', () => {
 
     await waitFor(() => expect(alarmsApi.update).toHaveBeenCalledTimes(1))
     expect(alarmsApi.update.mock.calls[0][1]).toMatchObject({ date: null, days: ['SUNDAY'] })
+  })
+})
+
+describe('AlarmsScreen: one change to an alarm at a time', () => {
+  const held = () => {
+    let release
+    const promise = new Promise(resolve => { release = resolve })
+    return { promise, release }
+  }
+
+  it('will not send a second save for an alarm whose form was closed mid-save', async () => {
+    const answer = held()
+    alarmsApi.update.mockReturnValue(answer.promise)
+    show([alarm()])
+    await press('Edit alarm')
+    await press('Save')
+    await press('Cancel')
+
+    await press('Edit alarm')
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { hidden: true })).toBeDisabled()
+    await act(async () => answer.release({}))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(alarmsApi.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not close a form opened since when a late answer arrives', async () => {
+    const answer = held()
+    alarmsApi.create.mockReturnValue(answer.promise)
+    show([alarm()])
+    await press('Add alarm')
+    await press('Mon')
+    await press('Save')
+    await press('Cancel')
+    await press('Edit alarm')
+
+    await act(async () => answer.release({ id: 9 }))
+
+    expect(screen.getByRole('dialog', { name: 'Edit Alarm' })).toBeInTheDocument()
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a second tap on a switch before the first is answered', async () => {
+    alarmsApi.toggleEnabled.mockReturnValue(new Promise(() => {}))
+    show([alarm()])
+    const box = screen.getByRole('checkbox')
+
+    await userEvent.click(box)
+    await userEvent.click(box)
+
+    expect(box).toBeChecked()
+    expect(box).toBeDisabled()
+    expect(alarmsApi.toggleEnabled).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a form whose alarm has gone', async () => {
+    const view = renderWithNotify(<Screen alarmList={[alarm()]} config={config()} setScreen={setScreen} />)
+    await press('Edit alarm')
+
+    view.rerender(<NotifyProvider><Screen alarmList={[]} config={config()} setScreen={setScreen} /></NotifyProvider>)
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

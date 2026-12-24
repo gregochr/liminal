@@ -6,6 +6,7 @@ import { sleep as sleepApi, alarms as alarmsApi } from '../api.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
 import { config, liveState, session, alarm } from '../test/fixtures.js'
 import { clockTime } from '../session/text.js'
+import { useSessionActions } from '../session/useSessionActions.js'
 
 vi.mock('../api.js', () => ({
   sleep: { start: vi.fn(), stop: vi.fn() },
@@ -15,8 +16,12 @@ vi.mock('../api.js', () => ({
 const alarmList = [alarm({ id: 7 }), alarm({ id: 8, wakeTime: '08:15:00' })]
 const wake = (id, over) => ({ alarmId: id, ...session({ targetVolume: 60, ...over }) })
 
+function Screen(props) {
+  return <TransitionsScreen {...props} actions={useSessionActions()} />
+}
+
 function show(state, { down = false, cfg = config(), list = alarmList } = {}) {
-  return renderWithNotify(<TransitionsScreen live={{ state, down }} config={cfg} alarmList={list} />)
+  return renderWithNotify(<Screen live={{ state, down }} config={cfg} alarmList={list} />)
 }
 
 const press = (name) => userEvent.click(screen.getByRole('button', { name }))

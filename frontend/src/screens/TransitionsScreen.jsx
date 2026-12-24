@@ -1,6 +1,5 @@
 import SleepCard from '../session/SleepCard.jsx';
 import { SnoozeCard, WakeCard } from '../session/WakeCards.jsx';
-import { useSessionActions } from '../session/useSessionActions.js';
 import { sleepTitle, wakeTitle } from '../session/text.js';
 
 function announcement(state) {
@@ -21,8 +20,7 @@ function IdleWake({ text }) {
   );
 }
 
-export default function TransitionsScreen({ live, config, alarmList }) {
-  const actions = useSessionActions();
+export default function TransitionsScreen({ live, config, alarmList, actions }) {
   const { busy } = actions;
   const { state, down } = live;
   const wakes = state?.wakes ?? [];

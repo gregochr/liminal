@@ -1,5 +1,3 @@
-import { useAlerts } from './useAlerts.js';
-
 const PROBLEMS = {
   install: 'To get alerts on this iPhone, add Liminal to the home screen (Share, then Add to Home Screen) and open it from there.',
   unsupported: 'This browser cannot receive alerts.',
@@ -12,9 +10,7 @@ function status({ key, support, on }) {
   return on ? 'Alerts are on for this device.' : 'Alerts are not on for this device.';
 }
 
-export default function AlertsSection() {
-  const alerts = useAlerts();
-
+export default function AlertsSection({ alerts }) {
   return (
     <div className="config-section">
       <div className="section-title">Notifications</div>

@@ -5,7 +5,9 @@ import userEvent from '@testing-library/user-event'
 import SettingsScreen from './SettingsScreen.jsx'
 import NotifyProvider from '../notify/NotifyProvider.jsx'
 import { config as configApi, catalogue as catalogueApi, health, notifications } from '../api.js'
-import { alertSupport, isSubscribed, turnOffAlerts, turnOnAlerts } from '../push/alerts.js'
+import { alertSupport, refreshAlerts, turnOffAlerts, turnOnAlerts } from '../push/alerts.js'
+import { useSaveSettings } from '../settings/useSaveSettings.js'
+import { useAlerts } from '../settings/useAlerts.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
 import { catalogue, config } from '../test/fixtures.js'
 
@@ -15,26 +17,35 @@ vi.mock('../api.js', () => ({
   health: { check: vi.fn() },
   notifications: { key: vi.fn(), test: vi.fn() },
 }))
-vi.mock('../push/alerts.js', () => ({ alertSupport: vi.fn(), isSubscribed: vi.fn(), turnOnAlerts: vi.fn(), turnOffAlerts: vi.fn() }))
+vi.mock('../push/alerts.js', () => ({ alertSupport: vi.fn(), refreshAlerts: vi.fn(), turnOnAlerts: vi.fn(), turnOffAlerts: vi.fn() }))
 
 const onSaved = vi.fn()
 const onReload = vi.fn()
 const onLogout = vi.fn()
 
-function Harness({ cfg }) {
+function Harness({ cfg, ...props }) {
   const [draft, setDraft] = useState(null)
+  const settings = useSaveSettings({ config: cfg, draft, setDraft, onSaved })
+  const alerts = useAlerts(true, false)
   return (
     <SettingsScreen
       config={cfg}
       draft={draft}
-      setDraft={setDraft}
-      onSaved={onSaved}
+      settings={settings}
+      alerts={alerts}
       onReload={onReload}
       currentUser={{ username: 'chris' }}
       onLogout={onLogout}
+      {...props}
     />
   )
 }
+
+// What the server confirms, if anything, when alerts are checked.
+const confirms = (endpoint) => refreshAlerts.mockImplementation(async (readKey) => {
+  await readKey()
+  return endpoint
+})
 
 // The pickers wait for the catalogue: until it is read, nothing in them can be changed.
 async function show(cfg = config()) {
@@ -55,7 +66,7 @@ beforeEach(() => {
   health.check.mockResolvedValue('ok')
   notifications.key.mockResolvedValue({ key: 'vapid' })
   alertSupport.mockReturnValue('ok')
-  isSubscribed.mockResolvedValue(false)
+  confirms(null)
   configApi.update.mockImplementation(async sent => sent)
 })
 
@@ -381,7 +392,7 @@ describe('SettingsScreen: alerts', () => {
   })
 
   it('turns alerts on for this device with the server key', async () => {
-    turnOnAlerts.mockResolvedValue(true)
+    turnOnAlerts.mockResolvedValue('https://push/1')
     await show()
     expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
 
@@ -409,15 +420,34 @@ describe('SettingsScreen: alerts', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't turn on alerts on this device")
   })
 
-  it('shows that they are already on', async () => {
-    isSubscribed.mockResolvedValue(true)
+  it('shows them on only once the server has confirmed the subscription', async () => {
+    confirms('https://push/1')
     await show()
 
     expect(await screen.findByText('Alerts are on for this device.')).toBeInTheDocument()
   })
 
+  it('offers to turn them on when the server has not confirmed it', async () => {
+    refreshAlerts.mockRejectedValue(httpError(500))
+    await show()
+
+    expect(await screen.findByText("Couldn't confirm alerts with the server")).toBeInTheDocument()
+    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn on alerts on this device' })).toBeInTheDocument()
+  })
+
+  it('stays not on when turning them on was not confirmed', async () => {
+    turnOnAlerts.mockRejectedValue(httpError(500))
+    await show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on alerts on this device' }))
+
+    await screen.findByRole('alert')
+    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+  })
+
   it('turns alerts off for this device', async () => {
-    isSubscribed.mockResolvedValueOnce(true).mockResolvedValue(false)
+    confirms('https://push/1')
     turnOffAlerts.mockResolvedValue(undefined)
     await show()
 
@@ -428,15 +458,18 @@ describe('SettingsScreen: alerts', () => {
     expect(screen.getByRole('button', { name: 'Turn on alerts on this device' })).toBeInTheDocument()
   })
 
-  it('shows them off, and says so, when the server could not be told', async () => {
-    isSubscribed.mockResolvedValueOnce(true).mockResolvedValue(false)
-    turnOffAlerts.mockRejectedValue(httpError(503))
+  it.each([
+    [false, 'Alerts are not on for this device.'],
+    [true, 'Alerts are on for this device.'],
+  ])('after a failed turning off with alerts still arriving %s, says so', async (stillOn, status) => {
+    confirms('https://push/1')
+    turnOffAlerts.mockRejectedValue(httpError(503, undefined, { stillOn }))
     await show()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Turn alerts off' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't finish turning alerts off")
-    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+    expect(screen.getByText(status)).toBeInTheDocument()
   })
 
   it('says when the server has no key, and offers no way to turn them on', async () => {
@@ -454,18 +487,17 @@ describe('SettingsScreen: alerts', () => {
   ])('explains %s', async (support, words) => {
     alertSupport.mockReturnValue(support)
     await show()
-    await waitFor(() => expect(notifications.key).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(notifications.key).toHaveBeenCalled())
 
     expect(screen.getByText(words)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Turn on alerts/ })).not.toBeInTheDocument()
   })
 
-  it('carries on when the key or the subscription cannot be read', async () => {
+  it('carries on when the key cannot be read', async () => {
     notifications.key.mockRejectedValue(httpError(500))
-    isSubscribed.mockRejectedValue(new Error('no'))
     await show()
 
-    expect(await screen.findByText("Couldn't check whether alerts are set up")).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't confirm alerts with the server")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Turn on alerts/ })).not.toBeInTheDocument()
   })
 })
@@ -485,9 +517,7 @@ describe('SettingsScreen: a config with parts missing', () => {
   it('names no user when there is none, and ignores a health answer after leaving', async () => {
     let answer
     health.check.mockReturnValue(new Promise(resolve => { answer = resolve }))
-    const view = renderWithNotify(
-      <SettingsScreen config={null} draft={null} setDraft={() => {}} onSaved={onSaved} onReload={onReload} onLogout={onLogout} />,
-    )
+    const view = renderWithNotify(<Harness cfg={null} currentUser={undefined} />)
     expect(screen.getByRole('button', { name: 'Health Check' })).toBeInTheDocument()
     view.unmount()
 
@@ -502,7 +532,7 @@ describe('SettingsScreen: a service coming back', () => {
   const banner = (kind) => ({ kind, name: null })
   const ui = (banners) => (
     <NotifyProvider>
-      <SettingsScreen config={config()} draft={null} setDraft={() => {}} onSaved={onSaved} onReload={onReload} onLogout={onLogout} banners={banners} />
+      <Harness cfg={config()} banners={banners} />
     </NotifyProvider>
   )
   const flush = () => act(async () => {})
