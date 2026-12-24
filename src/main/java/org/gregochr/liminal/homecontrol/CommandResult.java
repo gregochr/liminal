@@ -38,7 +38,18 @@ public sealed interface CommandResult {
      *
      * @param reason what was seen
      * @param commandId the command's id, or null if none came back
+     * @param ended whether the answer itself said the command had ended, so it can no longer change anything
      */
-    record Unknown(String reason, String commandId) implements CommandResult {
+    record Unknown(String reason, String commandId, boolean ended) implements CommandResult {
+
+        /**
+         * A command that may still be running.
+         *
+         * @param reason what was seen
+         * @param commandId the command's id, or null
+         */
+        public Unknown(String reason, String commandId) {
+            this(reason, commandId, false);
+        }
     }
 }

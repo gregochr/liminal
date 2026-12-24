@@ -7,7 +7,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -18,21 +19,11 @@ import java.util.regex.Pattern;
  */
 final class EventMirror {
 
-    /**
-     * The state at one moment.
-     *
-     * @param epoch the service's run, or null before the first snapshot
-     * @param resources the states by path
-     */
-    record View(String epoch, Map<String, ResourceState> resources) {
-    }
-
     private static final Logger LOG = LoggerFactory.getLogger(EventMirror.class);
     private static final Pattern EVENT_ID = Pattern.compile("[\\x21-\\x7E]{1,128}-[0-9]{1,18}");
 
     private final HomeControlListener listener;
-    private final AtomicReference<View> view = new AtomicReference<>(new View(null, Map.of()));
-    private final AtomicInteger epochChanges = new AtomicInteger();
+    private final AtomicReference<FollowedState> view = new AtomicReference<>(new FollowedState(null, Map.of()));
     private String lastEventId;
     private long lastSeq;
 
@@ -40,12 +31,8 @@ final class EventMirror {
         this.listener = listener;
     }
 
-    View view() {
+    FollowedState view() {
         return view.get();
-    }
-
-    int epochChanges() {
-        return epochChanges.get();
     }
 
     /** What to send as {@code Last-Event-ID}, or null if the next connection must start from a snapshot. */
@@ -59,9 +46,10 @@ final class EventMirror {
      * @param id the last {@code id:} seen on the stream
      * @param data the event's data
      * @param opening whether it is the first event of a connection opened without {@code Last-Event-ID}
+     * @param trusted run once the event is accepted and its state is in place, before any listener hears of it
      * @return false if the stream cannot be trusted any more, so the follower must start again from a snapshot
      */
-    boolean apply(String id, String data, boolean opening) {
+    boolean apply(String id, String data, boolean opening, Runnable trusted) {
         JsonNode event = parse(data);
         String type = event == null ? null : WireReader.text(event, "type");
         String epoch = event == null ? null : WireReader.text(event, "epoch");
@@ -70,15 +58,17 @@ final class EventMirror {
         }
         long seq = event.path("seq").longValue();
         if ("snapshot".equals(type)) {
-            return snapshot(id, epoch, seq, event.path("data"));
+            return snapshot(id, epoch, seq, event.path("data"), trusted);
         }
         if (opening || !epoch.equals(view().epoch())) {
             return broken();
         }
-        if (seq > lastSeq) {
+        if (seq <= lastSeq) {
+            trusted.run();
+        } else {
             lastSeq = seq;
             lastEventId = valid(id);
-            deliver(type, WireReader.text(event, "resource"), event.path("data"));
+            deliver(type, WireReader.text(event, "resource"), event.path("data"), trusted);
         }
         return true;
     }
@@ -97,42 +87,47 @@ final class EventMirror {
         }
     }
 
-    private boolean snapshot(String id, String epoch, long seq, JsonNode data) {
+    private boolean snapshot(String id, String epoch, long seq, JsonNode data, Runnable trusted) {
         Map<String, ResourceState> resources = WireReader.resources(data.path("resources"));
         if (resources == null) {
             return broken();
         }
         String previous = view().epoch();
-        view.set(new View(epoch, Map.copyOf(resources)));
+        view.set(new FollowedState(epoch, resources));
         lastSeq = seq;
         lastEventId = valid(id);
+        trusted.run();
         if (previous != null && !previous.equals(epoch)) {
-            epochChanges.incrementAndGet();
             tell(() -> listener.onEpochChange(previous, epoch));
         }
         tell(() -> listener.onSnapshot(view().resources()));
         return true;
     }
 
-    private void deliver(String type, String resource, JsonNode data) {
+    private void deliver(String type, String resource, JsonNode data, Runnable trusted) {
         if ("state".equals(type) && resource != null) {
             ResourceState state = WireReader.resource(data);
             Map<String, ResourceState> changed = new HashMap<>(view().resources());
             changed.put(resource, state);
-            view.set(new View(view().epoch(), Map.copyOf(changed)));
+            view.set(new FollowedState(view().epoch(), changed));
+            trusted.run();
             tell(() -> listener.onState(resource, state));
-        } else if ("command".equals(type)) {
+            return;
+        }
+        trusted.run();
+        if ("command".equals(type)) {
             tell(() -> listener.onCommand(resource, WireReader.outcome(data)));
         } else if ("occurrence".equals(type) && "catalogue-changed".equals(WireReader.text(data, "name"))) {
             tell(listener::onCatalogueChanged);
         }
     }
 
+    /** Runs a listener's hook. Whatever it throws, an error included, stays here: the follower must go on. */
     private void tell(Runnable call) {
-        try {
-            call.run();
-        } catch (RuntimeException e) {
-            LOG.warn("A home-control listener failed", e);
+        FutureTask<Void> task = new FutureTask<>(call, null);
+        task.run();
+        if (task.state() == Future.State.FAILED) {
+            LOG.error("A home-control listener failed", task.exceptionNow());
         }
     }
 

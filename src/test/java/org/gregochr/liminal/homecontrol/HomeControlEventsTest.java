@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,12 +51,17 @@ class HomeControlEventsTest {
         private final BlockingQueue<Integer> armed = new LinkedBlockingQueue<>();
         private final AtomicInteger scheduled = new AtomicInteger();
         private final AtomicInteger cancelled = new AtomicInteger();
+        private volatile int failOnArming;
 
         @Override
         public Runnable schedule(Duration after, Runnable armedTask) {
             delay = after;
             task = armedTask;
-            armed.add(scheduled.incrementAndGet());
+            int count = scheduled.incrementAndGet();
+            armed.add(count);
+            if (count == failOnArming) {
+                throw new AssertionError("connection");
+            }
             return cancelled::incrementAndGet;
         }
 
@@ -80,10 +87,13 @@ class HomeControlEventsTest {
     private static final class Heard implements HomeControlListener {
 
         private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
-        private volatile RuntimeException thrown;
+        private volatile Runnable fail;
+        private final BlockingQueue<Boolean> connectedAtSnapshot = new LinkedBlockingQueue<>();
+        private volatile BooleanSupplier connected = () -> false;
 
         @Override
         public void onSnapshot(Map<String, ResourceState> resources) {
+            connectedAtSnapshot.add(connected.getAsBoolean());
             say("snapshot " + resources.keySet().stream().sorted().toList());
         }
 
@@ -109,8 +119,8 @@ class HomeControlEventsTest {
 
         private void say(String line) {
             lines.add(line);
-            if (thrown != null) {
-                throw thrown;
+            if (fail != null) {
+                fail.run();
             }
         }
 
@@ -138,6 +148,7 @@ class HomeControlEventsTest {
             waits.add(delay);
             release.acquire();
         }, timer);
+        heard.connected = follower::connected;
         follower.start();
         return follower;
     }
@@ -176,7 +187,7 @@ class HomeControlEventsTest {
     }
 
     private Integer volume(String room) {
-        return follower.resource("rooms/" + room).map(state -> state.reported().volume()).orElse(null);
+        return follower.view().resource("rooms/" + room).map(state -> state.reported().volume()).orElse(null);
     }
 
     /** Ends the stream, lets the follower's wait run out, and takes the next connection. */
@@ -191,19 +202,20 @@ class HomeControlEventsTest {
     void everyLineArmsTheSilenceTimerAgainAndTheEndCancelsIt() throws Exception {
         follow(service.url());
         FakeService.Stream stream = service.nextStream();
-        // The connection arms it, and so does the comment the fake service greets with.
-        timer.awaitArmed(2);
+        // The wait for the headers arms it, then the connection, then the comment the fake service greets with.
+        timer.awaitArmed(3);
         assertThat(follower.connected()).as("nothing but a comment has been said").isFalse();
-        assertThat(timer.cancelled).hasValue(1);
+        assertThat(timer.cancelled).hasValue(2);
 
         stream.send(": heartbeat\n");
-        timer.awaitArmed(3);
-        assertThat(timer.cancelled).hasValue(2);
+        timer.awaitArmed(4);
+        assertThat(timer.cancelled).hasValue(3);
+        assertThat(follower.connected()).as("a fresh stream needs its snapshot").isFalse();
 
         stream.end();
         nextWait();
-        assertThat(timer.scheduled).hasValue(3);
-        assertThat(timer.cancelled).hasValue(3);
+        assertThat(timer.scheduled).hasValue(4);
+        assertThat(timer.cancelled).hasValue(4);
     }
 
     @ParameterizedTest
@@ -216,7 +228,7 @@ class HomeControlEventsTest {
 
         nextWait();
 
-        assertThat(follower.state().resources()).isEmpty();
+        assertThat(follower.view().resources()).isEmpty();
         assertThat(heard.lines).isEmpty();
     }
 
@@ -256,8 +268,8 @@ class HomeControlEventsTest {
             release.release();
         }
         assertThat(follower.connected()).isFalse();
-        assertThat(follower.state().resources()).isEmpty();
-        assertThat(follower.resource("rooms/lounge")).isEmpty();
+        assertThat(follower.view().resources()).isEmpty();
+        assertThat(follower.view().resource("rooms/lounge")).isEmpty();
         assertThat(follower.running()).isTrue();
     }
 
@@ -269,7 +281,7 @@ class HomeControlEventsTest {
 
         assertThat(follower.connected()).isTrue();
         assertThat(volume("lounge")).isEqualTo(10);
-        assertThat(follower.state().resources()).containsOnlyKeys("rooms/lounge", "rooms/bed1");
+        assertThat(follower.view().resources()).containsOnlyKeys("rooms/lounge", "rooms/bed1");
         assertThat(stream.request().header("X-Client-Id")).isEqualTo("liminal");
         assertThat(stream.request().header("Accept")).isEqualTo("text/event-stream");
         assertThat(stream.request().header("Last-Event-ID")).isNull();
@@ -372,8 +384,8 @@ class HomeControlEventsTest {
 
         assertThat(heard.next()).isEqualTo("epoch " + EPOCH + " " + NEXT_EPOCH);
         assertThat(heard.next()).isEqualTo("snapshot [rooms/study]");
-        assertThat(follower.state().resources()).containsOnlyKeys("rooms/study");
-        assertThat(follower.epochChanges()).isEqualTo(1);
+        assertThat(follower.view().resources()).containsOnlyKeys("rooms/study");
+        assertThat(follower.view().epoch()).isEqualTo(NEXT_EPOCH);
     }
 
     @Test
@@ -385,7 +397,7 @@ class HomeControlEventsTest {
         second.event(EPOCH + "-9", snapshot(EPOCH, 9, "bed1"));
 
         assertThat(heard.next()).isEqualTo("snapshot [rooms/bed1]");
-        assertThat(follower.epochChanges()).isZero();
+        assertThat(follower.view().epoch()).isEqualTo(EPOCH);
         assertThat(volume("lounge")).isNull();
     }
 
@@ -423,7 +435,7 @@ class HomeControlEventsTest {
 
         assertThat(nextWait()).isEqualTo(Duration.ofSeconds(1));
         assertThat(follower.connected()).isFalse();
-        assertThat(follower.state().resources()).isEmpty();
+        assertThat(follower.view().resources()).isEmpty();
     }
 
     @Test
@@ -500,9 +512,23 @@ class HomeControlEventsTest {
         assertThat(service.requests()).hasSize(2);
     }
 
-    @Test
-    void aListenerThatThrowsDoesNotStopTheFollower() throws Exception {
-        heard.thrown = new IllegalStateException("listener");
+    private static List<Runnable> failures() {
+        return List.of(
+            () -> {
+                throw new IllegalStateException("listener");
+            },
+            () -> {
+                throw new AssertionError("listener");
+            },
+            () -> {
+                throw new StackOverflowError("listener");
+            });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void aListenerThatThrowsEvenAnErrorDoesNotStopTheFollower(int failure) throws Exception {
+        heard.fail = failures().get(failure);
         follow(service.url());
         FakeService.Stream stream = opened("lounge");
 
@@ -510,6 +536,166 @@ class HomeControlEventsTest {
 
         assertThat(heard.next()).isEqualTo("state rooms/lounge 2");
         assertThat(follower.connected()).isTrue();
+        assertThat(follower.running()).isTrue();
+    }
+
+    @Test
+    void anErrorWhileFollowingAConnectionIsFollowedByAnotherConnection() throws Exception {
+        // The second arming is the connection's own, once the headers have come.
+        timer.failOnArming = 2;
+        follow(service.url());
+        service.nextStream();
+
+        assertThat(nextWait()).isEqualTo(Duration.ofSeconds(1));
+        release.release();
+        service.nextStream().event(EPOCH + "-1", snapshot(EPOCH, 1, "lounge"));
+        assertThat(heard.next()).startsWith("snapshot");
+    }
+
+    @Test
+    void aListenerIsToldOfASnapshotByAFollowerThatAlreadyCountsAsConnected() throws Exception {
+        follow(service.url());
+
+        opened("lounge");
+
+        assertThat(heard.connectedAtSnapshot.poll(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void theStateAndTheRunItCameFromAreReadTogether() throws Exception {
+        follow(service.url());
+        assertThat(follower.view()).isEqualTo(new FollowedState(null, Map.of()));
+
+        FakeService.Stream first = opened("lounge");
+
+        FollowedState before = follower.view();
+        assertThat(before.epoch()).isEqualTo(EPOCH);
+        assertThat(before.resources()).containsOnlyKeys("rooms/lounge");
+        reconnect(first).event(NEXT_EPOCH + "-1", snapshot(NEXT_EPOCH, 1, "study"));
+        assertThat(heard.next()).startsWith("epoch");
+        assertThat(heard.next()).isEqualTo("snapshot [rooms/study]");
+        assertThat(follower.view().epoch()).isEqualTo(NEXT_EPOCH);
+        assertThat(follower.view().resources()).containsOnlyKeys("rooms/study");
+        assertThat(before.resources()).containsOnlyKeys("rooms/lounge");
+    }
+
+    /** Sends a comment and waits until the follower has armed its timer for it, so all before it has been read. */
+    private void readUpToHere(FakeService.Stream stream) throws InterruptedException {
+        int armed = timer.scheduled.get();
+        stream.send(": marker\n");
+        timer.awaitArmed(armed + 1);
+    }
+
+    /** A first connection, ended; the second has the service's greeting read and nothing else. */
+    private FakeService.Stream resumed() throws InterruptedException {
+        follow(service.url());
+        FakeService.Stream first = opened("lounge");
+        readUpToHere(first);
+        int armed = timer.scheduled.get();
+        FakeService.Stream second = reconnect(first);
+        // The wait for the headers, the connection and the greeting each arm it.
+        timer.awaitArmed(armed + 3);
+        return second;
+    }
+
+    @Test
+    void aResumedStreamIsNotCurrentUntilTheServiceShowsWhatWasMissed() throws Exception {
+        FakeService.Stream second = resumed();
+        readUpToHere(second);
+        assertThat(follower.connected()).isFalse();
+
+        second.send(": heartbeat\n");
+        readUpToHere(second);
+
+        assertThat(follower.connected()).isTrue();
+    }
+
+    @Test
+    void aReplayedEventMakesAResumedStreamCurrent() throws Exception {
+        FakeService.Stream second = resumed();
+
+        second.event(EPOCH + "-2", event("state", EPOCH, 2, "rooms/lounge", room(2)));
+
+        assertThat(heard.next()).isEqualTo("state rooms/lounge 2");
+        assertThat(follower.connected()).isTrue();
+    }
+
+    @Test
+    void aSnapshotMakesAResumedStreamCurrent() throws Exception {
+        heard.connectedAtSnapshot.clear();
+        FakeService.Stream second = resumed();
+        heard.connectedAtSnapshot.clear();
+
+        second.event(EPOCH + "-9", snapshot(EPOCH, 9, "lounge"));
+
+        assertThat(heard.next()).startsWith("snapshot");
+        assertThat(heard.connectedAtSnapshot.poll(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
+    }
+
+    /** Ends the first stream and makes the next request's headers wait for the test. */
+    private CountDownLatch holdTheResumedHeaders(CountDownLatch asked) throws InterruptedException {
+        follow(service.url());
+        FakeService.Stream first = opened("lounge");
+        readUpToHere(first);
+        CountDownLatch send = new CountDownLatch(1);
+        service.route("GET", "/v1/events", exchange -> {
+            asked.countDown();
+            send.await();
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write(": heartbeat\n: marker\n".getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().flush();
+            new CountDownLatch(1).await();
+        });
+        first.end();
+        nextWait();
+        return send;
+    }
+
+    @Test
+    void aQuietResumedStreamIsWaitedForAsLongAsSilenceIsAllowed() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        CountDownLatch send = holdTheResumedHeaders(asked);
+        int armed = timer.scheduled.get();
+        release.release();
+        assertThat(asked.await(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+        // Nothing has come back, not even headers: only the silence timer limits the wait.
+        timer.awaitArmed(armed + 1);
+        assertThat(timer.delay).isEqualTo(Duration.ofSeconds(45));
+        assertThat(follower.connected()).isFalse();
+        send.countDown();
+
+        timer.awaitArmed(armed + 4);
+        assertThat(follower.connected()).isTrue();
+        assertThat(waits).isEmpty();
+    }
+
+    @Test
+    void headersThatNeverComeAreSilenceLikeAnyOther() throws Exception {
+        CountDownLatch asked = new CountDownLatch(1);
+        holdTheResumedHeaders(asked);
+        int armed = timer.scheduled.get();
+        release.release();
+        assertThat(asked.await(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
+        timer.awaitArmed(armed + 1);
+
+        timer.fire();
+
+        assertThat(nextWait()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(follower.running()).isTrue();
+    }
+
+    @Test
+    void aLineWithNoEndIsNotHeldWithoutLimit() throws Exception {
+        follow(service.url());
+        FakeService.Stream stream = opened("lounge");
+
+        stream.send("data: " + "x".repeat(1_200_000));
+
+        assertThat(nextWait()).isEqualTo(Duration.ofSeconds(1));
+        release.release();
+        assertThat(service.nextStream().request().header("Last-Event-ID")).isNull();
     }
 
     @Test

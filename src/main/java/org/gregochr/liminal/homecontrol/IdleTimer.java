@@ -22,8 +22,12 @@ interface IdleTimer {
 
     /** A timer in real time, on a daemon thread. */
     static IdleTimer realTime() {
-        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1,
-            Thread.ofPlatform().daemon().name("home-control-idle").factory());
+        return on(new ScheduledThreadPoolExecutor(1,
+            Thread.ofPlatform().daemon().name("home-control-idle").factory()));
+    }
+
+    /** A timer on an executor of its own, which {@link #close()} shuts down. */
+    static IdleTimer on(ScheduledThreadPoolExecutor executor) {
         executor.setRemoveOnCancelPolicy(true);
         return new IdleTimer() {
             @Override

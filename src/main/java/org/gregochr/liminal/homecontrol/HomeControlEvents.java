@@ -7,6 +7,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,13 +16,18 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 
 /**
  * Follows one service's {@code GET /v1/events} on a virtual thread of its own, and holds the latest state of every
- * resource. It resumes with {@code Last-Event-ID}, reconnects after 45 s of nothing (the service sends a heartbeat
- * every 15 s) with a wait that doubles from 1 s to 30 s, and replaces its state on a snapshot. A service that is down
- * only means an empty state and {@link #connected()} false; starting never blocks and never fails for it.
+ * resource. It resumes with {@code Last-Event-ID} and replaces its state on a snapshot. It reconnects after 45 s of
+ * nothing, headers included (the service sends a heartbeat every 15 s, and a resumed stream that missed nothing may say
+ * nothing before the first one), with a wait that doubles from 1 s to 30 s. A service that is down only means an empty
+ * state and {@link #connected()} false; starting never blocks and never fails for it.
  *
  * <p>Its state is for showing progress. It is never used to decide what became of a command.
  */
@@ -33,7 +39,7 @@ public final class HomeControlEvents implements AutoCloseable {
     static final Duration HEALTHY_AFTER = Duration.ofSeconds(60);
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeControlEvents.class);
-    private static final Duration HEADERS_TIMEOUT = Duration.ofSeconds(10);
+    private static final String HEARTBEAT = ": heartbeat";
     private static final Duration JOIN_TIMEOUT = Duration.ofSeconds(5);
     private static final int LARGEST_EVENT = 1_048_576;
 
@@ -89,40 +95,22 @@ public final class HomeControlEvents implements AutoCloseable {
     }
 
     /**
-     * The latest state of one resource, as the stream told it.
+     * The latest states and the run they came from, as one value.
      *
-     * @param resource the path
-     * @return the state, or empty if no snapshot has listed it
+     * @return what is held; no epoch and no resources before the first snapshot
      */
-    public Optional<ResourceState> resource(String resource) {
-        return Optional.ofNullable(mirror.view().resources().get(resource));
+    public FollowedState view() {
+        return mirror.view();
     }
 
     /**
-     * Every resource's latest state.
-     *
-     * @return the states; empty before the first snapshot
-     */
-    public ServiceState state() {
-        return new ServiceState(mirror.view().resources());
-    }
-
-    /**
-     * Whether a stream is open and the state is current: after a snapshot, or at once when a stream resumes.
+     * Whether a stream is open and the state is current: after a snapshot, or, on a resumed stream, once the service
+     * has sent a snapshot, a replayed event or a heartbeat.
      *
      * @return false while the service cannot be followed
      */
     public boolean connected() {
         return connected;
-    }
-
-    /**
-     * How often a snapshot has named a new epoch, which means the service restarted.
-     *
-     * @return the count
-     */
-    public int epochChanges() {
-        return mirror.epochChanges();
     }
 
     /** Stops following: ends the connection, wakes the thread and waits for it. */
@@ -156,7 +144,7 @@ public final class HomeControlEvents implements AutoCloseable {
     private void run() {
         boolean down = false;
         while (!stop.stopped()) {
-            Instant opened = connect();
+            Instant opened = connectContained();
             if (stop.stopped()) {
                 return;
             }
@@ -181,6 +169,17 @@ public final class HomeControlEvents implements AutoCloseable {
         }
     }
 
+    /** One connection, with whatever it throws, an error included, kept from ending the follower. */
+    private Instant connectContained() {
+        FutureTask<Instant> connection = new FutureTask<>(this::connect);
+        connection.run();
+        if (connection.state() == Future.State.FAILED) {
+            LOG.error("The {} event stream could not be followed", name, connection.exceptionNow());
+            return null;
+        }
+        return connection.resultNow();
+    }
+
     /** One connection, until it ends; returns when it became current, or null if it never did. */
     private Instant connect() {
         String resumeFrom = mirror.lastEventId();
@@ -188,27 +187,37 @@ public final class HomeControlEvents implements AutoCloseable {
             HttpRequest.Builder request = HttpRequest.newBuilder(events)
                 .header("Accept", "text/event-stream")
                 .header("X-Client-Id", HomeControlHttp.CLIENT_ID)
-                .timeout(HEADERS_TIMEOUT)
                 .GET();
             if (resumeFrom != null) {
                 request.header("Last-Event-ID", resumeFrom);
             }
-            HttpResponse<InputStream> response =
-                client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> response = answered(request.build());
             try (InputStream stream = response.body()) {
                 return follow(response, stream, resumeFrom != null);
             }
-        } catch (IOException e) {
+        } catch (IOException | ExecutionException | CancellationException e) {
             LOG.debug("The {} event stream failed: {}", name, e.getClass().getSimpleName());
             return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
-        } catch (RuntimeException e) {
-            LOG.warn("The {} event stream could not be followed", name, e);
-            return null;
         } finally {
             connected = false;
+        }
+    }
+
+    /** The answer's headers, waited for as long as silence is allowed: a quiet stream sends none until it speaks. */
+    private HttpResponse<InputStream> answered(HttpRequest request) throws InterruptedException, ExecutionException {
+        CompletableFuture<HttpResponse<InputStream>> answer =
+            client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+        Runnable silence = timer.schedule(SILENCE, () -> answer.cancel(true));
+        try {
+            return answer.get();
+        } catch (InterruptedException e) {
+            answer.cancel(true);
+            throw e;
+        } finally {
+            silence.run();
         }
     }
 
@@ -256,6 +265,7 @@ public final class HomeControlEvents implements AutoCloseable {
     private final class Connection {
 
         private final InputStream stream;
+        private final boolean resumed;
         private final StringBuilder data = new StringBuilder();
         private boolean opening;
         private String id;
@@ -264,24 +274,28 @@ public final class HomeControlEvents implements AutoCloseable {
 
         Connection(InputStream stream, boolean resumed) {
             this.stream = stream;
+            this.resumed = resumed;
             this.opening = !resumed;
-            if (resumed) {
-                becameCurrent();
-            }
         }
 
         private void becameCurrent() {
-            current = clock.instant();
-            connected = true;
+            if (current == null) {
+                current = clock.instant();
+                connected = true;
+            }
         }
 
         void read() throws IOException {
             watch();
-            try (BufferedReader lines = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line = lines.readLine();
+            try (Reader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                BoundedLines lines = new BoundedLines(reader, LARGEST_EVENT);
+                String line = lines.next();
                 while (line != null && accept(line)) {
-                    line = lines.readLine();
+                    line = lines.next();
                 }
+            } catch (BoundedLines.TooLong e) {
+                mirror.broken();
+                throw e;
             } finally {
                 idle.run();
             }
@@ -305,6 +319,9 @@ public final class HomeControlEvents implements AutoCloseable {
                 data.append(value(line, "data:")).append('\n');
             } else if (line.startsWith("id:")) {
                 id = value(line, "id:");
+            } else if (resumed && data.isEmpty() && HEARTBEAT.equals(line)) {
+                // Anything replayed is queued ahead of the first heartbeat, so nothing was missed.
+                becameCurrent();
             }
             return true;
         }
@@ -318,12 +335,9 @@ public final class HomeControlEvents implements AutoCloseable {
             if (data.isEmpty()) {
                 return true;
             }
-            boolean trusted = mirror.apply(id, data.toString(), opening);
+            boolean trusted = mirror.apply(id, data.toString(), opening, this::becameCurrent);
             data.setLength(0);
-            if (trusted && opening) {
-                opening = false;
-                becameCurrent();
-            }
+            opening = false;
             return trusted;
         }
     }

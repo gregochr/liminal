@@ -1,6 +1,7 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -130,17 +131,6 @@ class HomeControlSonosTest {
     }
 
     @Test
-    void aRampIsDeletedByKeyWithNoPreference() {
-        service.answer("DELETE", "/v1/rooms/lounge/ramp", 200,
-            "{\"status\":\"cancelled\",\"cancelReason\":\"deleted\"}");
-
-        assertThat(sonos.deleteRamp("lounge", "wake-7-1")).isEqualTo(new CommandResult.Done(null));
-
-        assertThat(service.only().query()).isEqualTo("rampKey=wake-7-1");
-        assertThat(service.only().header("Prefer")).isNull();
-    }
-
-    @Test
     void aKeyThatCannotBeAKeyIsNeverSent() {
         CommandResult refused = new CommandResult.Refused("invalid-key", null);
         RampRequest ramp = new RampRequest("k", "linear", null, BigDecimal.ONE, null, null, 1000, null, false);
@@ -152,7 +142,6 @@ class HomeControlSonosTest {
         assertThat(sonos.playFavourite("lounge", "../pause", List.of(), null)).isEqualTo(refused);
         assertThat(sonos.playFavourite("..", "radio_one", List.of(), null)).isEqualTo(refused);
         assertThat(sonos.startRamp("..", ramp)).isEqualTo(refused);
-        assertThat(sonos.deleteRamp("..", "k")).isEqualTo(refused);
         assertThat(service.requests()).isEmpty();
     }
 
@@ -193,15 +182,45 @@ class HomeControlSonosTest {
         service.silent("POST", "/v1/rooms/lounge/pause");
         HomeControlSonos impatient = new HomeControlSonos(service.url(), SHORT);
 
-        assertThat(impatient.pause("lounge")).isEqualTo(new CommandResult.Unknown("no-answer", null));
+        CommandResult result = assertTimeoutPreemptively(Duration.ofSeconds(FakeService.PATIENCE_SECONDS),
+            () -> impatient.pause("lounge"));
+
+        assertThat(result).isEqualTo(new CommandResult.Unknown("no-answer", null));
     }
 
     @Test
-    void aBodyThatStallsIsUnknownAfterTheTimeLimit() {
-        service.stalledBody("POST", "/v1/rooms/lounge/pause");
+    void theTimeLimitIsForTheWholeAnswerNotForEachReadOfIt() {
+        service.drippingBody("POST", "/v1/rooms/lounge/pause", 202,
+            Map.of("Location", "/v1/commands/00000000-0000-4000-8000-000000000042"));
         HomeControlSonos impatient = new HomeControlSonos(service.url(), SHORT);
 
-        assertThat(impatient.pause("lounge")).isInstanceOf(CommandResult.Unknown.class);
+        CommandResult result = assertTimeoutPreemptively(Duration.ofSeconds(FakeService.PATIENCE_SECONDS),
+            () -> impatient.pause("lounge"));
+
+        assertThat(result).isEqualTo(
+            new CommandResult.Unknown("unreadable", "00000000-0000-4000-8000-000000000042"));
+    }
+
+    private static String padded(String json, int length) {
+        return json + " ".repeat(length - json.length());
+    }
+
+    @Test
+    void anAnswerToACommandIsReadOnlyUpToItsLimit() {
+        String succeeded = "{\"status\":\"succeeded\"}";
+        service.answer("POST", "/v1/rooms/lounge/pause", 200, padded(succeeded, HomeControlHttp.LARGEST_BODY));
+        service.answer("POST", "/v1/rooms/lounge/unmute", 200,
+            padded(succeeded, HomeControlHttp.LARGEST_BODY + 1));
+
+        assertThat(sonos.pause("lounge")).isEqualTo(new CommandResult.Done(null));
+        assertThat(sonos.unmute("lounge")).isEqualTo(new CommandResult.Unknown("unreadable", null));
+    }
+
+    @Test
+    void aStateTooLargeToHoldIsNotRead() {
+        service.answer("GET", "/v1/state", 200, padded("{\"resources\":{}}", HomeControlHttp.LARGEST_BODY + 1));
+
+        assertThat(sonos.state()).isEmpty();
     }
 
     @Test

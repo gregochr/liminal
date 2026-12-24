@@ -137,6 +137,24 @@ final class FakeService implements AutoCloseable {
         });
     }
 
+    /**
+     * Sends the headers and then one byte of a body after another, never ending it, until the caller gives up.
+     */
+    void drippingBody(String method, String path, int status, Map<String, String> headers) {
+        route(method, path, exchange -> {
+            headers.forEach(exchange.getResponseHeaders()::add);
+            exchange.sendResponseHeaders(status, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write('{');
+                out.flush();
+                while (!closing.await(20, TimeUnit.MILLISECONDS)) {
+                    out.write(' ');
+                    out.flush();
+                }
+            }
+        });
+    }
+
     /** Closes the connection with no answer. */
     void hangUp(String method, String path) {
         route(method, path, HttpExchange::close);

@@ -3,6 +3,7 @@ package org.gregochr.liminal.homecontrol;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -64,7 +65,10 @@ final class CommandResults {
         if (status == 400 || status == 404 || reason != null && REFUSED_REASONS.contains(reason)) {
             return new CommandResult.Refused(cause, id);
         }
-        return new CommandResult.Unknown(cause, id);
+        // A problem with Preference-Applied is the outcome of a command that was waited for, so it is over. One
+        // abandoned at shutdown is the exception: nobody saw how far it got.
+        boolean ended = status >= 400 && answer.preferenceApplied() && !"shutting-down".equals(slug);
+        return new CommandResult.Unknown(cause, id, ended);
     }
 
     private static boolean notApplied(int status, String slug) {
@@ -87,7 +91,8 @@ final class CommandResults {
     }
 
     /**
-     * Maps a failure to get any answer at all. Only a refused connection certainly sent nothing.
+     * Maps a failure to get any answer at all. Only a connection that was never made, refused or timed out, certainly
+     * sent nothing.
      *
      * @param failure what was thrown
      * @return the result
@@ -95,7 +100,7 @@ final class CommandResults {
     static CommandResult ofFailure(Throwable failure) {
         Throwable cause = failure;
         while (cause != null) {
-            if (cause instanceof ConnectException) {
+            if (cause instanceof ConnectException || cause instanceof HttpConnectTimeoutException) {
                 return new CommandResult.NotApplied("connection-refused");
             }
             cause = cause.getCause();

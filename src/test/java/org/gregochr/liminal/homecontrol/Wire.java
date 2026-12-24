@@ -29,8 +29,9 @@ final class Wire {
         EventMirror mirror = new EventMirror(listener);
         String opening = "{\"type\":\"snapshot\",\"epoch\":\"" + PactBodies.EPOCH + "\",\"seq\":0,"
             + "\"data\":{\"resources\":{}}}";
-        assertThat(mirror.apply(PactBodies.EPOCH + "-0", opening, true)).isTrue();
-        assertThat(mirror.apply(PactBodies.EPOCH + "-1", message(pact, description).toString(), false)).isTrue();
+        assertThat(mirror.apply(PactBodies.EPOCH + "-0", opening, true, () -> { })).isTrue();
+        assertThat(mirror.apply(PactBodies.EPOCH + "-1", message(pact, description).toString(), false, () -> { }))
+            .isTrue();
         return mirror;
     }
 

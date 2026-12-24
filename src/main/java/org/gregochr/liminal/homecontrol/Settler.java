@@ -3,12 +3,16 @@ package org.gregochr.liminal.homecontrol;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
  * Settles an {@link CommandResult.Unknown} before anything is sent again (STEP-9G 3.1). With a command id the command
- * is read until it has ended; without one the 30 s a command may run are waited out. Then a fresh state is read. A
- * ramp is settled as soon as a fresh state shows it installed, because its command runs for the whole fade.
+ * is read until it has ended; without one the 30 s a command may run are waited out. Then a fresh state is read. The
+ * service counts those 30 s from when a command starts running, after any time in the resource's queue, so a command
+ * not known to have ended is also waited for until the fresh state shows nothing pending on the resource. A command
+ * whose answer already said it had ended needs no wait. A ramp is settled as soon as a fresh state shows it installed,
+ * because its command runs for the whole fade.
  */
 public final class Settler {
 
@@ -40,15 +44,16 @@ public final class Settler {
      * interrupt is kept.
      *
      * @param unknown the result to settle
+     * @param resource the resource path the command was sent to, such as {@code rooms/lounge}
      * @param ramp what was posted, if it was a ramp, else null
      * @param deadline when the caller stops caring
      * @param stop the caller's signal
      * @return the settlement
      */
-    public Settlement settle(CommandResult.Unknown unknown, RampExpectation ramp, Instant deadline,
+    public Settlement settle(CommandResult.Unknown unknown, String resource, RampExpectation ramp, Instant deadline,
             StopSignal stop) {
         try {
-            return new Attempt(unknown.commandId(), ramp, deadline, stop).run();
+            return new Attempt(unknown, Objects.requireNonNull(resource, "resource"), ramp, deadline, stop).run();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Settlement.Stopped();
@@ -59,20 +64,26 @@ public final class Settler {
     private final class Attempt {
 
         private final String commandId;
+        private final String resource;
         private final RampExpectation ramp;
         private final Instant deadline;
         private final StopSignal stop;
         private final Instant cannotRunAfter = clock.instant().plus(COMMAND_LIMIT);
         private boolean askById;
         private boolean over;
+        private boolean knownEnded;
         private CommandOutcome outcome;
 
-        Attempt(String commandId, RampExpectation ramp, Instant deadline, StopSignal stop) {
-            this.commandId = commandId;
+        Attempt(CommandResult.Unknown unknown, String resource, RampExpectation ramp, Instant deadline,
+                StopSignal stop) {
+            this.commandId = unknown.commandId();
+            this.resource = resource;
             this.ramp = ramp;
             this.deadline = deadline;
             this.stop = stop;
-            this.askById = commandId != null;
+            this.over = unknown.ended();
+            this.knownEnded = unknown.ended();
+            this.askById = !over && commandId != null;
         }
 
         Settlement run() throws InterruptedException {
@@ -118,13 +129,15 @@ public final class Settler {
             if (ramp != null && ramp.installedIn(state, commandId)) {
                 return new Settlement.Installed(commandId);
             }
-            return new Settlement.Ended(outcome, state);
+            boolean pending = state.resource(resource).map(ResourceState::pendingCommandId).isPresent();
+            return !knownEnded && pending ? null : new Settlement.Ended(outcome, state);
         }
 
         private boolean endedById() {
             CommandLookup lookup = service.command(commandId);
             if (lookup instanceof CommandLookup.Found found && found.outcome().ended()) {
                 outcome = found.outcome();
+                knownEnded = true;
                 return true;
             }
             if (lookup instanceof CommandLookup.NotFound) {

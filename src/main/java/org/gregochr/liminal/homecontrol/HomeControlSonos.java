@@ -143,21 +143,6 @@ public final class HomeControlSonos implements ServiceReads {
             ROOM + "/ramp", room);
     }
 
-    /**
-     * Cancels the room's ramp with this key; a ramp that is not there, or is already ending, counts as done.
-     *
-     * @param room the room
-     * @param rampKey the key
-     * @return the result
-     */
-    public CommandResult deleteRamp(String room, String rampKey) {
-        if (!HomeControlHttp.isKey(room)) {
-            return invalidKey();
-        }
-        return http.command(CommandResults.Kind.RAMP_DELETE, HttpMethod.DELETE, null,
-            ROOM + "/ramp?rampKey={key}", room, rampKey);
-    }
-
     private CommandResult send(HttpMethod method, ObjectNode body, String room, String suffix, Object... more) {
         if (!HomeControlHttp.isKey(room)) {
             return invalidKey();

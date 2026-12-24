@@ -8,11 +8,13 @@ import com.fasterxml.jackson.databind.node.MissingNode;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.web.client.ResourceAccessException;
 
 /** Every row of the result mapping of STEP-9G 3.1, and answers it does not list. */
 class CommandResultsTest {
@@ -228,6 +230,45 @@ class CommandResultsTest {
 
         assertThat(CommandResults.ofFailure(wrapped))
             .isEqualTo(new CommandResult.NotApplied("connection-refused"));
+    }
+
+    @Test
+    void aConnectionThatTimedOutBeforeItWasMadeSentNothing() {
+        CommandResult notApplied = new CommandResult.NotApplied("connection-refused");
+        HttpConnectTimeoutException timedOut = new HttpConnectTimeoutException("HTTP connect timed out");
+
+        assertThat(CommandResults.ofFailure(timedOut)).isEqualTo(notApplied);
+        assertThat(CommandResults.ofFailure(new IOException(timedOut))).isEqualTo(notApplied);
+        assertThat(CommandResults.ofFailure(new ResourceAccessException("I/O error", new IOException(timedOut))))
+            .isEqualTo(notApplied);
+    }
+
+    @Test
+    void aRequestThatTimedOutAfterConnectingMayHaveBeenSent() {
+        assertThat(CommandResults.ofFailure(new IOException(new HttpTimeoutException("request timed out"))))
+            .isEqualTo(new CommandResult.Unknown("no-answer", null));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "503, true, device-offline, true",
+        "504, true, device-timeout, true",
+        "502, true, device-error, true",
+        "500, true, internal, true",
+        "409, true, conflict, true",
+        "503, true, shutting-down, false",
+        "500, false, internal, false",
+    })
+    void aFailedOutcomeThatWasWaitedForHasEnded(int status, boolean applied, String slug, boolean ended)
+            throws IOException {
+        assertThat(CommandResults.of(CommandResults.Kind.COMMAND, answer(status, applied, problem(slug, null))))
+            .isEqualTo(new CommandResult.Unknown(slug, null, ended));
+    }
+
+    @Test
+    void anOutcomeAnsweredWithSuccessStatusIsNotMarkedEnded() throws IOException {
+        assertThat(CommandResults.of(CommandResults.Kind.COMMAND, answer(200, true, outcome("cancelled"))))
+            .isEqualTo(new CommandResult.Unknown("status-cancelled", ID, false));
     }
 
     @Test

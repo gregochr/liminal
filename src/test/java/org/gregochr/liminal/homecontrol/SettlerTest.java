@@ -12,8 +12,6 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -87,7 +85,7 @@ class SettlerTest {
     }
 
     private Settlement settle(String id, RampExpectation ramp) {
-        return settler.settle(unknown(id), ramp, MutableClock.START.plusSeconds(600), stop);
+        return settler.settle(unknown(id), ROOM, ramp, MutableClock.START.plusSeconds(600), stop);
     }
 
     private static List<Duration> seconds(int... values) {
@@ -293,7 +291,7 @@ class SettlerTest {
     void theCallersDeadlineEndsTheWaitExactly() {
         reads.lookups.add(found("running"));
 
-        Settlement settled = settler.settle(unknown(ID), null, MutableClock.START.plusMillis(2500), stop);
+        Settlement settled = settler.settle(unknown(ID), ROOM, null, MutableClock.START.plusMillis(2500), stop);
 
         assertThat(settled).isEqualTo(new Settlement.TimedOut());
         assertThat(clock.elapsed()).isEqualTo(Duration.ofMillis(2500));
@@ -305,7 +303,7 @@ class SettlerTest {
         reads.lookups.add(found("succeeded"));
         reads.states.add(Optional.of(IDLE));
 
-        assertThat(settler.settle(unknown(ID), null, MutableClock.START.minusSeconds(1), stop))
+        assertThat(settler.settle(unknown(ID), ROOM, null, MutableClock.START.minusSeconds(1), stop))
             .isEqualTo(new Settlement.Ended(outcome("succeeded"), IDLE));
     }
 
@@ -314,7 +312,7 @@ class SettlerTest {
         reads.lookups.add(found("running"));
         Settler stopping = new Settler(reads, clock, (signal, delay) -> signal.stop());
 
-        Settlement settled = stopping.settle(unknown(ID), null, MutableClock.START.plusSeconds(600), stop);
+        Settlement settled = stopping.settle(unknown(ID), ROOM, null, MutableClock.START.plusSeconds(600), stop);
 
         assertThat(settled).isEqualTo(new Settlement.Stopped());
         assertThat(reads.commandReads).hasSize(1);
@@ -326,7 +324,7 @@ class SettlerTest {
         reads.states.add(Optional.of(IDLE));
         Settler stopping = new Settler(reads, clock, (signal, delay) -> signal.stop());
 
-        Settlement settled = stopping.settle(unknown(ID), EXPECTED, MutableClock.START.plusSeconds(600), stop);
+        Settlement settled = stopping.settle(unknown(ID), ROOM, EXPECTED, MutableClock.START.plusSeconds(600), stop);
 
         assertThat(settled).isEqualTo(new Settlement.Stopped());
         assertThat(reads.stateReads).hasSize(1);
@@ -410,7 +408,7 @@ class SettlerTest {
             throw new InterruptedException();
         });
 
-        Settlement settled = interrupted.settle(unknown(ID), null, MutableClock.START.plusSeconds(600), stop);
+        Settlement settled = interrupted.settle(unknown(ID), ROOM, null, MutableClock.START.plusSeconds(600), stop);
 
         assertThat(settled).isEqualTo(new Settlement.Stopped());
         assertThat(Thread.interrupted()).isTrue();
@@ -426,20 +424,97 @@ class SettlerTest {
     }
 
     @Test
-    void aStopFromAnotherThreadEndsARealWait() throws InterruptedException {
-        CountDownLatch looked = new CountDownLatch(1);
-        reads.lookups.add(found("running"));
-        reads.onCommand = looked::countDown;
-        Settler real = new Settler(reads, clock, Pause.realTime());
-        AtomicReference<Settlement> settled = new AtomicReference<>();
-        Thread thread = Thread.ofVirtual().start(() -> settled.set(
-            real.settle(unknown(ID), null, MutableClock.START.plusSeconds(600), stop)));
-        assertThat(looked.await(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
+    void aStopEndsARealWaitThatWouldOtherwiseLastAnHour() throws InterruptedException {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Thread waiting = Thread.ofPlatform().daemon().start(() -> {
+            try {
+                Pause.realTime().await(stop, Duration.ofHours(1));
+            } catch (InterruptedException e) {
+                failed.set(e);
+            }
+        });
+        Instant giveUp = Instant.now().plusSeconds(FakeService.PATIENCE_SECONDS);
+        while (waiting.getState() != Thread.State.TIMED_WAITING) {
+            assertThat(Instant.now()).isBefore(giveUp);
+            Thread.onSpinWait();
+        }
 
         stop.stop();
 
-        assertThat(thread.join(Duration.ofSeconds(FakeService.PATIENCE_SECONDS))).isTrue();
-        assertThat(settled.get()).isEqualTo(new Settlement.Stopped());
+        assertThat(waiting.join(Duration.ofSeconds(FakeService.PATIENCE_SECONDS))).isTrue();
+        assertThat(failed.get()).isNull();
+    }
+
+    private static ServiceState pending(String resource) {
+        return new ServiceState(Map.of(resource, new ResourceState(null, OTHER, null)));
+    }
+
+    @Test
+    void withoutAnIdACommandStillPendingAfterThirtySecondsIsStillWaitedFor() {
+        for (int i = 0; i < 4; i++) {
+            reads.states.add(Optional.of(pending(ROOM)));
+        }
+        reads.states.add(Optional.of(IDLE));
+
+        assertThat(settle(null, null)).isEqualTo(new Settlement.Ended(null, IDLE));
+        assertThat(reads.stateReads).isEqualTo(seconds(30, 31, 32, 33, 34));
+    }
+
+    @Test
+    void aForgottenCommandStillPendingAfterThirtySecondsIsStillWaitedFor() {
+        reads.lookups.add(new CommandLookup.NotFound());
+        reads.states.add(Optional.of(pending(ROOM)));
+        reads.states.add(Optional.of(IDLE));
+
+        assertThat(settle(ID, null)).isEqualTo(new Settlement.Ended(null, IDLE));
+        assertThat(reads.stateReads).isEqualTo(seconds(30, 31));
+    }
+
+    @Test
+    void somethingPendingOnAnotherResourceDoesNotHoldItUp() {
+        ServiceState elsewhere = pending("rooms/bed1");
+        reads.states.add(Optional.of(elsewhere));
+
+        assertThat(settle(null, null)).isEqualTo(new Settlement.Ended(null, elsewhere));
+        assertThat(clock.elapsed()).isEqualTo(Duration.ofSeconds(30));
+    }
+
+    @Test
+    void somethingThatStaysPendingEndsAtTheDeadlineAsUnsettled() {
+        reads.states.add(Optional.of(pending(ROOM)));
+
+        assertThat(settler.settle(unknown(null), ROOM, null, MutableClock.START.plusSeconds(40), stop))
+            .isEqualTo(new Settlement.TimedOut());
+        assertThat(clock.elapsed()).isEqualTo(Duration.ofSeconds(40));
+    }
+
+    @Test
+    void aCommandTheServiceSaysHasEndedNeedsNothingElseToBeIdle() {
+        reads.lookups.add(found("succeeded"));
+        reads.states.add(Optional.of(pending(ROOM)));
+
+        assertThat(settle(ID, null)).isEqualTo(new Settlement.Ended(outcome("succeeded"), pending(ROOM)));
+        assertThat(clock.elapsed()).isZero();
+    }
+
+    @Test
+    void anAnswerThatSaidTheCommandHadEndedNeedsNoWait() {
+        reads.states.add(Optional.of(pending(ROOM)));
+
+        Settlement settled = settler.settle(new CommandResult.Unknown("device-timeout", null, true), ROOM, null,
+            MutableClock.START.plusSeconds(600), stop);
+
+        assertThat(settled).isEqualTo(new Settlement.Ended(null, pending(ROOM)));
+        assertThat(clock.elapsed()).isZero();
+        assertThat(reads.commandReads).isEmpty();
+    }
+
+    @Test
+    void anEndedRampCommandIsStillLookedForInTheState() {
+        reads.states.add(Optional.of(INSTALLED));
+
+        assertThat(settler.settle(new CommandResult.Unknown("device-timeout", null, true), ROOM, EXPECTED,
+            MutableClock.START.plusSeconds(600), stop)).isEqualTo(new Settlement.Installed(null));
     }
 
     @Test
@@ -455,7 +530,7 @@ class SettlerTest {
             assertThat(lost).isInstanceOf(CommandResult.Unknown.class);
 
             Settlement settled = new Settler(sonos, clock, Pause.realTime())
-                .settle((CommandResult.Unknown) lost, RampExpectation.of(ROOM, post),
+                .settle((CommandResult.Unknown) lost, ROOM, RampExpectation.of(ROOM, post),
                     MutableClock.START.plusSeconds(600), stop);
 
             assertThat(settled).isEqualTo(new Settlement.Installed(null));

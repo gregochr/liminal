@@ -12,6 +12,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -29,6 +30,9 @@ final class HomeControlHttp implements ServiceReads {
     static final String CLIENT_ID = "liminal";
 
     static final ObjectMapper JSON = new ObjectMapper();
+
+    /** The largest answer read; a larger one is treated as one that cannot be read. */
+    static final int LARGEST_BODY = 1_048_576;
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeControlHttp.class);
     private static final String PREFER_WAIT = "wait=10";
@@ -78,22 +82,18 @@ final class HomeControlHttp implements ServiceReads {
             }
             return request.exchange((sent, response) -> CommandResults.of(kind, new CommandResults.Answer(
                 response.getStatusCode().value(), response.getHeaders().containsKey("Preference-Applied"),
-                read(response.getBody()::readAllBytes), response.getHeaders().getFirst("Location"))));
+                read(response.getBody()), response.getHeaders().getFirst("Location"))));
         } catch (IOException | RuntimeException e) {
             LOG.debug("A home-control command got no answer: {}", e.getClass().getSimpleName());
             return CommandResults.ofFailure(e);
         }
     }
 
-    /** A source of bytes that can fail. */
-    private interface Bytes {
-        byte[] get() throws IOException;
-    }
-
-    private static JsonNode read(Bytes source) {
+    private static JsonNode read(InputStream body) {
         try {
-            byte[] bytes = source.get();
-            return bytes.length == 0 ? MissingNode.getInstance() : JSON.readTree(bytes);
+            byte[] bytes = body.readNBytes(LARGEST_BODY + 1);
+            return bytes.length == 0 || bytes.length > LARGEST_BODY
+                ? MissingNode.getInstance() : JSON.readTree(bytes);
         } catch (IOException e) {
             return MissingNode.getInstance();
         }
@@ -105,7 +105,7 @@ final class HomeControlHttp implements ServiceReads {
     private Optional<Fetched> fetch(String path, Object... variables) {
         try {
             return Optional.of(client.get().uri(path, variables).exchange((sent, response) ->
-                new Fetched(response.getStatusCode().value(), read(response.getBody()::readAllBytes))));
+                new Fetched(response.getStatusCode().value(), read(response.getBody()))));
         } catch (RuntimeException e) {
             LOG.debug("A home-control read got no answer: {}", e.getClass().getSimpleName());
             return Optional.empty();
