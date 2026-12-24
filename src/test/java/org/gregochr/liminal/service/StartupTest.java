@@ -61,8 +61,8 @@ class StartupTest {
         order.verify(quartz).start();
         verify(sonos).state();
         verify(hue).state();
-        verify(later).schedule(org.mockito.ArgumentMatchers.argThat(task -> task != null),
-            org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(120)));
+        ArgumentCaptor<Runnable> next = ArgumentCaptor.forClass(Runnable.class);
+        verify(later).schedule(next.capture(), org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(120)));
         assertThat(exits).isEmpty();
     }
 
