@@ -6,7 +6,7 @@ import { useAlerts } from './useAlerts.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
 
 vi.mock('../api.js', () => ({ notifications: { key: vi.fn() } }))
-vi.mock('../push/alerts.js', () => ({ alertSupport: () => 'ok', isSubscribed: vi.fn(), turnOnAlerts: vi.fn() }))
+vi.mock('../push/alerts.js', () => ({ alertSupport: () => 'ok', isSubscribed: vi.fn(), turnOnAlerts: vi.fn(), turnOffAlerts: vi.fn() }))
 
 function Probe() {
   useAlerts()

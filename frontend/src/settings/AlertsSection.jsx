@@ -23,7 +23,12 @@ export default function AlertsSection() {
           <div className="config-name">Failure Alerts</div>
           <p className="config-value">{status(alerts)}</p>
           <div className="curve-row">
-            {alerts.support === 'ok' && alerts.key && (
+            {alerts.on && (
+              <button type="button" className="btn btn-ghost btn-small" disabled={alerts.busy} onClick={alerts.turnOff}>
+                Turn alerts off
+              </button>
+            )}
+            {!alerts.on && alerts.support === 'ok' && alerts.key && (
               <button type="button" className="btn btn-primary btn-small" disabled={alerts.busy} onClick={alerts.turnOn}>
                 Turn on alerts on this device
               </button>

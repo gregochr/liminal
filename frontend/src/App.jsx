@@ -7,8 +7,23 @@ import SettingsScreen from './screens/SettingsScreen.jsx';
 import BottomNav from './components/BottomNav.jsx';
 import Banners from './components/Banners.jsx';
 import { useLiveUpdates } from './live/useLiveUpdates.js';
-import { refreshAlerts } from './push/alerts.js';
+import { refreshAlerts, signOutAlerts } from './push/alerts.js';
 import { useNotify } from './notify/useNotify.js';
+
+// Signing out waits this long, at most, for the server to forget this device.
+const SIGN_OUT_WAIT_MS = 3000;
+
+async function forgetAlerts() {
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve, SIGN_OUT_WAIT_MS); });
+  try {
+    await Promise.race([signOutAlerts(), limit]);
+  } catch (error) {
+    console.error('Could not turn off alerts at sign-out:', error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
 // what was loaded.
@@ -67,32 +82,31 @@ function SignedIn({ onLogout }) {
     return () => { cancelled = true; };
   }, [loadAttempt, notify, retryLoad]);
 
-  const refreshAlarms = useCallback(async () => {
-    try {
-      const data = await alarmsApi.list();
-      setAlarmList(data || []);
-    } catch (e) {
-      // This runs after a save/delete/toggle that already succeeded, so the change is
-      // real; only the list on screen is stale.
-      notify.backgroundFailed("Couldn't refresh your alarms", e, {
-        key: 'refresh-alarms',
-        consequence: 'The list may be out of date.',
-      });
-    }
-  }, [notify]);
+  // The list is read again after a change, and when the set of ringing alarms changes: the server switches off
+  // a one-off that has rung. The key is null until the first state.
+  const wakeKey = live.state ? live.state.wakes.map(wake => wake.alarmId).sort((a, b) => a - b).join(',') : null;
+  const [listVersion, setListVersion] = useState(0);
+  const refreshAlarms = useCallback(() => setListVersion(n => n + 1), []);
 
-  // After a save: show what the server now holds (it chooses the names), or failing that, what was sent.
-  const settingsSaved = useCallback(async (sent) => {
-    try {
-      setPlaybackConfig(await configApi.get());
-    } catch (e) {
-      setPlaybackConfig(sent);
-      notify.backgroundFailed("Couldn't refresh your settings", e, {
-        key: 'refresh-config',
-        consequence: 'Your changes were saved.',
-      });
-    }
-  }, [notify]);
+  useEffect(() => {
+    if (loading || (wakeKey === null && listVersion === 0)) return undefined;
+    // A later read wins, whatever order the answers come in.
+    let superseded = false;
+    alarmsApi.list().then(
+      (data) => {
+        if (!superseded) setAlarmList(data || []);
+      },
+      (e) => {
+        // A save, delete or toggle that led here has succeeded, so only the list on screen is stale.
+        if (superseded) return;
+        notify.backgroundFailed("Couldn't refresh your alarms", e, {
+          key: 'refresh-alarms',
+          consequence: 'The list may be out of date.',
+        });
+      },
+    );
+    return () => { superseded = true; };
+  }, [loading, wakeKey, listVersion, notify]);
 
   if (loading) {
     return (
@@ -123,7 +137,8 @@ function SignedIn({ onLogout }) {
           config={playbackConfig}
           draft={draft}
           setDraft={setDraft}
-          onSaved={settingsSaved}
+          onSaved={setPlaybackConfig}
+          banners={live.state?.banners ?? []}
           onReload={retryLoad}
           currentUser={currentUser}
           onLogout={onLogout}
@@ -136,15 +151,29 @@ function SignedIn({ onLogout }) {
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState(!!getToken());
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     setAuthErrorHandler(() => setAuthenticated(false));
   }, []);
 
-  const handleLogout = () => {
+  // The token goes only once the server has been asked to forget this device, or has had its chance.
+  const handleLogout = async () => {
+    setSigningOut(true);
+    await forgetAlerts();
     setToken(null);
     setAuthenticated(false);
+    setSigningOut(false);
   };
+
+  if (signingOut) {
+    return (
+      <div className="loading-screen">
+        <div className="app-name">Liminal</div>
+        <output className="app-tagline">Signing out</output>
+      </div>
+    );
+  }
 
   if (!authenticated) {
     return <LoginScreen onLogin={() => setAuthenticated(true)} />;

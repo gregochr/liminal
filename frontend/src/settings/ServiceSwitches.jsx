@@ -8,7 +8,8 @@ function Switch({ name, on, onChange }) {
         <div className="config-value">{on ? 'Enabled' : 'Disabled'}</div>
       </div>
       <label className="alarm-toggle">
-        <input type="checkbox" aria-label={name} checked={on} onChange={e => onChange(e.target.checked)} />
+        <span className="sr-only">{name}</span>
+        <input type="checkbox" checked={on} onChange={e => onChange(e.target.checked)} />
         <span className="toggle-track" />
       </label>
     </>

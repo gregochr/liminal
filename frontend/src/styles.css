@@ -722,7 +722,7 @@ dialog.modal:focus { outline: none; }
   font-family: 'DM Sans', sans-serif;
 }
 .row-button:disabled { opacity: 0.55; }
-.row-button .config-name, .row-button .config-value { display: block; }
+.row-button .config-name, .row-button .config-value, .choice-list .config-value { display: block; }
 .sonos-logo { overflow: hidden; }
 .curve-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
 .curve-option { flex: 1; display: flex; flex-direction: column; gap: 4px; }

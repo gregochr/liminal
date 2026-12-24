@@ -63,6 +63,7 @@ describe('api calls of STEP-9G 3.9', () => {
     ['notifications.key', () => notifications.key(), 'GET', '/api/notifications/key'],
     ['notifications.test', () => notifications.test(), 'POST', '/api/notifications/test'],
     ['notifications.subscribe', () => notifications.subscribe({}), 'POST', '/api/notifications/subscribe'],
+    ['notifications.unsubscribe', () => notifications.unsubscribe('https://push/1'), 'DELETE', '/api/notifications/subscribe'],
     ['events.ticket', () => events.ticket(), 'POST', '/api/events/ticket'],
     ['auth.login', () => auth.login('u', 'p'), 'POST', '/api/auth/login'],
     ['auth.register', () => auth.register('u', 'n', 'p'), 'POST', '/api/auth/register'],
@@ -106,6 +107,14 @@ describe('api calls of STEP-9G 3.9', () => {
 })
 
 describe('api answers', () => {
+  it('names the subscription to delete, and reads the 204', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+
+    await expect(notifications.unsubscribe('https://push/1')).resolves.toBeNull()
+
+    expect(fetch.mock.calls[0][1].body).toBe('{"endpoint":"https://push/1"}')
+  })
+
   it.each([
     [200, 'application/json', '{"a":1}', { a: 1 }],
     [200, 'text/plain', 'jwt', 'jwt'],

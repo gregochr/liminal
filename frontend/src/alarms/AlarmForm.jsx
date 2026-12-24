@@ -144,12 +144,12 @@ export default function AlarmForm({ alarm, config, catalogue, onClose, onSaved, 
     }
   };
 
-  const save = () => {
+  const save = async () => {
     const found = alarmProblems(values);
     setProblems(found);
     if (Object.keys(found).length) return;
     const body = toBody(values, alarm);
-    send(
+    await send(
       () => (alarm ? alarmsApi.update(alarm.id, body) : alarmsApi.create(body)),
       "Couldn't save the alarm",
       alarm ? 'Your changes were not saved.' : 'The alarm was not created.',

@@ -6,12 +6,10 @@ import { clashOf } from './choices.js';
 function HueOption({ entry, checked, clash, onToggle }) {
   return (
     <label className="config-row actionable">
-      <span className="config-label">
-        <span className="config-name">
-          {entry.name}
-          {entry.missing && ' (missing from Hue)'}
-        </span>
-        {clash && <span className="config-value">Not with {clash}</span>}
+      <span className="config-label config-name">
+        {entry.name}
+        {entry.missing && ' (missing from Hue)'}
+        {clash && <span className="config-value"> Not with {clash}</span>}
       </span>
       <input type="checkbox" checked={checked} disabled={Boolean(clash) && !checked} onChange={onToggle} />
     </label>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { health as healthApi } from '../api.js';
 import { useCatalogue } from '../live/useCatalogue.js';
+import { useCatalogueRecovery } from '../live/useCatalogueRecovery.js';
 import ServiceSwitches from '../settings/ServiceSwitches.jsx';
 import Choices from '../settings/Choices.jsx';
 import FadeSettings from '../settings/FadeSettings.jsx';
@@ -14,9 +15,10 @@ function HealthPill({ username }) {
 
   useEffect(() => {
     let cancelled = false;
-    healthApi.check().then((result) => {
+    const show = (result) => {
       if (!cancelled) setStatus(result);
-    });
+    };
+    healthApi.check().then(show, () => show('error'));
     return () => { cancelled = true; };
   }, [attempt]);
 
@@ -34,8 +36,9 @@ function HealthPill({ username }) {
 }
 
 // PUT replaces everything, so there is nothing to edit until the settings have been read.
-function Settings({ config, draft, setDraft, onSaved }) {
+function Settings({ config, draft, setDraft, onSaved, banners }) {
   const { catalogue, reload } = useCatalogue();
+  useCatalogueRecovery(catalogue, banners, reload);
   const { fields, saving, change, discard, save } = useSaveSettings({ config, draft, setDraft, onSaved });
   const cfg = draft ?? config;
 
@@ -52,7 +55,7 @@ function Settings({ config, draft, setDraft, onSaved }) {
   );
 }
 
-export default function SettingsScreen({ config, draft, setDraft, onSaved, onReload, currentUser, onLogout }) {
+export default function SettingsScreen({ config, draft, setDraft, onSaved, onReload, currentUser, onLogout, banners = [] }) {
   return (
     <>
       <div className="header">
@@ -66,7 +69,7 @@ export default function SettingsScreen({ config, draft, setDraft, onSaved, onRel
       </div>
 
       {config ? (
-        <Settings config={config} draft={draft} setDraft={setDraft} onSaved={onSaved} />
+        <Settings config={config} draft={draft} setDraft={setDraft} onSaved={onSaved} banners={banners} />
       ) : (
         <div className="config-section">
           <p className="note">Your settings could not be loaded, so they cannot be changed yet.</p>

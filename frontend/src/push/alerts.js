@@ -38,7 +38,14 @@ async function workerRegistration() {
   return navigator.serviceWorker.ready;
 }
 
+// Set by "Turn alerts off", so that the silent re-registration respects it.
+const OFF_KEY = 'liminal_alerts_off';
+
+// Turning off, or signing out, takes a new number; a registration already on its way then gives up.
+let generation = 0;
+
 async function register(key) {
+  const mine = generation;
   const registration = await workerRegistration();
   const bytes = decodeKey(key);
   let subscription = await registration.pushManager.getSubscription();
@@ -46,8 +53,33 @@ async function register(key) {
     await subscription.unsubscribe();
     subscription = null;
   }
+  if (mine !== generation) return;
   subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+  if (mine !== generation) {
+    await subscription.unsubscribe();
+    return;
+  }
   await notifications.subscribe(subscription.toJSON());
+}
+
+async function currentSubscription() {
+  if (!('serviceWorker' in navigator)) return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  return await registration?.pushManager?.getSubscription() ?? null;
+}
+
+// The server and the browser are told at the same time, so that a server which is slow or down still leaves
+// this browser unsubscribed: a push to it is then refused and the server drops it.
+async function dropSubscription() {
+  generation += 1;
+  const subscription = await currentSubscription();
+  if (!subscription) return;
+  const results = await Promise.allSettled([
+    notifications.unsubscribe(subscription.endpoint),
+    subscription.unsubscribe(),
+  ]);
+  const failed = results.find(result => result.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 /**
@@ -56,15 +88,26 @@ async function register(key) {
  */
 export async function turnOnAlerts(key) {
   if (await Notification.requestPermission() !== 'granted') return false;
+  localStorage.removeItem(OFF_KEY);
   await register(key);
   return true;
+}
+
+/** Stops alerts to this device until somebody turns them on again. */
+export async function turnOffAlerts() {
+  localStorage.setItem(OFF_KEY, 'true');
+  await dropSubscription();
+}
+
+/** Takes this device's alerts away from the user who is signing out. Call it while still signed in. */
+export async function signOutAlerts() {
+  await dropSubscription();
 }
 
 /** True when this browser already holds a push subscription. */
 export async function isSubscribed() {
   if (alertSupport() !== 'ok' || Notification.permission !== 'granted') return false;
-  const registration = await navigator.serviceWorker.getRegistration();
-  return Boolean(await registration?.pushManager.getSubscription());
+  return Boolean(await currentSubscription());
 }
 
 /**
@@ -72,7 +115,8 @@ export async function isSubscribed() {
  * the subscription gets it back without anyone having to notice. Asks nothing of the user.
  */
 export async function refreshAlerts() {
-  if (alertSupport() !== 'ok' || Notification.permission !== 'granted') return;
+  if (localStorage.getItem(OFF_KEY) || alertSupport() !== 'ok' || Notification.permission !== 'granted') return;
+  const mine = generation;
   const { key } = await notifications.key();
-  if (key) await register(key);
+  if (key && mine === generation) await register(key);
 }

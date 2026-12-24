@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { alertSupport, turnOnAlerts, isSubscribed, refreshAlerts } from './alerts.js'
+import { alertSupport, turnOnAlerts, turnOffAlerts, signOutAlerts, isSubscribed, refreshAlerts } from './alerts.js'
 import { notifications } from '../api.js'
 
-vi.mock('../api.js', () => ({ notifications: { key: vi.fn(), subscribe: vi.fn() } }))
+vi.mock('../api.js', () => ({ notifications: { key: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() } }))
 
 // "AQID" is the bytes 1, 2, 3; "-_8" uses the URL alphabet and needs padding.
 const KEY = 'AQID'
@@ -13,6 +13,7 @@ let pushManager
 let registration
 
 const sub = (serverKey) => ({
+  endpoint: 'https://push/1',
   options: { applicationServerKey: serverKey },
   unsubscribe: vi.fn().mockResolvedValue(true),
   toJSON: () => ({ endpoint: 'https://push/1' }),
@@ -37,6 +38,7 @@ function browser({ permission = 'granted', asked = 'granted', userAgent = 'Firef
 }
 
 beforeEach(() => {
+  localStorage.clear()
   subscription = null
   pushManager = {
     getSubscription: vi.fn(async () => subscription),
@@ -173,6 +175,128 @@ describe('refreshAlerts', () => {
 
     await refreshAlerts()
 
+    expect(notifications.subscribe).not.toHaveBeenCalled()
+  })
+})
+
+describe.each([
+  ['turnOffAlerts', turnOffAlerts],
+  ['signOutAlerts', signOutAlerts],
+])('%s', (_, drop) => {
+  it('tells the server which subscription, and unsubscribes the browser', async () => {
+    browser()
+    subscription = sub(bytes(1, 2, 3))
+
+    await drop()
+
+    expect(notifications.unsubscribe).toHaveBeenCalledExactlyOnceWith('https://push/1')
+    expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it('unsubscribes the browser without waiting for the server', async () => {
+    browser()
+    subscription = sub(bytes(1, 2, 3))
+    notifications.unsubscribe.mockReturnValue(new Promise(() => {}))
+
+    drop()
+
+    await vi.waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalledTimes(1))
+  })
+
+  it('unsubscribes the browser though the server refuses, and says so', async () => {
+    browser()
+    subscription = sub(bytes(1, 2, 3))
+    notifications.unsubscribe.mockRejectedValue(new Error('down'))
+
+    await expect(drop()).rejects.toThrow('down')
+    expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['no subscription', {}],
+    ['no worker', { worker: false }],
+    ['no service workers', { missing: ['serviceWorker'] }],
+  ])('has nothing to do with %s', async (__, setup) => {
+    browser(setup)
+
+    await drop()
+
+    expect(notifications.unsubscribe).not.toHaveBeenCalled()
+  })
+})
+
+describe('after alerts are turned off', () => {
+  it('stays off until somebody turns them on again', async () => {
+    browser()
+    await turnOffAlerts()
+
+    await refreshAlerts()
+    expect(notifications.subscribe).not.toHaveBeenCalled()
+
+    await turnOnAlerts(KEY)
+    await refreshAlerts()
+    expect(notifications.subscribe).toHaveBeenCalledTimes(2)
+  })
+
+  it('comes back at the next sign-in after a sign-out', async () => {
+    browser()
+    await signOutAlerts()
+
+    await refreshAlerts()
+
+    expect(notifications.subscribe).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a registration on its way when the user signs out', () => {
+  const held = () => {
+    let release
+    const promise = new Promise(resolve => { release = resolve })
+    return { promise, release }
+  }
+
+  it('stops while the key is being read', async () => {
+    browser()
+    const key = held()
+    notifications.key.mockReturnValue(key.promise)
+    const refreshing = refreshAlerts()
+
+    await signOutAlerts()
+    key.release({ key: KEY })
+    await refreshing
+
+    expect(pushManager.subscribe).not.toHaveBeenCalled()
+    expect(notifications.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('stops before subscribing the browser', async () => {
+    browser()
+    const existing = held()
+    pushManager.getSubscription.mockReturnValueOnce(existing.promise)
+    const refreshing = refreshAlerts()
+    await vi.waitFor(() => expect(pushManager.getSubscription).toHaveBeenCalledTimes(1))
+
+    await signOutAlerts()
+    existing.release(null)
+    await refreshing
+
+    expect(pushManager.subscribe).not.toHaveBeenCalled()
+    expect(notifications.subscribe).not.toHaveBeenCalled()
+  })
+
+  it('undoes a browser subscription that arrives late, and tells the server nothing', async () => {
+    browser()
+    const made = held()
+    pushManager.subscribe.mockReturnValue(made.promise)
+    const refreshing = refreshAlerts()
+    await vi.waitFor(() => expect(pushManager.subscribe).toHaveBeenCalledTimes(1))
+    const late = sub(bytes(1, 2, 3))
+
+    await signOutAlerts()
+    made.release(late)
+    await refreshing
+
+    expect(late.unsubscribe).toHaveBeenCalledTimes(1)
     expect(notifications.subscribe).not.toHaveBeenCalled()
   })
 })

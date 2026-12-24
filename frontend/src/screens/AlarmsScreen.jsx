@@ -65,9 +65,9 @@ function AlarmCard({ alarm, config, catalogue, onEdit, onToggle }) {
           </div>
           <div className="card-action">
             <label className="alarm-toggle">
+              <span className="sr-only">Alarm at {alarm.wakeTime.slice(0, 5)}</span>
               <input
                 type="checkbox"
-                aria-label={`Alarm at ${alarm.wakeTime.slice(0, 5)}`}
                 checked={alarm.enabled}
                 onChange={() => onToggle(alarm)}
               />

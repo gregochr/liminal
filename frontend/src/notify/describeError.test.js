@@ -35,6 +35,20 @@ describe('describeError', () => {
     expect(isAuthError(httpError(500))).toBe(false)
   })
 
+  it('copes with a validation answer that names nothing', () => {
+    expect(describeError(httpError(400, 'Validation failed', { fields: {} }))).toBe('Validation failed')
+    expect(describeError(httpError(400, 'Validation failed', { fields: 'days' }))).toBe('Validation failed')
+    expect(describeError(Object.assign(new Error(''), { status: 400, fields: { days: 'empty' } }))).toBe('Invalid request: days empty')
+  })
+
+  it('asks to wait after too many requests', () => {
+    expect(describeError(httpError(429))).toBe('Too many requests. Wait a moment and try again.')
+  })
+
+  it('says something went wrong when the message is not text', () => {
+    expect(describeError({ status: 418, message: 42 })).toBe('Something went wrong.')
+  })
+
   it('never returns an empty string for something that failed', () => {
     expect(describeError(new Error(''))).toBe('Something went wrong.')
     expect(describeError(undefined)).toBe('')

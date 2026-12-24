@@ -2,6 +2,7 @@ import { getToken, events } from './api.js';
 
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30000;
+const TICKET = /^[\w-]+$/;
 
 // Event name on the wire -> the handler that takes its data.
 const EVENT_HANDLERS = {
@@ -37,7 +38,7 @@ export function connectLiveUpdates(handlers) {
   const retry = (error) => {
     drop();
     handlers.onDown(error);
-    timer = setTimeout(open, delay);
+    timer = setTimeout(connect, delay);
     delay = Math.min(delay * 2, MAX_DELAY_MS);
   };
 
@@ -52,6 +53,11 @@ export function connectLiveUpdates(handlers) {
     });
   };
 
+  // Anything that goes wrong while opening is a reason to try again.
+  const connect = () => {
+    open().catch(retry);
+  };
+
   async function open() {
     if (!getToken()) return;
     drop();
@@ -64,6 +70,11 @@ export function connectLiveUpdates(handlers) {
       return;
     }
     if (mine !== attempt) return;
+    // The server's tickets are URL-safe base64. Nothing else goes into the address.
+    if (!TICKET.test(ticket)) {
+      retry(new Error('The server sent an unusable ticket'));
+      return;
+    }
     source = new EventSource(`/api/events?ticket=${encodeURIComponent(ticket)}`);
     Object.entries(EVENT_HANDLERS).forEach(([name, handlerName]) => listen(source, name, handlerName));
     source.onerror = () => retry();
@@ -72,10 +83,10 @@ export function connectLiveUpdates(handlers) {
   const onVisible = () => {
     if (document.visibilityState !== 'visible') return;
     delay = FIRST_DELAY_MS;
-    open();
+    connect();
   };
   document.addEventListener('visibilitychange', onVisible);
-  open();
+  connect();
 
   return () => {
     document.removeEventListener('visibilitychange', onVisible);

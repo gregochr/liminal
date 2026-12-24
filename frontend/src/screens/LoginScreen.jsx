@@ -40,8 +40,9 @@ export default function LoginScreen({ onLogin }) {
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Username</label>
+            <label className="form-label" htmlFor="login-username">Username</label>
             <input
+              id="login-username"
               type="text"
               className="form-input"
               value={username}
@@ -53,8 +54,9 @@ export default function LoginScreen({ onLogin }) {
 
           {isRegister && (
             <div className="form-group">
-              <label className="form-label">Display Name</label>
+              <label className="form-label" htmlFor="login-display-name">Display Name</label>
               <input
+                id="login-display-name"
                 type="text"
                 className="form-input"
                 value={displayName}
@@ -64,9 +66,10 @@ export default function LoginScreen({ onLogin }) {
           )}
 
           <div className="form-group">
-            <label className="form-label">Password</label>
+            <label className="form-label" htmlFor="login-password">Password</label>
             <div style={{position:'relative'}}>
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 className="form-input"
                 style={{paddingRight: 44}}
@@ -77,6 +80,7 @@ export default function LoginScreen({ onLogin }) {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(!showPassword)}
                 style={{position:'absolute', right:12, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', cursor:'pointer', color:'var(--text-secondary)', padding:4, display:'flex'}}
               >

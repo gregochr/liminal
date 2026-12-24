@@ -5,5 +5,5 @@ The web app now speaks the API of home-control's `docs/STEP-9G.md` section 3.9. 
 screen. A lost event stream is opened again with a new ticket, and the app says that live updates are off meanwhile.
 Settings chooses speaker rooms, radio favourites and Hue rooms or zones from the catalogue and saves them together.
 Alerts now reach a phone: the app subscribes with the server's key, the service worker shows the push, and Settings can
-send a test. Spotify, Sonos and Hue sign-in, device and household pickers, the mock server and `docs/Liminal.jsx` are
+send a test. Alerts can be turned off for a device, and signing out turns them off. Spotify, Sonos and Hue sign-in, device and household pickers, the mock server and `docs/Liminal.jsx` are
 removed.

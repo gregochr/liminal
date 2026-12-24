@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App.jsx'
 import NotifyProvider from './notify/NotifyProvider.jsx'
 import { alarms, config, catalogue, users, events, health, notifications, getToken, setToken, setAuthErrorHandler, auth } from './api.js'
-import { refreshAlerts } from './push/alerts.js'
+import { refreshAlerts, signOutAlerts } from './push/alerts.js'
 import { FakeEventSource } from './test/fakeEventSource.js'
 import { httpError } from './test/renderWithNotify.jsx'
 import * as fixtures from './test/fixtures.js'
@@ -27,6 +27,8 @@ vi.mock('./push/alerts.js', () => ({
   alertSupport: () => 'unsupported',
   isSubscribed: async () => false,
   turnOnAlerts: vi.fn(),
+  turnOffAlerts: vi.fn(),
+  signOutAlerts: vi.fn(),
   refreshAlerts: vi.fn(),
 }))
 
@@ -60,6 +62,7 @@ beforeEach(() => {
   config.get.mockResolvedValue(fixtures.config())
   catalogue.get.mockResolvedValue(fixtures.catalogue())
   refreshAlerts.mockResolvedValue(undefined)
+  signOutAlerts.mockResolvedValue(undefined)
   health.check.mockResolvedValue('ok')
   notifications.key.mockResolvedValue({ key: null })
 })
@@ -162,6 +165,7 @@ describe('App: live updates', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }))
 
+    await screen.findByRole('button', { name: 'Sign In' })
     expect(opened.closed).toBe(true)
     expect(setToken).toHaveBeenCalledExactlyOnceWith(null)
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
@@ -205,35 +209,23 @@ describe('App: settings and alarms', () => {
     expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('20')
   })
 
-  it('reads the settings again after a save', async () => {
-    config.update.mockResolvedValue(null)
+  it("shows the server's answer after a save, without reading again", async () => {
+    config.update.mockResolvedValue(fixtures.config({ sleepMinutes: 21 }))
     await connected()
     await nav(/Settings|Config/)
     changeFade()
-    config.get.mockResolvedValue(fixtures.config({ sleepMinutes: 21 }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
 
     await waitFor(() => expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('21'))
     expect(screen.queryByText('Your settings have changes that are not saved.')).not.toBeInTheDocument()
-  })
-
-  it('shows what was saved when it cannot be read back', async () => {
-    config.update.mockResolvedValue(null)
-    await connected()
-    await nav(/Settings|Config/)
-    changeFade()
-    config.get.mockRejectedValue(httpError(503))
-
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }))
-
-    await screen.findByText("Couldn't refresh your settings")
-    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('20')
+    expect(config.get).toHaveBeenCalledTimes(1)
   })
 
   it('reports a stale alarm list quietly after a change that did succeed', async () => {
     alarms.create.mockResolvedValue({ id: 1 })
     await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
     alarms.list.mockRejectedValue(httpError(503))
     await nav(/Alarms/)
     await userEvent.click(screen.getByRole('button', { name: 'Add alarm' }))
@@ -254,7 +246,7 @@ describe('App: odd answers', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mon' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(3))
     expect(screen.getByText('No alarms yet. Tap + to add one.')).toBeInTheDocument()
   })
 
@@ -267,5 +259,99 @@ describe('App: odd answers', () => {
     await act(async () => answer({ username: 'late' }))
 
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+  })
+})
+
+describe('App: a one-off that has rung', () => {
+  const oneOff = (enabled) => fixtures.alarm({ alarmType: 'ONE_OFF', days: [], date: '2026-12-30', enabled })
+  const wakes = (...ids) => fixtures.liveState({ wakes: ids.map(alarmId => ({ alarmId, ...fixtures.session() })) })
+
+  it('is read again when the set of ringing alarms changes, and only then', async () => {
+    alarms.list.mockResolvedValue([oneOff(true)])
+    await connected()
+    await nav(/Alarms/)
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).toBeChecked()
+
+    alarms.list.mockResolvedValue([oneOff(false)])
+    emit('state', wakes(7))
+
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).not.toBeChecked())
+    expect(alarms.list).toHaveBeenCalledTimes(3)
+    emit('state', wakes(7))
+    emit('state', wakes(9, 7))
+    emit('state', wakes(7, 9))
+    emit('state', wakes())
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(5))
+  })
+})
+
+describe('App: signing out', () => {
+  const signOut = async () => {
+    await connected()
+    await nav(/Settings|Config/)
+    await userEvent.click(screen.getByRole('button', { name: 'Sign Out' }))
+  }
+
+  afterEach(() => vi.useRealTimers())
+
+  it('forgets this device while still signed in', async () => {
+    let finish
+    signOutAlerts.mockReturnValue(new Promise(resolve => { finish = resolve }))
+    await signOut()
+
+    expect(signOutAlerts).toHaveBeenCalledTimes(1)
+    expect(setToken).not.toHaveBeenCalled()
+    expect(screen.getByText('Signing out')).toBeInTheDocument()
+
+    await act(async () => finish())
+
+    expect(setToken).toHaveBeenCalledExactlyOnceWith(null)
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+  })
+
+  it('signs out though the server cannot be told', async () => {
+    signOutAlerts.mockRejectedValue(new Error('down'))
+    await signOut()
+
+    expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+    expect(setToken).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
+  it('waits at most 3 s', async () => {
+    signOutAlerts.mockReturnValue(new Promise(() => {}))
+    await connected()
+    await nav(/Settings|Config/)
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }))
+
+    await act(() => vi.advanceTimersByTimeAsync(2999))
+    expect(setToken).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+
+    expect(setToken).toHaveBeenCalledExactlyOnceWith(null)
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+  })
+})
+
+describe('App: alarm list answers out of order', () => {
+  it.each([
+    ['an older list', (p) => p.resolve([fixtures.alarm({ wakeTime: '05:00:00' })])],
+    ['an older failure', (p) => p.reject(httpError(503))],
+  ])('ignores %s', async (_, settle) => {
+    const older = {}
+    await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    alarms.list.mockReturnValueOnce(new Promise((resolve, reject) => Object.assign(older, { resolve, reject })))
+    alarms.list.mockResolvedValue([fixtures.alarm({ wakeTime: '06:00:00' })])
+    await nav(/Alarms/)
+    emit('state', fixtures.liveState({ wakes: [{ alarmId: 7, ...fixtures.session() }] }))
+    emit('state', fixtures.liveState())
+    await screen.findByText('06:00')
+
+    await act(async () => settle(older))
+
+    expect(screen.getByText('06:00')).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't refresh your alarms")).not.toBeInTheDocument()
   })
 })

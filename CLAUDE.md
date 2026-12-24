@@ -511,7 +511,7 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 - **Connected Services**: Sonos and Philips Hue switches
 - **Playback**: speaker rooms (ordered, the first leads), wake and sleep radio favourites, Hue rooms and zones
 - **Sleep Defaults**: fade length 5 to 90 minutes and curve
-- **Notifications**: turn on alerts for this device, send a test alert
+- **Notifications**: turn alerts on or off for this device (sign-out turns them off too), send a test alert
 - Changes are one draft, saved together by "Save settings"
 
 ---

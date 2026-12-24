@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { act, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettingsScreen from './SettingsScreen.jsx'
+import NotifyProvider from '../notify/NotifyProvider.jsx'
 import { config as configApi, catalogue as catalogueApi, health, notifications } from '../api.js'
-import { alertSupport, isSubscribed, turnOnAlerts } from '../push/alerts.js'
+import { alertSupport, isSubscribed, turnOffAlerts, turnOnAlerts } from '../push/alerts.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
 import { catalogue, config } from '../test/fixtures.js'
 
@@ -14,7 +15,7 @@ vi.mock('../api.js', () => ({
   health: { check: vi.fn() },
   notifications: { key: vi.fn(), test: vi.fn() },
 }))
-vi.mock('../push/alerts.js', () => ({ alertSupport: vi.fn(), isSubscribed: vi.fn(), turnOnAlerts: vi.fn() }))
+vi.mock('../push/alerts.js', () => ({ alertSupport: vi.fn(), isSubscribed: vi.fn(), turnOnAlerts: vi.fn(), turnOffAlerts: vi.fn() }))
 
 const onSaved = vi.fn()
 const onReload = vi.fn()
@@ -55,7 +56,7 @@ beforeEach(() => {
   notifications.key.mockResolvedValue({ key: 'vapid' })
   alertSupport.mockReturnValue('ok')
   isSubscribed.mockResolvedValue(false)
-  configApi.update.mockResolvedValue(null)
+  configApi.update.mockImplementation(async sent => sent)
 })
 
 describe('SettingsScreen: choosing', () => {
@@ -273,6 +274,17 @@ describe('SettingsScreen: choices that need attention', () => {
 })
 
 describe('SettingsScreen: saving', () => {
+  it("hands on the server's answer, not what was sent", async () => {
+    const answer = config({ sleepMinutes: 41 })
+    configApi.update.mockResolvedValue(answer)
+    await show()
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '40' } })
+
+    await press('Save settings')
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith(answer))
+  })
+
   it('keeps what was typed and shows the field errors when a save fails', async () => {
     configApi.update.mockRejectedValue(httpError(400, 'Validation failed', {
       fields: { sleepMinutes: 'too long', 'sonosRooms[0].key': 'unknown', odd: 'no' },
@@ -314,7 +326,7 @@ describe('SettingsScreen: saving', () => {
     expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '20' } })
-    answer(null)
+    answer(config())
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
     expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('20')
@@ -404,6 +416,29 @@ describe('SettingsScreen: alerts', () => {
     expect(await screen.findByText('Alerts are on for this device.')).toBeInTheDocument()
   })
 
+  it('turns alerts off for this device', async () => {
+    isSubscribed.mockResolvedValueOnce(true).mockResolvedValue(false)
+    turnOffAlerts.mockResolvedValue(undefined)
+    await show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn alerts off' }))
+
+    expect(turnOffAlerts).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText('Alerts are not on for this device.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Turn on alerts on this device' })).toBeInTheDocument()
+  })
+
+  it('shows them off, and says so, when the server could not be told', async () => {
+    isSubscribed.mockResolvedValueOnce(true).mockResolvedValue(false)
+    turnOffAlerts.mockRejectedValue(httpError(503))
+    await show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn alerts off' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't finish turning alerts off")
+    expect(screen.getByText('Alerts are not on for this device.')).toBeInTheDocument()
+  })
+
   it('says when the server has no key, and offers no way to turn them on', async () => {
     notifications.key.mockResolvedValue({ key: null })
     await show()
@@ -459,5 +494,59 @@ describe('SettingsScreen: a config with parts missing', () => {
     await act(async () => answer('ok'))
 
     expect(console.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('SettingsScreen: a service coming back', () => {
+  const away = catalogue({ sonos: { available: false, rooms: [], favourites: [] } })
+  const banner = (kind) => ({ kind, name: null })
+  const ui = (banners) => (
+    <NotifyProvider>
+      <SettingsScreen config={config()} draft={null} setDraft={() => {}} onSaved={onSaved} onReload={onReload} onLogout={onLogout} banners={banners} />
+    </NotifyProvider>
+  )
+  const flush = () => act(async () => {})
+
+  afterEach(() => vi.useRealTimers())
+
+  it('reads the catalogue again every 30 s while one is unavailable, and stops once it is back', async () => {
+    vi.useFakeTimers()
+    catalogueApi.get.mockResolvedValueOnce(away).mockResolvedValueOnce(away).mockResolvedValue(catalogue())
+    render(ui([]))
+    await flush()
+    expect(row('Speaker Rooms')).toBeDisabled()
+
+    await act(() => vi.advanceTimersByTimeAsync(29999))
+    expect(catalogueApi.get).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(catalogueApi.get).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(30000))
+    expect(row('Speaker Rooms')).toBeEnabled()
+
+    await act(() => vi.advanceTimersByTimeAsync(120000))
+    expect(catalogueApi.get).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['SONOS_UNREACHABLE', 'HUE_UNREACHABLE'])('reads it again as soon as %s goes', async (kind) => {
+    const view = render(ui([banner(kind), banner('NO_ALERTS')]))
+    await flush()
+    view.rerender(ui([banner(kind)]))
+    await flush()
+    expect(catalogueApi.get).toHaveBeenCalledTimes(1)
+
+    view.rerender(ui([]))
+    await flush()
+
+    expect(catalogueApi.get).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads nothing again when a service goes away', async () => {
+    const view = render(ui([]))
+    await flush()
+
+    view.rerender(ui([banner('SONOS_UNREACHABLE')]))
+    await flush()
+
+    expect(catalogueApi.get).toHaveBeenCalledTimes(1)
   })
 })

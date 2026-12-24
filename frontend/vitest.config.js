@@ -25,13 +25,14 @@ export default defineConfig({
       exclude: ['src/**/*.test.{js,jsx}', 'src/test/**'],
       // lcov paths start at the repository root (frontend/src/...), which is the SonarCloud scan's base directory.
       reporter: ['text-summary', 'text', 'html', ['lcov', { projectRoot: '..' }]],
-      // Raised from the 2026-12-15 floor (41/40/30/44) to the standard when the screens were rebuilt.
-      // Never lower.
+      // Raised from the 2026-12-15 floor (41/40/30/44) when the screens were rebuilt. Every file meets
+      // them on its own. Never lower.
       thresholds: {
+        perFile: true,
         statements: 85,
-        branches: 85,
+        branches: 90,
         functions: 85,
-        lines: 85,
+        lines: 95,
       },
     },
   },

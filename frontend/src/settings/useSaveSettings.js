@@ -24,8 +24,8 @@ export function useSaveSettings({ config, draft, setDraft, onSaved }) {
     setFields({});
     setSaving(true);
     try {
-      await configApi.update(sent);
-      await onSaved(sent);
+      // The answer is what the server now holds, with its own names.
+      onSaved(await configApi.update(sent));
       // Anything changed while the save was on its way is still unsaved.
       setDraft(current => (current === sent ? null : current));
     } catch (error) {

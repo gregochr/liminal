@@ -22,3 +22,14 @@ describe('BottomNav', () => {
     expect(screen.queryByRole('button', { name: /test/i })).not.toBeInTheDocument()
   })
 })
+
+describe('BottomNav: where the other tabs go', () => {
+  it.each([[/transitions/i, 'transitions'], [/settings/i, 'config']])('%s', async (name, screenName) => {
+    const setScreen = vi.fn()
+    render(<BottomNav screen="alarms" setScreen={setScreen} />)
+
+    await userEvent.click(screen.getByRole('button', { name }))
+
+    expect(setScreen).toHaveBeenCalledExactlyOnceWith(screenName)
+  })
+})

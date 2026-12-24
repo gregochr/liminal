@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
   getToken.mockReturnValue('a-jwt')
   let n = 0
-  events.ticket.mockImplementation(async () => ({ ticket: `t/${++n}` }))
+  events.ticket.mockImplementation(async () => ({ ticket: `t-${++n}` }))
   handlers = {
     onState: vi.fn(), onSleepFailed: vi.fn(), onWakeFailed: vi.fn(), onDown: vi.fn(), onBadEvent: vi.fn(),
   }
@@ -43,7 +43,7 @@ async function connect() {
 describe('connectLiveUpdates: events', () => {
   it('opens the stream with a ticket, never the token', async () => {
     await connect()
-    expect(stream().url).toBe('/api/events?ticket=t%2F1')
+    expect(stream().url).toBe('/api/events?ticket=t-1')
   })
 
   it('listens for exactly the three events', async () => {
@@ -75,6 +75,26 @@ describe('connectLiveUpdates: events', () => {
 })
 
 describe('connectLiveUpdates: reconnecting', () => {
+  it.each(['a b', 'x&y=1', '', '../evil'])('opens nothing for the ticket %o, and tries again', async (ticket) => {
+    events.ticket.mockResolvedValueOnce({ ticket })
+    await connect()
+
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(handlers.onDown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'The server sent an unusable ticket' }))
+    await tick(1000)
+    expect(stream().url).toBe('/api/events?ticket=t-1')
+  })
+
+  it('tries again when the stream cannot even be created', async () => {
+    vi.stubGlobal('EventSource', class { constructor() { throw new Error('refused') } })
+    await connect()
+
+    expect(handlers.onDown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'refused' }))
+    vi.stubGlobal('EventSource', FakeEventSource)
+    await tick(1000)
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
   it('closes the stream on error and opens a new one with a new ticket after 1 s', async () => {
     await connect()
     const first = stream()
@@ -85,7 +105,7 @@ describe('connectLiveUpdates: reconnecting', () => {
     await tick(999)
     expect(FakeEventSource.instances).toHaveLength(1)
     await tick(1)
-    expect(stream().url).toBe('/api/events?ticket=t%2F2')
+    expect(stream().url).toBe('/api/events?ticket=t-2')
   })
 
   it('waits 1, 2, 4, 8, 16 and then 30 s, however long it stays down', async () => {

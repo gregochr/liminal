@@ -117,6 +117,7 @@ export const notifications = {
   key: () => request('GET', '/api/notifications/key'),
   subscribe: (subscription) => request('POST', '/api/notifications/subscribe', subscription),
   test: () => request('POST', '/api/notifications/test'),
+  unsubscribe: (endpoint) => request('DELETE', '/api/notifications/subscribe', { endpoint }),
 };
 
 export const events = {
