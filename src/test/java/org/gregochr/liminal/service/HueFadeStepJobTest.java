@@ -45,16 +45,14 @@ class HueFadeStepJobTest {
 
     private CircuitBreakerRegistry registry;
     private CircuitBreakerRegistry hueBreakers;
-    private HueChaosConfig chaosConfig;
     private HueFadeStepJob job;
     private final List<String> clientRequests = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         registry = CircuitBreakerRegistry.ofDefaults();
-        chaosConfig = new HueChaosConfig();
 
-        job = newJob(registry, chaosConfig);
+        job = newJob(registry);
         // The credential is resolved per execution now; most tests want it to resolve.
         lenient().when(configRepository.findByUserId(1L))
                 .thenReturn(Optional.of(hueConfig("192.168.1.50", "app-key")));
@@ -186,16 +184,7 @@ class HueFadeStepJobTest {
     @Test
     void execute_worksWithoutACircuitBreakerRegistry() throws Exception {
         // Quartz can instantiate the job before Spring injection completes
-        job = newJob(null, chaosConfig);
-
-        run(data("gl-1", 200, 350, 20));
-
-        verify(client).setGroupLightState("gl-1", 200, 350, 20);
-    }
-
-    @Test
-    void execute_worksWithoutChaosConfig() throws Exception {
-        job = newJob(registry, null);
+        job = newJob(null);
 
         run(data("gl-1", 200, 350, 20));
 
@@ -230,16 +219,6 @@ class HueFadeStepJobTest {
         when(client.turnGroupLightOff("gl-1", 30)).thenReturn(false);
 
         run(data("gl-1", 0, 500, 30));
-
-        assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
-    }
-
-    @Test
-    void execute_aRefusedBrightnessOnlyCommandIsRecordedByTheBreakerAsAFailure() throws Exception {
-        chaosConfig.setCTRejected(true);
-        when(client.setBrightness("gl-1", 50)).thenReturn(false);
-
-        run(data("gl-1", 127, 350, 20));
 
         assertThat(registry.circuitBreaker("hue").getMetrics().getNumberOfFailedCalls()).isEqualTo(1);
     }
@@ -296,38 +275,6 @@ class HueFadeStepJobTest {
                 .isEqualTo(State.OPEN);
     }
 
-    // -- Chaos hooks --
-
-    @Test
-    void execute_chaosFailNextSkipsTheBridgeEntirely() throws Exception {
-        chaosConfig.setFailNextSteps(5);
-
-        run(data("gl-1,gl-2", 200, 350, 20));
-
-        verifyNoInteractions(client);
-    }
-
-    @Test
-    void execute_chaosCtRejectedFallsBackToBrightnessOnly() throws Exception {
-        // Some bulbs reject colour temperature — brightness alone must still land
-        chaosConfig.setCTRejected(true);
-
-        run(data("gl-1", 127, 350, 20));
-
-        verify(client).setBrightness("gl-1", 50); // 127/254 → 50%
-        verify(client, never()).setGroupLightState(anyString(), anyInt(), anyInt(), anyInt());
-    }
-
-    @Test
-    void execute_chaosCtRejectedStillTurnsLightsOffAtZeroBrightness() throws Exception {
-        chaosConfig.setCTRejected(true);
-
-        run(data("gl-1", 0, 500, 30));
-
-        verify(client).turnGroupLightOff("gl-1", 30);
-        verify(client, never()).setBrightness(anyString(), anyInt());
-    }
-
     // -- Helpers --
 
     /**
@@ -340,7 +287,7 @@ class HueFadeStepJobTest {
                 .slidingWindowSize(10)
                 .failureRateThreshold(60)
                 .build());
-        job = newJob(hueBreakers, chaosConfig);
+        job = newJob(hueBreakers);
         return hueBreakers;
     }
 
@@ -371,8 +318,8 @@ class HueFadeStepJobTest {
     }
 
     /** A job built the way Spring builds one, whose bridge client is the mock and whose requests are recorded. */
-    private HueFadeStepJob newJob(CircuitBreakerRegistry breakers, HueChaosConfig chaos) {
-        return new HueFadeStepJob(breakers, configRepository, new HueBridgeClientFactory(), chaos) {
+    private HueFadeStepJob newJob(CircuitBreakerRegistry breakers) {
+        return new HueFadeStepJob(breakers, configRepository, new HueBridgeClientFactory()) {
             @Override
             HueBridgeClient createClient(String bridgeIp, String appKey) {
                 clientRequests.add(bridgeIp + "/" + appKey);

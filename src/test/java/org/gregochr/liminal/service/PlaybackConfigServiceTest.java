@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class PlaybackConfigServiceTest {
 
     @Mock private PlaybackConfigRepository configRepository;
@@ -597,6 +599,89 @@ class PlaybackConfigServiceTest {
                 .wakeServiceType("CLASSIC_FM")
                 .wakeStreamId("classicfm")
                 .sonosDeviceIds(List.of("player-1"))
+                .build();
+    }
+
+    // -- updateConfig: partial updates and what gets logged --
+
+    @Test
+    void updateConfig_appliesAndLogsEveryChangedField(CapturedOutput output) {
+        PlaybackConfig existing = settings("old", 20, "LINEAR");
+        stubUpdate(existing);
+
+        String log = updateAndCaptureLog(settings("new", 35, "LOGARITHMIC"), output);
+
+        assertThat(existing).usingRecursiveComparison().isEqualTo(settings("new", 35, "LOGARITHMIC"));
+        assertThat(log).isEqualTo("Config updated — user=morning, changed: "
+                + "wakeService old-wake-service→new-wake-service, wakeStream old-wake-stream→new-wake-stream, "
+                + "wakePlaylist old-wake-list→new-wake-list, sleepService old-sleep-service→new-sleep-service, "
+                + "sleepStream old-sleep-stream→new-sleep-stream, sleepPlaylist old-sleep-list→new-sleep-list, "
+                + "sonosDevices [old-speaker-name]→[new-speaker-name], spotifyDevice old-spotify→new-spotify, "
+                + "sleepRampMinutes 20→35, sleepFadeCurve LINEAR→LOGARITHMIC, hueBridgeIp old-bridge→new-bridge, "
+                + "hueRooms [old-room-name]→[new-room-name]");
+    }
+
+    @Test
+    void updateConfig_withNothingDifferentLogsNoChanges(CapturedOutput output) {
+        stubUpdate(settings("same", 20, "LINEAR"));
+
+        String log = updateAndCaptureLog(settings("same", 20, "LINEAR"), output);
+
+        assertThat(log).isEqualTo("Config updated — user=morning, changed: no changes");
+    }
+
+    @Test
+    void updateConfig_namesDevicesByIdWhenNamesAreMissingAndEmptyWhenThereAreNone(CapturedOutput output) {
+        PlaybackConfig existing = PlaybackConfig.builder()
+                .sonosDeviceIds(List.of("player-1")).sonosDeviceNames(List.of())
+                .hueRoomIds(List.of()).hueRoomNames(null)
+                .build();
+        stubUpdate(existing);
+        PlaybackConfig updated = new PlaybackConfig();
+        updated.setSonosDeviceIds(List.of());
+        updated.setSonosDeviceNames(null);
+        updated.setHueRoomIds(List.of("room-9"));
+        updated.setHueRoomNames(null);
+
+        String log = updateAndCaptureLog(updated, output);
+
+        assertThat(log).contains("sonosDevices [player-1]→[]", "hueRooms []→[room-9]");
+    }
+
+    private void stubUpdate(PlaybackConfig existing) {
+        when(configRepository.findByUserId(42L)).thenReturn(Optional.of(existing));
+        when(userRepository.findById(42L)).thenReturn(Optional.of(User.builder().id(42L).username("morning").build()));
+        when(configRepository.save(existing)).thenReturn(existing);
+    }
+
+    /** Runs the update and returns the message of the one line it logged. */
+    private String updateAndCaptureLog(PlaybackConfig updated, CapturedOutput output) {
+        int before = output.getOut().length();
+        service.updateConfig(42L, updated);
+        List<String> lines = output.getOut().substring(before).lines()
+                .filter(line -> line.contains("Config updated"))
+                .toList();
+        assertThat(lines).hasSize(1);
+        return lines.get(0).substring(lines.get(0).indexOf("Config updated"));
+    }
+
+    private static PlaybackConfig settings(String prefix, int minutes, String curve) {
+        return PlaybackConfig.builder()
+                .wakeServiceType(prefix + "-wake-service")
+                .wakeStreamId(prefix + "-wake-stream")
+                .wakePlaylistId(prefix + "-wake-list")
+                .sleepServiceType(prefix + "-sleep-service")
+                .sleepStreamId(prefix + "-sleep-stream")
+                .sleepPlaylistId(prefix + "-sleep-list")
+                .sonosDeviceIds(List.of(prefix + "-speaker"))
+                .sonosDeviceNames(List.of(prefix + "-speaker-name"))
+                .spotifyDeviceId(prefix + "-spotify")
+                .sleepRampMinutes(minutes)
+                .sleepFadeCurve(curve)
+                .hueBridgeIp(prefix + "-bridge")
+                .hueAppKey(prefix + "-key")
+                .hueRoomIds(List.of(prefix + "-room"))
+                .hueRoomNames(List.of(prefix + "-room-name"))
                 .build();
     }
 }

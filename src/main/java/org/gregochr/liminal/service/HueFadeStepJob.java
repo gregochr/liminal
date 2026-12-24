@@ -10,7 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
-import org.springframework.lang.Nullable;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
 import java.util.Arrays;
@@ -41,12 +40,6 @@ import java.util.List;
 @Slf4j
 public class HueFadeStepJob extends QuartzJobBean {
 
-    // Nullable: the chaos beans are @Profile("!prod"), so this is absent in production. Every
-    // use below is already null-guarded, which is what makes removing the machinery from the
-    // production context safe rather than a startup failure.
-    @Nullable
-    private final HueChaosConfig hueChaosConfig;
-
     private final CircuitBreakerRegistry circuitBreakerRegistry;
 
     private final PlaybackConfigRepository configRepository;
@@ -61,16 +54,13 @@ public class HueFadeStepJob extends QuartzJobBean {
      * @param circuitBreakerRegistry the registry holding the "hue" breaker
      * @param configRepository       where the Hue credential is read from at each firing
      * @param clientFactory          how the bridge client is created
-     * @param hueChaosConfig         the fault-injection switches, or null where they are not deployed
      */
     public HueFadeStepJob(CircuitBreakerRegistry circuitBreakerRegistry,
                           PlaybackConfigRepository configRepository,
-                          HueBridgeClientFactory clientFactory,
-                          @Nullable HueChaosConfig hueChaosConfig) {
+                          HueBridgeClientFactory clientFactory) {
         this.circuitBreakerRegistry = circuitBreakerRegistry;
         this.configRepository = configRepository;
         this.clientFactory = clientFactory;
-        this.hueChaosConfig = hueChaosConfig;
     }
 
     public static final String KEY_USER_ID           = "userId";
@@ -109,18 +99,12 @@ public class HueFadeStepJob extends QuartzJobBean {
                 .toList();
 
         HueBridgeClient client = createClient(bridgeIp, appKey);
-        boolean rejectCt = hueChaosConfig != null && hueChaosConfig.isCtRejected();
         CircuitBreaker cb = circuitBreakerRegistry != null
                 ? circuitBreakerRegistry.circuitBreaker("hue")
                 : CircuitBreaker.ofDefaults("hue-fallback");
 
         for (String glId : ids) {
             try {
-                // Chaos: fail entire step before touching the bridge
-                if (hueChaosConfig != null && hueChaosConfig.shouldFail()) {
-                    continue;
-                }
-
                 final String glIdFinal = glId;
                 // The client reports failure as false, not by throwing, so an unchecked return
                 // would let the breaker record every failed step as a success. Throwing here,
@@ -131,11 +115,6 @@ public class HueFadeStepJob extends QuartzJobBean {
                     if (brightness == 0) {
                         ok = client.turnGroupLightOff(glIdFinal, transitionDs);
                         log.debug("Hue fade — off, glId={}, transition={}ds", glIdFinal, transitionDs);
-                    } else if (rejectCt) {
-                        // Chaos: strip colour temperature — send brightness only
-                        int brightnessPct = Math.round(brightness * 100f / 254);
-                        ok = client.setBrightness(glIdFinal, brightnessPct);
-                        log.warn("[CHAOS] Hue CT rejected — glId={}, brightness-only={}%", glIdFinal, brightnessPct);
                     } else {
                         ok = client.setGroupLightState(glIdFinal, brightness, colorTempMireds, transitionDs);
                         log.debug("Hue fade — bri={}, ct={}mir, glId={}, transition={}ds",

@@ -144,23 +144,6 @@ public class HueService {
         }
     }
 
-    /**
-     * Sends a competing "full brightness cool white" command to all configured Hue groups,
-     * simulating another app overriding Liminal's fade mid-sequence.
-     */
-    public void sendExternalOverride(PlaybackConfig config) {
-        if (!isConfigured(config) || !config.isHueEnabled()
-                || config.getHueRoomIds() == null || config.getHueRoomIds().isEmpty()) {
-            return;
-        }
-        HueBridgeClient client = createClient(config);
-        for (String id : config.getHueRoomIds()) {
-            // Full brightness (254), cool white (153 mireds ≈ 6500 K), 1-second transition
-            boolean ok = client.setGroupLightState(id, 254, 153, 10);
-            log.warn("[CHAOS] Hue external override sent — glId={}, ok={}", id, ok);
-        }
-    }
-
     /** Tells whether the user's settings hold a bridge address and an application key. */
     public boolean isConfigured(PlaybackConfig config) {
         return config.getHueBridgeIp() != null && !config.getHueBridgeIp().isBlank()

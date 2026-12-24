@@ -1,8 +1,11 @@
 package org.gregochr.liminal.service;
 
 import org.gregochr.liminal.model.PlaybackConfig;
+import org.gregochr.liminal.model.PlaybackDevice;
 import org.gregochr.sonos.LiminalSonosClient;
 import org.gregochr.sonos.model.SonosCredentials;
+import org.gregochr.sonos.model.SonosDevice;
+import org.gregochr.sonos.model.SonosHousehold;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,11 +14,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -84,5 +90,59 @@ class SonosPlaybackServiceTest {
         when(sonosClient.getVolumeOrThrow(DEVICES, CREDENTIALS)).thenThrow(failure);
 
         assertThatThrownBy(() -> service.getVolume(DEVICES, config)).isSameAs(failure);
+    }
+
+    @Test
+    void startPlayback_startsTheStreamOnTheGivenSpeakersWithTheConfigsCredentials() {
+        service.startPlayback(new PlaybackSource.Stream("http://radio.example/stream"), DEVICES, config);
+
+        verify(sonosClient).startStream("http://radio.example/stream", DEVICES, CREDENTIALS);
+    }
+
+    @Test
+    void startPlayback_refusesAPlaylistWithoutCallingSonos() {
+        PlaybackSource playlist = new PlaybackSource.Playlist("playlist-1");
+
+        assertThatThrownBy(() -> service.startPlayback(playlist, DEVICES, config))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Sonos only supports Stream sources");
+
+        verifyNoInteractions(sonosClient);
+    }
+
+    @Test
+    void setVolumeAndPauseReachTheClient() {
+        service.setVolume(DEVICES, 23, config);
+        service.pause(DEVICES, config);
+
+        verify(sonosClient).setVolume(DEVICES, 23, CREDENTIALS);
+        verify(sonosClient).pause(DEVICES, CREDENTIALS);
+    }
+
+    @Test
+    void getAvailableDevices_mapsEachSpeaker() {
+        SonosDevice speaker = new SonosDevice("player-3", "Speaker", "Bedroom");
+        when(sonosClient.getDevices(CREDENTIALS)).thenReturn(List.of(speaker));
+
+        assertThat(service.getAvailableDevices(config))
+                .extracting(PlaybackDevice::getId, PlaybackDevice::getName, PlaybackDevice::getRoom,
+                        PlaybackDevice::getType, PlaybackDevice::isActive)
+                .containsExactly(tuple("player-3", "Speaker", "Bedroom", "SONOS", false));
+    }
+
+    @Test
+    void getHouseholds_mapsIdAndName() {
+        when(sonosClient.getHouseholds(CREDENTIALS)).thenReturn(List.of(new SonosHousehold("hh-77", "Home")));
+
+        assertThat(service.getHouseholds(config)).containsExactly(Map.of("id", "hh-77", "name", "Home"));
+    }
+
+    @Test
+    void groupLookupsReturnWhatTheClientReports() {
+        when(sonosClient.getLastGroupId(CREDENTIALS)).thenReturn("group-5");
+        when(sonosClient.describeGroup("group-5")).thenReturn("Bedroom + Kitchen");
+
+        assertThat(service.getLastGroupId(config)).isEqualTo("group-5");
+        assertThat(service.describeGroup("group-5")).isEqualTo("Bedroom + Kitchen");
     }
 }
