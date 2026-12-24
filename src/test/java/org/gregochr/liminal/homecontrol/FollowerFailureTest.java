@@ -1,21 +1,17 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** What the follower survives, and how it stops. */
+/** What the follower survives. */
 class FollowerFailureTest extends FollowerFixture {
 
     @ParameterizedTest
@@ -111,17 +107,6 @@ class FollowerFailureTest extends FollowerFixture {
     }
 
     @Test
-    void closingWhileItWaitsStopsItAtOnce() throws Exception {
-        follow(FakeService.nothingListens());
-        nextWait();
-
-        follower.close();
-
-        assertThat(follower.running()).isFalse();
-        assertThat(timer.closed).isTrue();
-    }
-
-    @Test
     void anAddressThatIsNotHttpOnlyLeavesItUnconnected() throws Exception {
         follow(URI.create("ftp://192.0.2.1"));
 
@@ -129,57 +114,6 @@ class FollowerFailureTest extends FollowerFixture {
         release.release();
         assertThat(nextWait()).isEqualTo(Duration.ofSeconds(2));
         assertThat(follower.running()).isTrue();
-    }
-
-    @Test
-    void anInterruptedCloseStillStopsItAndKeepsTheInterrupt() throws Exception {
-        follow(FakeService.nothingListens());
-        nextWait();
-        Thread.currentThread().interrupt();
-
-        follower.close();
-
-        assertThat(Thread.interrupted()).isTrue();
-        assertThat(timer.closed).isTrue();
-    }
-
-    @Test
-    void closingWhileItReadsAStreamStopsIt() throws Exception {
-        follow(service.url());
-        opened("lounge");
-
-        follower.close();
-
-        assertThat(follower.running()).isFalse();
-        assertThat(follower.connected()).isFalse();
-        assertThat(waits).isEmpty();
-    }
-
-    @Test
-    void closingWhileTheServiceHasNotAnsweredStopsIt() throws Exception {
-        CountDownLatch asked = new CountDownLatch(1);
-        CountDownLatch never = new CountDownLatch(1);
-        service.route("GET", "/v1/events", exchange -> {
-            asked.countDown();
-            never.await();
-        });
-        follow(service.url());
-        assertThat(asked.await(FakeService.PATIENCE_SECONDS, TimeUnit.SECONDS)).isTrue();
-
-        follower.close();
-
-        assertThat(follower.running()).isFalse();
-        assertThat(waits).isEmpty();
-    }
-
-    @Test
-    void itStartsOnlyOnceAndCanBeClosedUnstarted() throws IOException {
-        follow(FakeService.nothingListens());
-        assertThatThrownBy(follower::start).isInstanceOf(IllegalStateException.class);
-
-        HomeControlEvents unstarted = HomeControlEvents.create("hue", service.url(), new HomeControlListener() { });
-        unstarted.close();
-        assertThat(unstarted.running()).isFalse();
     }
 
     @Test

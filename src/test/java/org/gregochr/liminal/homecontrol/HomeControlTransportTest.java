@@ -30,6 +30,13 @@ class HomeControlTransportTest extends SonosFixture {
     }
 
     @Test
+    void anEmptyAnswerIsUnreadable() {
+        service.answer("POST", "/v1/rooms/lounge/pause", 200, "");
+
+        assertThat(sonos.pause("lounge")).isEqualTo(new CommandResult.Unknown("unreadable", null));
+    }
+
+    @Test
     void aHangUpWithNoAnswerIsUnknown() {
         service.hangUp("POST", "/v1/rooms/lounge/pause");
 

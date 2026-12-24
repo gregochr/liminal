@@ -51,6 +51,7 @@ abstract class FollowerFixture {
         final AtomicInteger scheduled = new AtomicInteger();
         final AtomicInteger cancelled = new AtomicInteger();
         volatile int failOnArming;
+        volatile Runnable onCancel = () -> { };
 
         @Override
         public Runnable schedule(Duration after, Runnable armedTask) {
@@ -61,7 +62,10 @@ abstract class FollowerFixture {
             if (count == failOnArming) {
                 throw new AssertionError("connection");
             }
-            return cancelled::incrementAndGet;
+            return () -> {
+                cancelled.incrementAndGet();
+                onCancel.run();
+            };
         }
 
         void awaitArmed(int count) throws InterruptedException {
@@ -197,11 +201,19 @@ abstract class FollowerFixture {
         return service.nextStream();
     }
 
-    /** Sends a comment and waits until the follower has armed its timer for it, so all before it has been read. */
-    void readUpToHere(FakeService.Stream stream) throws InterruptedException {
+    /**
+     * Sends whole lines and a comment after them, and waits until the follower has armed its timer for the comment: it
+     * arms once for each line, before it looks at it, so by then it has dealt with every line before. Everything sent
+     * earlier must already have been read.
+     */
+    void readUpToHere(FakeService.Stream stream, String lines) throws InterruptedException {
         int armed = timer.scheduled.get();
-        stream.send(": marker\n");
-        timer.awaitArmed(armed + 1);
+        stream.send(lines + ": marker\n");
+        timer.awaitArmed(armed + (int) lines.chars().filter(c -> c == '\n').count() + 1);
+    }
+
+    void readUpToHere(FakeService.Stream stream) throws InterruptedException {
+        readUpToHere(stream, "");
     }
 
     /** A first connection, ended; the second has the service's greeting read and nothing else. */

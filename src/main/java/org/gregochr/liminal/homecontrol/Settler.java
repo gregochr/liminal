@@ -83,7 +83,7 @@ public final class Settler {
             this.stop = stop;
             this.over = unknown.ended();
             this.knownEnded = unknown.ended();
-            this.askById = !over && commandId != null;
+            this.askById = commandId != null;
         }
 
         Settlement run() throws InterruptedException {
@@ -107,6 +107,9 @@ public final class Settler {
 
         /** One look; null if the command is still unsettled. */
         private Settlement step() {
+            if (stopped()) {
+                return null;
+            }
             if (ramp != null) {
                 Optional<ServiceState> state = service.state();
                 if (state.filter(fresh -> ramp.installedIn(fresh, commandId)).isPresent()) {
