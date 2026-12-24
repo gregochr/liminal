@@ -192,8 +192,6 @@ String spotifyRefreshToken     // Spotify only; null otherwise
 - `sonosEnabled` can be toggled freely — controls whether Sonos appears as selectable in pickers
 - `spotifyEnabled` can only be toggled on if `spotifyConnected = true` (OAuth has been completed)
 - `spotifyConnected` is set by the OAuth callback; toggling `spotifyEnabled` off does not revoke the token
-- Disabled service cards appear greyed out and non-tappable in StreamPicker and DevicePicker
-- DevicePicker section headers show "— disabled in Connected Services" or "— not connected" hints
 
 ### PlaybackDevice
 ```java
@@ -268,7 +266,9 @@ org.gregochr.liminal
 
 Frontend (`frontend/src/`): `App.jsx`, `api.js`, `sse.js`, `constants.js`;
 screens `Transitions`, `Alarms`, `Settings`, `Login`;
-components `BottomNav`, `StreamPicker`, `DevicePicker`, `HueLightPicker`, `DuskCurveGraph`.
+folders `session` (sleep and wake cards), `alarms` (form and rules), `settings` (pickers and alerts), `live` (the
+event stream and catalogue), `push` (web push), `components`, `notify`. `frontend/public/push-sw.js` shows the alerts;
+the generated service worker imports it (`frontend/pwa.config.js`).
 
 ---
 
@@ -492,38 +492,27 @@ Lightweight container polling `GET /actuator/health` every 60 seconds. Sends pus
 
 ## UI Structure
 
-Three-tab PWA:
+Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Banners (from the live `state` event, plus
+"live updates are off" and unsaved settings) show above every screen.
 
 ### Transitions (moon+sun icon)
-- **Sleep section** — dark slate card, moon button, stream/playlist label, ramp info
-- **Wake Up section** — status card (active alarm or idle), Stop button (red, circular), Snooze card with restart time
+- Driven only by the `state` event, never by a button press
+- **Sleep** card: phase, volume, end of the fade; Start, and Stop in every phase
+- **Wake Up**: a card per wake with volume to target, Stop, and Snooze while starting or running; a card per pending
+  snooze with Cancel; "Stop everything" while the live state is not available
 
 ### Alarms (clock icon)
-- Alarms grouped by day of week
-- Each alarm card shows: time, wake stream/playlist name (in amber), volume bar, ramp duration, recurrence days
-- + button to add alarm
-- Edit modal includes read-only "Wake Up Stream" info row with "Change in Settings →" link (global config, not per-alarm)
+- Alarms grouped by day of week, with the wake favourite, volumes, ramp and recurrence
+- Add and edit form; refuses a past one-off and a repeating alarm without days, and shows the server's field errors
+- Notes a room's volume cap below the target, and the 01:00 to 01:59 Sunday clock-change limit
 
 ### Settings (cog icon)
-- Health check indicator (top right) — pulses amber while checking, green/red result
-- **Connected Services** section — above Playback:
-  - **Sonos** row — toggle on/off; controls availability in all pickers
-  - **Spotify** row — shows "Connect" button if OAuth not done; once connected, shows toggle to enable/disable. "Connect" button triggers Spotify OAuth flow.
-- **Playback** section — single config card with three rows:
-  - **Playback Device** → opens DevicePicker
-  - **Wake Up Stream** → opens StreamPicker
-  - **Sleep Stream** → opens StreamPicker
-- **Sleep Defaults** — fade duration
-- **Notifications** — failure alerts toggle
-
-### Picker Modals
-All pickers use **pending state** — selections highlight immediately but nothing commits until Save. Cancel discards all changes.
-
-**StreamPicker**: Service toggle (Classic FM | Spotify) at top, then stream list or playlist list below.
-
-**DevicePicker**: Two labelled sections:
-- **Sonos · Multi-Room** — checkboxes, multiple selection
-- **Spotify Connect · Single Device** — radio buttons, one at a time (tap to deselect)
+- Health check indicator (top right)
+- **Connected Services**: Sonos and Philips Hue switches
+- **Playback**: speaker rooms (ordered, the first leads), wake and sleep radio favourites, Hue rooms and zones
+- **Sleep Defaults**: fade length 5 to 90 minutes and curve
+- **Notifications**: turn on alerts for this device, send a test alert
+- Changes are one draft, saved together by "Save settings"
 
 ---
 

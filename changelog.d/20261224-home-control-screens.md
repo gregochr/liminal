@@ -1,0 +1,9 @@
+### Changed — screens for the home-control API
+
+The web app now speaks the API of home-control's `docs/STEP-9G.md` section 3.9. What is playing comes only from the live
+`state` event, with Stop in every phase, Snooze and cancel, the outcome of a stop in plain words, and banners on every
+screen. A lost event stream is opened again with a new ticket, and the app says that live updates are off meanwhile.
+Settings chooses speaker rooms, radio favourites and Hue rooms or zones from the catalogue and saves them together.
+Alerts now reach a phone: the app subscribes with the server's key, the service worker shows the push, and Settings can
+send a test. Spotify, Sonos and Hue sign-in, device and household pickers, the mock server and `docs/Liminal.jsx` are
+removed.
