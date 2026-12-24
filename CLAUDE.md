@@ -47,8 +47,9 @@ verify` runs locally what CI runs.
 - **Merge rules.** Squash-merge only when **all** of these hold, re-checked just before merging:
   1. CI is green.
   2. SonarCloud shows **zero open issues** on the PR, code smells included, even when the quality
-     gate passes (the owner creates the free SonarCloud project; until then the "SonarCloud
-     Code Analysis" check fails on every PR and is ignored).
+     gate passes. SonarCloud is connected (project `gregochr_liminal`; CI's "SonarCloud — scan &
+     quality gate" job), so this is enforced from now on. Issues already on `main` are cleared in
+     the standards pass (home-control `docs/STEP-9G.md` section 4.1), not in other PRs.
   3. Codex has given 👍 on the **exact head commit**.
   4. No unresolved review threads.
 - **Nits don't block, and are not behaviour.** A finding that changes nothing a user can see
@@ -60,8 +61,10 @@ verify` runs locally what CI runs.
 ### The repo is public (owner, 2026-12-15)
 
 `gregochr/liminal` is public, as home-control is, so branch protection with required checks and
-free SonarCloud are available. The owner turns on branch protection once the new checks exist
-(the lint, coverage and architecture gates in the uplift PRs) and creates the SonarCloud project.
+free SonarCloud are available. SonarCloud is connected, with Automatic Analysis off: CI scans, so
+coverage is imported, and zero open issues on the PR is enforced from now on. The owner turns on
+branch protection once the new checks exist (the lint, coverage and architecture gates in the
+uplift PRs).
 Until protection is on, nothing in GitHub stops a merge with a red check, so **the merge rules
 above are enforced by the person (or agent) who merges**, and never `gh pr merge --auto` (it
 merges immediately when no check is required; see "Branch protection").
@@ -642,7 +645,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes; SonarCloud scan and quality gate, with both coverage reports |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |
