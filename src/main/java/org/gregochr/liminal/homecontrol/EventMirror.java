@@ -7,8 +7,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.Future;
-import java.util.concurrent.FutureTask;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -122,13 +121,9 @@ final class EventMirror {
         }
     }
 
-    /** Runs a listener's hook. Whatever it throws, an error included, stays here: the follower must go on. */
+    /** Runs a listener's hook. */
     private void tell(Runnable call) {
-        FutureTask<Void> task = new FutureTask<>(call, null);
-        task.run();
-        if (task.state() == Future.State.FAILED) {
-            LOG.error("A home-control listener failed", task.exceptionNow());
-        }
+        Contained.call(Executors.callable(call), LOG, "A home-control listener failed");
     }
 
     private static String valid(String id) {

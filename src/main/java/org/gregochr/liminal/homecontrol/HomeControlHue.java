@@ -78,9 +78,9 @@ public final class HomeControlHue implements ServiceReads {
         if (light.on() != null) {
             body.put("on", light.on());
         }
-        HomeControlHttp.put(body, "brightness", light.brightness());
-        HomeControlHttp.put(body, "mirek", light.mirek());
-        HomeControlHttp.put(body, "transitionMs", light.transitionMs());
+        WireWriter.put(body, "brightness", light.brightness());
+        WireWriter.put(body, "mirek", light.mirek());
+        WireWriter.put(body, "transitionMs", light.transitionMs());
         return send(CommandResults.Kind.COMMAND, HttpMethod.PUT, body, group, "/light");
     }
 
@@ -102,7 +102,7 @@ public final class HomeControlHue implements ServiceReads {
      * @return {@link CommandResult.Done} once it is installed
      */
     public CommandResult startRamp(HueGroup group, RampRequest ramp) {
-        return send(CommandResults.Kind.RAMP_START, HttpMethod.POST, HomeControlHttp.rampBody(ramp), group, "/ramp");
+        return send(CommandResults.Kind.RAMP_START, HttpMethod.POST, WireWriter.rampBody(ramp), group, "/ramp");
     }
 
     /**

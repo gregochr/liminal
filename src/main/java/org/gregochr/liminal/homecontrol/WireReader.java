@@ -1,7 +1,10 @@
 package org.gregochr.liminal.homecontrol;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.MissingNode;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -13,7 +16,25 @@ import java.util.Map;
 /** Reads the services' JSON tolerantly: members it does not know are ignored, and a wrong type reads as absent. */
 final class WireReader {
 
+    /** The largest answer read; a larger one is treated as one that cannot be read. */
+    static final int LARGEST_BODY = 1_048_576;
+
     private WireReader() {
+    }
+
+    /**
+     * Reads an answer's body, never holding more than the limit.
+     *
+     * @return the JSON, or a missing node if there is none, it cannot be read, or it is too large
+     */
+    static JsonNode body(InputStream body) {
+        try {
+            byte[] bytes = body.readNBytes(LARGEST_BODY + 1);
+            return bytes.length == 0 || bytes.length > LARGEST_BODY
+                ? MissingNode.getInstance() : HomeControlHttp.JSON.readTree(bytes);
+        } catch (IOException e) {
+            return MissingNode.getInstance();
+        }
     }
 
     static String text(JsonNode parent, String name) {

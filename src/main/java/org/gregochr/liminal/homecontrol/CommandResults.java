@@ -47,19 +47,28 @@ final class CommandResults {
      * @return the result
      */
     static CommandResult of(Kind kind, Answer answer) {
-        int status = answer.status();
         String id = commandId(answer);
-        String slug = slug(answer.body());
-        String reason = text(answer.body(), "reason");
-        if (status == 200 || status == 202) {
+        if (answer.status() == 200 || answer.status() == 202) {
             return accepted(kind, answer, id);
         }
-        if (kind == Kind.RAMP_DELETE && (status == 404 && "no-ramp".equals(reason)
-            || status == 409 && "ramp-ending".equals(reason))) {
+        if (kind == Kind.RAMP_DELETE && rampAlreadyGone(answer)) {
             return new CommandResult.Done(id);
         }
-        String cause = reason != null ? reason : slug != null ? slug : "status-" + status;
-        if (status == 503 && !answer.preferenceApplied() || notApplied(status, slug)) {
+        return problem(answer, id);
+    }
+
+    private static boolean rampAlreadyGone(Answer answer) {
+        String reason = text(answer.body(), "reason");
+        return answer.status() == 404 && "no-ramp".equals(reason)
+            || answer.status() == 409 && "ramp-ending".equals(reason);
+    }
+
+    private static CommandResult problem(Answer answer, String id) {
+        int status = answer.status();
+        String slug = slug(answer.body());
+        String reason = text(answer.body(), "reason");
+        String cause = cause(status, slug, reason);
+        if (notApplied(answer, slug)) {
             return new CommandResult.NotApplied(cause);
         }
         if (status == 400 || status == 404 || reason != null && REFUSED_REASONS.contains(reason)) {
@@ -71,23 +80,42 @@ final class CommandResults {
         return new CommandResult.Unknown(cause, id, ended);
     }
 
-    private static boolean notApplied(int status, String slug) {
-        if ("rate-limited".equals(slug)) {
+    private static String cause(int status, String slug, String reason) {
+        if (reason != null) {
+            return reason;
+        }
+        return slug != null ? slug : "status-" + status;
+    }
+
+    private static boolean notApplied(Answer answer, String slug) {
+        // A 503 without Preference-Applied turned the command away at the door.
+        if (answer.status() == 503 && !answer.preferenceApplied() || "rate-limited".equals(slug)) {
             return true;
         }
-        return status == 409 && "stale".equals(slug) || status == 429 && "queue-full".equals(slug);
+        return answer.status() == 409 && "stale".equals(slug) || answer.status() == 429 && "queue-full".equals(slug);
     }
 
     private static CommandResult accepted(Kind kind, Answer answer, String id) {
         String state = text(answer.body(), "status");
-        boolean done = answer.status() == 200
-            ? "succeeded".equals(state) || kind == Kind.RAMP_DELETE && "cancelled".equals(state)
-                && "deleted".equals(text(answer.body(), "cancelReason"))
-            : kind == Kind.RAMP_START && answer.preferenceApplied() && "running".equals(state);
+        boolean done = answer.status() == 200 ? finished(kind, answer, state) : installed(kind, answer, state);
         if (done) {
             return new CommandResult.Done(id);
         }
         return new CommandResult.Unknown(state == null ? "unreadable" : "status-" + state, id);
+    }
+
+    /** Whether a 200's outcome did what was asked. A deleted ramp's own outcome says it was cancelled. */
+    private static boolean finished(Kind kind, Answer answer, String state) {
+        if ("succeeded".equals(state)) {
+            return true;
+        }
+        return kind == Kind.RAMP_DELETE && "cancelled".equals(state)
+            && "deleted".equals(text(answer.body(), "cancelReason"));
+    }
+
+    /** Whether a 202 says the ramp is installed and running. */
+    private static boolean installed(Kind kind, Answer answer, String state) {
+        return kind == Kind.RAMP_START && answer.preferenceApplied() && "running".equals(state);
     }
 
     /**

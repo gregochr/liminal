@@ -53,8 +53,10 @@ class IdleTimerTest {
         IdleTimer real = IdleTimer.realTime();
 
         real.close();
+        Duration soon = Duration.ofMillis(1);
+        Runnable nothing = () -> { };
 
-        assertThatThrownBy(() -> real.schedule(Duration.ofMillis(1), () -> { }))
+        assertThatThrownBy(() -> real.schedule(soon, nothing))
             .isInstanceOf(RejectedExecutionException.class);
     }
 }

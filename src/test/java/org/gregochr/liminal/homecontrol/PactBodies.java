@@ -152,20 +152,18 @@ final class PactBodies {
      * @param state the provider state it needs
      * @param path the resource's ramp path
      * @param rampKey the key of the ramp to cancel
-     * @param status the problem's status
-     * @param slug the last segment of the problem's {@code type}
-     * @param reason the problem's {@code reason}
+     * @param refusal what comes back
      */
     static void deleteRampRefused(PactBuilder builder, String description, String state, String path,
-            String rampKey, int status, String slug, String reason) {
+            String rampKey, Problem refusal) {
         builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
             .withRequest(request -> request.method("DELETE").path(path).queryParameter("rampKey", rampKey)
                 .header("X-Client-Id", CLIENT))
-            .willRespondWith(response -> response.status(status)
+            .willRespondWith(response -> response.status(refusal.status())
                 .header("Content-Type", new RegexpMatcher(PROBLEM_CONTENT_TYPE, "application/problem+json"))
                 .body(LambdaDsl.newJsonBody(problem -> {
-                    problem.stringValue("type", PROBLEM_PREFIX + slug);
-                    problem.stringValue("reason", reason);
+                    problem.stringValue("type", PROBLEM_PREFIX + refusal.slug());
+                    problem.stringValue("reason", refusal.reason());
                 }).build())));
     }
 

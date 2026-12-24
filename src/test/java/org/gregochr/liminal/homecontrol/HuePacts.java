@@ -14,7 +14,7 @@ import au.com.dius.pact.core.model.V4Pact;
 
 /**
  * What liminal sends to and reads from hue-service (STEP-9, section 4, "liminal", and STEP-9G, row L1): one pact of
- * eleven requests and eight messages. The ramp requests are the dusk fade's start, the wake ramp's start, the restart
+ * ten requests and eight messages. The ramp requests are the dusk fade's start, the wake ramp's start, the restart
  * re-post (to a zone, with a provider-supplied past start), the cancel of a wake ramp (with the 404 that means the
  * ramp had already ended) and the off that ends a dusk fade. The others are the catalogue, fresh state, the light and
  * a command's outcome. The messages are the snapshot, the states a progress display and the "struggling" push read,
@@ -120,8 +120,8 @@ final class HuePacts {
             body.booleanValue("thenOff", true);
         });
         PactBodies.deleteRamp(builder, DELETE, HAS_RAMP, RAMP_PATH, WAKE_KEY);
-        PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY, 404, "not-found",
-            "no-ramp");
+        PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY,
+            new PactBodies.Problem(404, "not-found", "no-ramp", null, null));
         // Sleep's Stop: an off overrides the dusk fade and ends it.
         PactBodies.postEnd(builder, OFF, DUSK_RUNNING, OFF_PATH, "off");
         calls(builder);

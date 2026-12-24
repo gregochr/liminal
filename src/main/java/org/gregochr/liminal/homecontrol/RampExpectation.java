@@ -41,8 +41,12 @@ public record RampExpectation(String resource, String rampKey, Instant startAt, 
         if (commandId != null && commandId.equals(ramp.commandId())) {
             return true;
         }
-        return rampKey.equals(ramp.rampKey()) && ramp.to() != null && ramp.to().compareTo(target) == 0
-            && (startAt == null || ramp.startAt() != null
-                && ramp.startAt().equals(startAt.truncatedTo(ChronoUnit.MILLIS)));
+        boolean sameRamp = rampKey.equals(ramp.rampKey()) && ramp.to() != null && ramp.to().compareTo(target) == 0;
+        return sameRamp && startsAsPosted(ramp);
+    }
+
+    private boolean startsAsPosted(RampMember ramp) {
+        return startAt == null
+            || ramp.startAt() != null && ramp.startAt().equals(startAt.truncatedTo(ChronoUnit.MILLIS));
     }
 }

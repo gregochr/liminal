@@ -92,7 +92,7 @@ public final class HomeControlSonos implements ServiceReads {
         ObjectNode body = HomeControlHttp.JSON.createObjectNode();
         ArrayNode array = body.putArray("members");
         members.forEach(array::add);
-        HomeControlHttp.put(body, "volume", volume);
+        WireWriter.put(body, "volume", volume);
         return send(HttpMethod.POST, body, room, "/favourites/{alias}", favourite);
     }
 
@@ -139,7 +139,7 @@ public final class HomeControlSonos implements ServiceReads {
         if (!HomeControlHttp.isKey(room)) {
             return invalidKey();
         }
-        return http.command(CommandResults.Kind.RAMP_START, HttpMethod.POST, HomeControlHttp.rampBody(ramp),
+        return http.command(CommandResults.Kind.RAMP_START, HttpMethod.POST, WireWriter.rampBody(ramp),
             ROOM + "/ramp", room);
     }
 

@@ -19,8 +19,6 @@ import java.time.Instant;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.FutureTask;
 
 /**
  * Follows one service's {@code GET /v1/events} on a virtual thread of its own, and holds the latest state of every
@@ -144,7 +142,8 @@ public final class HomeControlEvents implements AutoCloseable {
     private void run() {
         boolean down = false;
         while (!stop.stopped()) {
-            Instant opened = connectContained();
+            Instant opened =
+                Contained.call(this::connect, LOG, "The " + name + " event stream could not be followed");
             if (stop.stopped()) {
                 return;
             }
@@ -169,17 +168,6 @@ public final class HomeControlEvents implements AutoCloseable {
         }
     }
 
-    /** One connection, with whatever it throws, an error included, kept from ending the follower. */
-    private Instant connectContained() {
-        FutureTask<Instant> connection = new FutureTask<>(this::connect);
-        connection.run();
-        if (connection.state() == Future.State.FAILED) {
-            LOG.error("The {} event stream could not be followed", name, connection.exceptionNow());
-            return null;
-        }
-        return connection.resultNow();
-    }
-
     /** One connection, until it ends; returns when it became current, or null if it never did. */
     private Instant connect() {
         String resumeFrom = mirror.lastEventId();
@@ -191,10 +179,7 @@ public final class HomeControlEvents implements AutoCloseable {
             if (resumeFrom != null) {
                 request.header("Last-Event-ID", resumeFrom);
             }
-            HttpResponse<InputStream> response = answered(request.build());
-            try (InputStream stream = response.body()) {
-                return follow(response, stream, resumeFrom != null);
-            }
+            return follow(answered(request.build()), resumeFrom != null);
         } catch (IOException | ExecutionException | CancellationException e) {
             LOG.debug("The {} event stream failed: {}", name, e.getClass().getSimpleName());
             return null;
@@ -218,6 +203,12 @@ public final class HomeControlEvents implements AutoCloseable {
             throw e;
         } finally {
             silence.run();
+        }
+    }
+
+    private Instant follow(HttpResponse<InputStream> response, boolean resumed) throws IOException {
+        try (InputStream stream = response.body()) {
+            return follow(response, stream, resumed);
         }
     }
 

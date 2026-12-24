@@ -36,6 +36,7 @@ class BoundedLinesTest {
     @Test
     void aLineMayBeAsLongAsTheLimitAndNoLonger() throws IOException {
         assertThat(lines("abcd\n").next()).isEqualTo("abcd");
-        assertThatThrownBy(() -> lines("abcde\n").next()).isInstanceOf(BoundedLines.TooLong.class);
+        BoundedLines tooLong = lines("abcde\n");
+        assertThatThrownBy(tooLong::next).isInstanceOf(BoundedLines.TooLong.class);
     }
 }

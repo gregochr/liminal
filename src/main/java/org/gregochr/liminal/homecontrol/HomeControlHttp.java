@@ -2,7 +2,6 @@ package org.gregochr.liminal.homecontrol;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,12 +11,8 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -31,13 +26,9 @@ final class HomeControlHttp implements ServiceReads {
 
     static final ObjectMapper JSON = new ObjectMapper();
 
-    /** The largest answer read; a larger one is treated as one that cannot be read. */
-    static final int LARGEST_BODY = 1_048_576;
-
     private static final Logger LOG = LoggerFactory.getLogger(HomeControlHttp.class);
     private static final String PREFER_WAIT = "wait=10";
     private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,31}");
-    private static final DateTimeFormatter MILLIS = new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
     private final RestClient client;
 
@@ -82,20 +73,10 @@ final class HomeControlHttp implements ServiceReads {
             }
             return request.exchange((sent, response) -> CommandResults.of(kind, new CommandResults.Answer(
                 response.getStatusCode().value(), response.getHeaders().containsKey("Preference-Applied"),
-                read(response.getBody()), response.getHeaders().getFirst("Location"))));
+                WireReader.body(response.getBody()), response.getHeaders().getFirst("Location"))));
         } catch (IOException | RuntimeException e) {
             LOG.debug("A home-control command got no answer: {}", e.getClass().getSimpleName());
             return CommandResults.ofFailure(e);
-        }
-    }
-
-    private static JsonNode read(InputStream body) {
-        try {
-            byte[] bytes = body.readNBytes(LARGEST_BODY + 1);
-            return bytes.length == 0 || bytes.length > LARGEST_BODY
-                ? MissingNode.getInstance() : JSON.readTree(bytes);
-        } catch (IOException e) {
-            return MissingNode.getInstance();
         }
     }
 
@@ -105,7 +86,7 @@ final class HomeControlHttp implements ServiceReads {
     private Optional<Fetched> fetch(String path, Object... variables) {
         try {
             return Optional.of(client.get().uri(path, variables).exchange((sent, response) ->
-                new Fetched(response.getStatusCode().value(), read(response.getBody()))));
+                new Fetched(response.getStatusCode().value(), WireReader.body(response.getBody()))));
         } catch (RuntimeException e) {
             LOG.debug("A home-control read got no answer: {}", e.getClass().getSimpleName());
             return Optional.empty();
@@ -141,36 +122,5 @@ final class HomeControlHttp implements ServiceReads {
         CommandOutcome outcome = WireReader.outcome(fetched.body());
         return fetched.status() == 200 && outcome.status() != null
             ? new CommandLookup.Found(outcome) : new CommandLookup.Unavailable();
-    }
-
-    /** The body of a ramp: a member that is absent is not sent. */
-    static ObjectNode rampBody(RampRequest ramp) {
-        ObjectNode body = JSON.createObjectNode();
-        body.put("rampKey", ramp.rampKey());
-        body.put("curve", ramp.curve());
-        put(body, "from", ramp.from());
-        body.put("to", ramp.to());
-        put(body, "mirekFrom", ramp.mirekFrom());
-        put(body, "mirekTo", ramp.mirekTo());
-        body.put("durationMs", ramp.durationMs());
-        if (ramp.startAt() != null) {
-            body.put("startAt", MILLIS.format(ramp.startAt()));
-        }
-        if (ramp.thenOff()) {
-            body.put("thenOff", true);
-        }
-        return body;
-    }
-
-    static void put(ObjectNode body, String name, BigDecimal value) {
-        if (value != null) {
-            body.put(name, value);
-        }
-    }
-
-    static void put(ObjectNode body, String name, Integer value) {
-        if (value != null) {
-            body.put(name, value);
-        }
     }
 }
