@@ -116,4 +116,14 @@ class EndActionsTest extends EngineFixture {
 
         assertThat(applied("ramp ")).hasSize(2);
     }
+
+    @Test
+    void aRoomSomebodyHasRegroupedIsNotPausedAtTheEnd() {
+        brokenSleep();
+        sonos.group("lounge", "study");
+
+        minutes(40);
+
+        assertThat(applied("pause")).isEmpty();
+    }
 }

@@ -239,4 +239,71 @@ class ThreadsTest extends EngineFixture {
         assertThat(sonos.sent).filteredOn(line -> line.endsWith("/favourites/radio_one")).hasSize(1);
         assertThat(store.saved).hasSize(1);
     }
+
+    /** An engine whose waits of one length are over at once, as if their time had run out. */
+    private SessionEngine impatient(Duration over, SessionObserver observer) {
+        SessionPorts hurried = new SessionPorts(threads.sonos(), threads.hue(), threads.followed(), threads.clock(),
+            threads.nanos(), (signal, delay) -> {
+                if (!delay.equals(over)) {
+                    signal.await(delay);
+                }
+            }, threads.spawner());
+        return new SessionEngine(hurried, (userId, title, body) -> alerts.add(title), observer, store);
+    }
+
+    @Test
+    void anOlderCallThatDoesNotComeBackIsNotWaitedForForEver() {
+        sonos.playing("radio_one", 30, "lounge");
+        SessionEngine engine2 = impatient(Calls.HANDOVER, new SessionObserver() {
+        });
+        Gate gate = new Gate();
+        CountDownLatch woke = new CountDownLatch(1);
+        sonos.before = holding("/lounge/ramp", gate);
+        engine2.startSleep(sleep(ONE, List.of()));
+        gate.reached();
+        sonos.after = telling("/favourites/radio_one", woke);
+
+        engine2.startWake(wake(ONE, List.of(), 50, 50, 0), sim.clock.instant().plus(Duration.ofMinutes(10)));
+
+        await(woke);
+        gate.open();
+        engine2.shutdown();
+    }
+
+    @Test
+    void screenNewsThatHangsDelaysNoMusic() {
+        Gate screens = new Gate();
+        SessionEngine told = new SessionEngine(threads, (userId, title, body) -> { }, new SessionObserver() {
+            @Override
+            public void started(SessionView view) {
+                screens.pass();
+            }
+        }, store);
+        CountDownLatch played = new CountDownLatch(1);
+        sonos.after = telling("/favourites/radio_one", played);
+
+        told.startSleep(sleep(ONE, List.of()));
+
+        screens.reached();
+        await(played);
+        screens.open();
+        told.shutdown();
+    }
+
+    @Test
+    void aDatabaseThatHangsHoldsAWakeNoLongerThanItsWait() {
+        Gate database = new Gate();
+        store.before = database::pass;
+        // The wake's wait for its save is over at once; the save itself stays stuck.
+        SessionEngine engine2 = impatient(Duration.ofSeconds(15), new SessionObserver() {
+        });
+        CountDownLatch played = new CountDownLatch(1);
+        sonos.after = telling("/favourites/radio_one", played);
+
+        engine2.startWake(wake(ONE, List.of(), 10, 40, 20), sim.clock.instant().plus(Duration.ofMinutes(10)));
+
+        await(played);
+        engine2.shutdown();
+        database.open();
+    }
 }

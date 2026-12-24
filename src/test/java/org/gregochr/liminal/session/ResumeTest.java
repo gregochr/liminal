@@ -271,4 +271,96 @@ class ResumeTest extends EngineFixture {
 
         assertThat(alerts).contains("Wake-up failed");
     }
+
+    @Test
+    void aRunningSessionSeesNothingOfSettingsChangedSinceItStarted() {
+        startWake(wake(ONE, List.of(), 10, 40, 20));
+        minutes(1);
+        wakes.put(ALARM, wake(List.of("study"), List.of(), 50, 60, 5));
+
+        restartAfter(Duration.ofSeconds(1));
+        minutes(30);
+
+        assertThat(sonos.sent).noneMatch(line -> line.contains("/study/"));
+        assertThat(sonos.room("lounge").volume).isEqualTo(40);
+    }
+
+    @Test
+    void anOlderSavedSessionTakesNoRoomFromANewerOne() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        SavedSession older = store.get(SLEEP_KEY).toBuilder().build();
+        engine.startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        String newer = sonos.ramps.get(LOUNGE).key;
+        engine.shutdown();
+        // As if the older one's end had never been written.
+        store.saved.get(SLEEP_KEY).setEndedAt(null);
+        store.saved.get(SLEEP_KEY).setRooms(older.getRooms());
+        seconds(1);
+        engine = engine();
+
+        engine.resume();
+        minutes(2);
+
+        assertThat(newer).isNotEqualTo(SLEEP_KEY);
+        assertThat(sonos.ramps.get(LOUNGE).key).isEqualTo(newer);
+        assertThat(applied("ramp ")).hasSize(2);
+    }
+
+    @Test
+    void takingUpTwiceMakesOneSession() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        restartAfter(Duration.ofSeconds(1));
+        seconds(10);
+
+        engine.resume();
+        seconds(10);
+
+        assertThat(sim.alive()).hasSize(1);
+        assertThat(engine.sessions(USER)).hasSize(1);
+    }
+
+    @Test
+    void oneSessionThatCannotBeTakenUpLosesNoOther() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        engine.shutdown();
+        SavedSession broken = store.get(SLEEP_KEY).toBuilder().sessionKey("sleep-9-1").ownerId(9)
+            .startedAt(NOW.minusSeconds(60)).lights("not a light").build();
+        store.saved.put(broken.getSessionKey(), broken);
+        seconds(1);
+        engine = engine();
+
+        engine.resume();
+        seconds(10);
+
+        assertThat(engine.sessions(USER)).hasSize(1);
+    }
+
+    @Test
+    void theMusicsStartIsSavedWhateverTheLightsDo() {
+        hue.down = true;
+
+        startWake(wake(ONE, List.of(LAMPS), 10, 40, 20));
+        seconds(10);
+
+        assertThat(store.get(WAKE_KEY).getMusicStartedAt()).isNotNull();
+    }
+
+    @Test
+    void aSecondUnexplainedStopEndsTheWakeAfterAServiceRestartToo() {
+        startWake(wake(ONE, List.of(), 10, 40, 20));
+        minutes(1);
+        sonos.restart();
+        sonos.room("lounge").playback = "STOPPED";
+        minutes(2);
+        sonos.room("lounge").playback = "STOPPED";
+
+        minutes(5);
+
+        assertThat(applied("play")).hasSize(2);
+        assertThat(alerts).containsExactly("Wake-up music restarted", "Wake-up music stopped");
+    }
 }

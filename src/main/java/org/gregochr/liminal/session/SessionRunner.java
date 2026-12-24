@@ -66,12 +66,12 @@ final class SessionRunner {
     }
 
     private boolean awaitSaved(Session session, Calls calls, StopSignal saved) {
-        // A database that hangs, rather than fails, holds a wake no longer than this.
-        boolean wake = session.id().kind() == SessionKind.WAKE;
-        Instant since = calls.tick();
-        while (!saved.stopped() && !session.halt().stopped()
-                && !(wake && calls.since(since).compareTo(SAVE_WAIT) >= 0)) {
-            if (!calls.await(saved, wake ? SAVE_WAIT : TRYING)) {
+        if (session.id().kind() == SessionKind.WAKE) {
+            // A database that hangs, rather than fails, holds a wake no longer than this.
+            return calls.await(saved, SAVE_WAIT) && !session.halt().stopped();
+        }
+        while (!saved.stopped() && !session.halt().stopped()) {
+            if (!calls.await(saved, TRYING)) {
                 return false;
             }
         }

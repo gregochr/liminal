@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -98,11 +99,11 @@ class JpaSessionStoreTest {
             Alarm read = alarms.findById(once.getId()).orElseThrow();
             // Somebody else retimes it, and commits, while it is held here as it was.
             TransactionTemplate other = new TransactionTemplate(manager);
-            other.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+            other.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             other.executeWithoutResult(inner -> alarms.findById(once.getId()).orElseThrow()
                 .setWakeTime(LocalTime.of(8, 0)));
             assertThat(read.getWakeTime()).isEqualTo(LocalTime.of(7, 0));
-            store.add(record("wake-1-1", SessionKind.WAKE, once.getId()));
+            alarms.disableIfOfType(once.getId(), AlarmType.ONE_OFF);
         });
 
         assertThat(alarms.findById(once.getId())).get().satisfies(alarm -> {

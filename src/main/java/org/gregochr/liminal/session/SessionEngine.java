@@ -147,7 +147,8 @@ public final class SessionEngine {
         if (records == null) {
             return false;
         }
-        records.forEach(record -> Contained.call(Executors.callable(() -> adopt(record)), LOG,
+        // The newest first: a room two of them name is the later one's.
+        records.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt(record)), LOG,
             "A saved session could not be taken up again"));
         return true;
     }
@@ -163,6 +164,8 @@ public final class SessionEngine {
         registry.addOlder(session);
         if (record.getEndedAt() != null) {
             session.change(now -> now.over(record.getEndedAt()));
+        } else if (session.roomsHeld().isEmpty() && session.state().lights().isEmpty()) {
+            end(session);
         } else if (record.getStoppedAt() != null) {
             finishStopping(session);
         } else if (tooLate(record)) {

@@ -272,6 +272,9 @@ class EdgeTest extends EngineFixture {
 
         assertThat(posts(sonos, "/pause")).isEqualTo(1);
         assertThat(alerts).isEmpty();
+        // The wake has the rooms: its own fade runs and its music plays.
+        assertThat(sonos.ramps.get(LOUNGE).key).isEqualTo(WAKE_KEY);
+        assertThat(sonos.room("lounge").playback).isEqualTo("PLAYING");
     }
 
     @Test

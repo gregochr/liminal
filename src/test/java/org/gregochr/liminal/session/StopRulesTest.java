@@ -2,8 +2,14 @@ package org.gregochr.liminal.session;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -182,5 +188,39 @@ class StopRulesTest extends EngineFixture {
         seconds(5);
         assertThat(store.get(SLEEP_KEY).getStoppedAt()).isNotNull();
         assertThat(applied("pause")).containsExactly("pause lounge");
+    }
+
+    @Test
+    void theWallClockBeingPutForwardDoesNotCutAStopShort() {
+        AtomicReference<Duration> ahead = new AtomicReference<>(Duration.ZERO);
+        Clock jumping = new Clock() {
+            @Override
+            public Instant instant() {
+                return sim.clock.instant().plus(ahead.get());
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+        };
+        ports = new SessionPorts(ports.sonos(), ports.hue(), ports.followed(), jumping, ports.nanos(), sim, sim);
+        engine = engine();
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        sonos.fail("/pause", FakeApi.Fault.OFFLINE, 5);
+
+        engine.stopSleep(USER);
+        seconds(1);
+        ahead.set(Duration.ofHours(1));
+        seconds(20);
+
+        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(alerts).isEmpty();
     }
 }
