@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 class LiveEventsTest {
@@ -97,6 +99,16 @@ class LiveEventsTest {
         live.changedAll();
 
         assertThat(browser.next()).isEqualTo(state(SNOOZED));
+    }
+
+    @Test
+    void aChangeThrowsAwayWhatWasBeingReadForThatUserButARegularLookDoesNot() {
+        live.changedAll();
+        verify(assembler, never()).invalidate(1);
+
+        live.changed(1);
+
+        verify(assembler).invalidate(1);
     }
 
     @Test
