@@ -184,15 +184,15 @@ public final class HomeControlEvents implements AutoCloseable {
     /** One connection, until it ends; returns when it became current, or null if it never did. */
     private Instant connect() {
         String resumeFrom = mirror.lastEventId();
-        HttpRequest.Builder request = HttpRequest.newBuilder(events)
-            .header("Accept", "text/event-stream")
-            .header("X-Client-Id", HomeControlHttp.CLIENT_ID)
-            .timeout(HEADERS_TIMEOUT)
-            .GET();
-        if (resumeFrom != null) {
-            request.header("Last-Event-ID", resumeFrom);
-        }
         try {
+            HttpRequest.Builder request = HttpRequest.newBuilder(events)
+                .header("Accept", "text/event-stream")
+                .header("X-Client-Id", HomeControlHttp.CLIENT_ID)
+                .timeout(HEADERS_TIMEOUT)
+                .GET();
+            if (resumeFrom != null) {
+                request.header("Last-Event-ID", resumeFrom);
+            }
             HttpResponse<InputStream> response =
                 client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream stream = response.body()) {

@@ -524,6 +524,28 @@ class HomeControlEventsTest {
     }
 
     @Test
+    void anAddressThatIsNotHttpOnlyLeavesItUnconnected() throws Exception {
+        follow(URI.create("ftp://192.0.2.1"));
+
+        assertThat(nextWait()).isEqualTo(Duration.ofSeconds(1));
+        release.release();
+        assertThat(nextWait()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(follower.running()).isTrue();
+    }
+
+    @Test
+    void anInterruptedCloseStillStopsItAndKeepsTheInterrupt() throws Exception {
+        follow(FakeService.nothingListens());
+        nextWait();
+        Thread.currentThread().interrupt();
+
+        follower.close();
+
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(timer.closed).isTrue();
+    }
+
+    @Test
     void closingWhileItReadsAStreamStopsIt() throws Exception {
         follow(service.url());
         opened("lounge");
