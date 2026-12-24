@@ -146,6 +146,60 @@ jobs:
           echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
           echo "This check reports success so branch protection is satisfied."
 
+  # ── Mutation testing ────────────────────────────────────────────────────────
+  # PIT on every pull request, one job per scope so that neither score hides the other's. Each run fails below its
+  # own threshold (pom.xml): the service layer at 70, the home-control clients at 85. pitest.yml runs both weekly.
+  mutation:
+    needs: changes
+    name: PIT — ${{ matrix.scope }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: service
+            profile: ''
+          - scope: homecontrol
+            profile: '-Ppit-homecontrol'
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.DOCS_ONLY != 'true'
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Run PIT
+        if: env.DOCS_ONLY != 'true'
+        run: |
+          set -euo pipefail
+          chmod +x mvnw
+          # PROFILE is empty or one -P option.
+          read -r -a options <<< "$PROFILE"
+          ./mvnw ${options[@]+"${options[@]}"} test-compile org.pitest:pitest-maven:mutationCoverage \
+            --batch-mode --no-transfer-progress
+
+      - name: Upload PIT report
+        if: always() && env.DOCS_ONLY != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pit-report-${{ matrix.scope }}
+          path: target/pit-reports/
+          retention-days: 30
+
+      - name: Documentation-only change — suite skipped
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; the suite was skipped and this check reports success."
+
   # ── Frontend ────────────────────────────────────────────────────────────────
   frontend:
     needs: changes

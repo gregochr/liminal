@@ -4,6 +4,7 @@ import au.com.dius.pact.consumer.dsl.DslPart;
 import au.com.dius.pact.consumer.dsl.LambdaDsl;
 import au.com.dius.pact.consumer.dsl.LambdaDslJsonBody;
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.Matchers;
 import au.com.dius.pact.consumer.dsl.PactBuilder;
 import au.com.dius.pact.consumer.dsl.RegexpMatcher;
 import java.math.BigDecimal;
@@ -151,21 +152,134 @@ final class PactBodies {
      * @param state the provider state it needs
      * @param path the resource's ramp path
      * @param rampKey the key of the ramp to cancel
-     * @param status the problem's status
-     * @param slug the last segment of the problem's {@code type}
-     * @param reason the problem's {@code reason}
+     * @param refusal what comes back
      */
     static void deleteRampRefused(PactBuilder builder, String description, String state, String path,
-            String rampKey, int status, String slug, String reason) {
+            String rampKey, Problem refusal) {
         builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
             .withRequest(request -> request.method("DELETE").path(path).queryParameter("rampKey", rampKey)
                 .header("X-Client-Id", CLIENT))
-            .willRespondWith(response -> response.status(status)
+            .willRespondWith(response -> response.status(refusal.status())
                 .header("Content-Type", new RegexpMatcher(PROBLEM_CONTENT_TYPE, "application/problem+json"))
                 .body(LambdaDsl.newJsonBody(problem -> {
-                    problem.stringValue("type", PROBLEM_PREFIX + slug);
-                    problem.stringValue("reason", reason);
+                    problem.stringValue("type", PROBLEM_PREFIX + refusal.slug());
+                    problem.stringValue("reason", refusal.reason());
                 }).build())));
+    }
+
+    // ---- the other calls ----
+
+    /**
+     * Adds a {@code GET} that answers 200 with a JSON body.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the path
+     * @param body what the service answers
+     */
+    static void get(PactBuilder builder, String description, String state, String path,
+            Consumer<LambdaDslJsonBody> body) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("GET").path(path).header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json"))
+                .body(LambdaDsl.newJsonBody(body).build())));
+    }
+
+    /**
+     * Adds a {@code GET /v1/commands/{id}} of a command that succeeded; the provider state names the id.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state, which returns {@code commandId}
+     * @param command the command's name
+     */
+    static void getCommand(PactBuilder builder, String description, String state, String command) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("GET")
+                .path(Matchers.fromProviderState("/v1/commands/${commandId}", "/v1/commands/" + COMMAND_ID))
+                .header("X-Client-Id", CLIENT))
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json"))
+                .body(LambdaDsl.newJsonBody(outcome -> {
+                    outcome.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    outcome.stringValue("command", command);
+                    outcome.stringValue("status", "succeeded");
+                    outcome.stringType("clientId", CLIENT);
+                    outcome.stringMatcher("finishedAt", "\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z", FINISHED_AT);
+                }).build())));
+    }
+
+    /**
+     * Adds a command that is waited for and answers 200 with its {@code succeeded} outcome.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param method the method
+     * @param path the path
+     * @param command the command's name in its outcome
+     * @param body what liminal sends, or null for no body
+     */
+    static void done(PactBuilder builder, String description, String state, String method, String path,
+            String command, Consumer<LambdaDslJsonBody> body) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> {
+                request.method(method).path(path).header("Prefer", "wait=10").header("X-Client-Id", CLIENT);
+                if (body != null) {
+                    request.header("Content-Type", "application/json").body(LambdaDsl.newJsonBody(body).build());
+                }
+                return request;
+            })
+            .willRespondWith(response -> response.status(200)
+                .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json"))
+                .header("Preference-Applied", "wait")
+                .body(LambdaDsl.newJsonBody(outcome -> {
+                    outcome.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
+                    outcome.stringValue("command", command);
+                    outcome.stringValue("status", "succeeded");
+                    outcome.stringValue("clientId", CLIENT);
+                }).build())));
+    }
+
+    /**
+     * Adds a {@code POST} with a JSON body that answers a problem, either at acceptance or as a waited-for outcome.
+     *
+     * @param builder the pact being built
+     * @param description what the interaction is
+     * @param state the provider state it needs
+     * @param path the path
+     * @param body what liminal sends
+     * @param problem what comes back
+     */
+    static void refused(PactBuilder builder, String description, String state, String path,
+            Consumer<LambdaDslJsonBody> body, Problem problem) {
+        builder.expectsToReceiveHttpInteraction(description, interaction -> interaction.state(state)
+            .withRequest(request -> request.method("POST").path(path)
+                .header("Content-Type", "application/json")
+                .header("Prefer", "wait=10")
+                .header("X-Client-Id", CLIENT)
+                .body(LambdaDsl.newJsonBody(body).build()))
+            .willRespondWith(response -> {
+                response.status(problem.status())
+                    .header("Content-Type", new RegexpMatcher(PROBLEM_CONTENT_TYPE, "application/problem+json"));
+                if (problem.header() != null) {
+                    response.header(problem.header(), problem.value());
+                }
+                return response.body(LambdaDsl.newJsonBody(json -> {
+                    json.stringValue("type", PROBLEM_PREFIX + problem.slug());
+                    if (problem.reason() != null) {
+                        json.stringValue("reason", problem.reason());
+                    }
+                }).build());
+            }));
+    }
+
+    /**
+     * A problem answer: its status and type, its reason if it has one, and one header that matters, if any.
+     */
+    record Problem(int status, String slug, String reason, String header, String value) {
     }
 
     // ---- events ----
@@ -179,6 +293,24 @@ final class PactBodies {
             body.stringMatcher("epoch", UUID_REGEX, EPOCH);
             body.stringValue("resource", resource);
             body.object("data", data);
+        }).build();
+    }
+
+    /**
+     * A {@code snapshot} event.
+     *
+     * @param service {@code hue} or {@code sonos}
+     * @param seq the example sequence number
+     * @param resources what to say about the resources
+     * @return the body
+     */
+    static DslPart snapshot(String service, int seq, Consumer<LambdaDslObject> resources) {
+        return LambdaDsl.newJsonBody(body -> {
+            body.stringValue("type", "snapshot");
+            body.stringValue("service", service);
+            body.integerMatching("seq", "\\d+", seq);
+            body.stringMatcher("epoch", UUID_REGEX, EPOCH);
+            body.object("data", data -> data.object("resources", resources));
         }).build();
     }
 

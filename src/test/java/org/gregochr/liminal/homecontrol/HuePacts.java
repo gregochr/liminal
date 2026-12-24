@@ -7,16 +7,18 @@ import static org.gregochr.liminal.homecontrol.PactBodies.UUID_REGEX;
 import static org.gregochr.liminal.homecontrol.PactBodies.WAKE_KEY;
 
 import au.com.dius.pact.consumer.dsl.LambdaDslObject;
+import au.com.dius.pact.consumer.dsl.PactDslJsonRootValue;
 import au.com.dius.pact.consumer.dsl.PactBuilder;
 import au.com.dius.pact.core.model.PactSpecVersion;
 import au.com.dius.pact.core.model.V4Pact;
 
 /**
- * What liminal sends to and reads from hue-service about ramps (STEP-9, section 4, "liminal"): one pact of six
- * requests and seven messages. The requests are the dusk fade's start, the wake ramp's start, the restart re-post (to
- * a zone, with a provider-supplied past start), the cancel of a wake ramp (with the 404 that means the ramp had
- * already ended) and the off that ends a dusk fade; the messages are the states a progress display and the
- * "struggling" push read, and the {@code command} events that end a ramp.
+ * What liminal sends to and reads from hue-service (STEP-9, section 4, "liminal", and STEP-9G, row L1): one pact of
+ * ten requests and eight messages. The ramp requests are the dusk fade's start, the wake ramp's start, the restart
+ * re-post (to a zone, with a provider-supplied past start), the cancel of a wake ramp (with the 404 that means the
+ * ramp had already ended) and the off that ends a dusk fade. The others are the catalogue, fresh state, the light and
+ * a command's outcome. The messages are the snapshot, the states a progress display and the "struggling" push read,
+ * and the {@code command} events that end a ramp.
  *
  * <p>The provider states are read by {@code HueExternalPactTest} in home-control's hue-service.
  */
@@ -39,6 +41,12 @@ final class HuePacts {
     static final String EXTERNAL = "a cancelled ramp command event from a change made outside the service";
     static final String FAILED = "a failed ramp command event";
     static final String SUCCEEDED = "a succeeded ramp command event";
+
+    static final String CATALOGUE = "a read of the rooms and zones";
+    static final String STATE = "a read of the state of a room with a dusk fade";
+    static final String LIGHT = "a setting of the light of a room";
+    static final String COMMAND = "a read of the outcome of a command";
+    static final String SNAPSHOT = "a snapshot with a lit room, a zone showing a scene and the bridge";
 
     static final String RAMP_PATH = "/v1/rooms/lounge/ramp";
 
@@ -63,6 +71,11 @@ final class HuePacts {
     private static final String ROOM_ENDED = "room lounge's ramp ended with the lights off";
 
     private static final String LOUNGE = "rooms/lounge";
+
+    private static final String CATALOGUE_KNOWN = "the bridge's catalogue is known";
+    private static final String LIT = "room lounge is on, zone guest_room shows scene guest_room_relax and the "
+        + "bridge is online";
+    private static final String ON_RECORD = "a succeeded command is on record";
 
     private HuePacts() {
     }
@@ -107,15 +120,55 @@ final class HuePacts {
             body.booleanValue("thenOff", true);
         });
         PactBodies.deleteRamp(builder, DELETE, HAS_RAMP, RAMP_PATH, WAKE_KEY);
-        PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY, 404, "not-found",
-            "no-ramp");
+        PactBodies.deleteRampRefused(builder, DELETE_ENDED, HAS_NO_RAMP, RAMP_PATH, ENDED_KEY,
+            new PactBodies.Problem(404, "not-found", "no-ramp", null, null));
         // Sleep's Stop: an off overrides the dusk fade and ends it.
         PactBodies.postEnd(builder, OFF, DUSK_RUNNING, OFF_PATH, "off");
+        calls(builder);
         messages(builder);
         return builder.toPact();
     }
 
+    private static void calls(PactBuilder builder) {
+        PactBodies.get(builder, CATALOGUE, CATALOGUE_KNOWN, "/v1/catalogue", body -> {
+            body.eachLike("rooms", HuePacts::group);
+            body.eachLike("zones", HuePacts::group);
+        });
+        PactBodies.get(builder, STATE, DUSK_RUNNING, "/v1/state", body -> {
+            body.stringValue("service", "hue");
+            body.object("resources", resources -> resources.object(LOUNGE, lounge -> {
+                lounge.object("reported", reported -> {
+                    reported.booleanType("online", true);
+                    reported.booleanType("on", true);
+                    reported.numberType("brightness", 40.0);
+                });
+                lounge.nullValue("pendingCommandId");
+                PactBodies.ramp(lounge, true, false);
+            }));
+        });
+        PactBodies.done(builder, LIGHT, BRIDGE_ANSWERS, "PUT", "/v1/rooms/lounge/light", "light",
+            body -> body.numberType("brightness", 40.0));
+        PactBodies.getCommand(builder, COMMAND, ON_RECORD, "light");
+    }
+
+    private static void group(LambdaDslObject group) {
+        group.stringType("key", "lounge");
+        group.stringMatcher("id", "[0-9a-f]{16}", "0123456789abcdef");
+        group.stringType("name", "Lounge");
+        group.eachLike("lights", PactDslJsonRootValue.stringType("lounge_lamp"));
+        group.booleanType("pinned", false);
+    }
+
     private static void messages(PactBuilder builder) {
+        PactBodies.message(builder, SNAPSHOT, LIT, PactBodies.snapshot("hue", 1, resources -> {
+            resources.object("bridge/home", home -> home.object("reported",
+                reported -> reported.booleanValue("online", true)));
+            resources.object(LOUNGE, HuePacts::reported);
+            resources.object("zones/guest_room", zone -> zone.object("reported", reported -> {
+                reported.booleanValue("online", true);
+                reported.stringValue("activeScene", "guest_room_relax");
+            }));
+        }));
         PactBodies.message(builder, RAMPING, ROOM_RAMPING, PactBodies.state("hue", 1, LOUNGE, data -> {
             reported(data);
             PactBodies.ramp(data, true, false);

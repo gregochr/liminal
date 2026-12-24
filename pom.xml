@@ -51,8 +51,13 @@
              and these are ratcheted up towards it, never down. -->
         <jacoco.class.line.coverage>0.21</jacoco.class.line.coverage>
         <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>
-        <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down. -->
+        <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down.
+             PIT runs once per scope, so that neither scope's score can hide the other's: the service layer with the
+             values below, and the home-control clients with the pit-homecontrol profile's. -->
         <pit.mutation.threshold>70</pit.mutation.threshold>
+        <pit.targetClasses>org.gregochr.liminal.service.*</pit.targetClasses>
+        <pit.targetTests>org.gregochr.liminal.service.*</pit.targetTests>
+        <pit.mutators>DEFAULTS</pit.mutators>
     </properties>
 
     <dependencyManagement>
@@ -820,13 +825,18 @@
                     </dependency>
                 </dependencies>
                 <configuration>
-                    <!-- Scope to service layer — expand over time -->
+                    <!-- The service layer by default; the pit-homecontrol profile points these at the home-control
+                         clients. -->
                     <targetClasses>
-                        <param>org.gregochr.liminal.service.*</param>
+                        <param>${pit.targetClasses}</param>
                     </targetClasses>
                     <targetTests>
-                        <param>org.gregochr.liminal.service.*</param>
+                        <param>${pit.targetTests}</param>
                     </targetTests>
+                    <!-- The Pact consumer tests write the committed pact files, which a mutant must never do. -->
+                    <excludedGroups>
+                        <excludedGroup>pact</excludedGroup>
+                    </excludedGroups>
                     <outputFormats>
                         <outputFormat>HTML</outputFormat>
                         <outputFormat>XML</outputFormat>
@@ -839,7 +849,7 @@
                     <!-- Fails the run below this mutation score (percent). -->
                     <mutationThreshold>${pit.mutation.threshold}</mutationThreshold>
                     <mutators>
-                        <mutator>DEFAULTS</mutator>
+                        <mutator>${pit.mutators}</mutator>
                     </mutators>
                     <!-- Exclude Lombok-generated code -->
                     <excludedMethods>
@@ -853,6 +863,20 @@
 
         </plugins>
     </build>
+
+    <profiles>
+        <!-- PIT over the home-control clients, at home-control's bar: STRONGER mutators and 85%.
+             ./mvnw -Ppit-homecontrol test-compile org.pitest:pitest-maven:mutationCoverage -->
+        <profile>
+            <id>pit-homecontrol</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.homecontrol.*</pit.targetClasses>
+                <pit.targetTests>org.gregochr.liminal.homecontrol.*</pit.targetTests>
+                <pit.mutators>STRONGER</pit.mutators>
+                <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+    </profiles>
 
     <repositories>
         <repository>

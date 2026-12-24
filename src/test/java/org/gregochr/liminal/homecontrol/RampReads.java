@@ -83,38 +83,4 @@ final class RampReads {
         assertThat(data.path("status").asText()).isEqualTo("succeeded");
         assertThat(Instant.parse(data.path("finishedAt").asText())).isNotNull();
     }
-
-    /** A 202 that liminal's {@code Prefer: wait=10} was answered with: the ramp is installed. */
-    static void accepted(Wire.Reply reply) {
-        assertThat(reply.status()).isEqualTo(202);
-        assertThat(reply.header("Preference-Applied")).isEqualTo("wait");
-        assertThat(reply.header("Location")).isEqualTo("/v1/commands/" + reply.body().path("commandId").asText());
-        assertThat(reply.body().path("commandId").asText()).isEqualTo(PactBodies.COMMAND_ID);
-        assertThat(reply.body().path("status").asText()).isEqualTo("running");
-    }
-
-    /** A problem answer: its type and, where it has one, its reason. */
-    static void problem(Wire.Reply reply, int status, String slug, String reason) {
-        assertThat(reply.status()).isEqualTo(status);
-        assertThat(reply.header("Content-Type")).startsWith("application/problem+json");
-        assertThat(reply.body().path("type").asText()).isEqualTo(PactBodies.PROBLEM_PREFIX + slug);
-        assertThat(reply.body().path("reason").asText()).isEqualTo(reason);
-    }
-
-    /** A 200 that says the ramp was cancelled by the delete. */
-    static void deleted(Wire.Reply reply) {
-        assertThat(reply.status()).isEqualTo(200);
-        assertThat(reply.body().path("command").asText()).isEqualTo("ramp");
-        assertThat(reply.body().path("status").asText()).isEqualTo("cancelled");
-        assertThat(reply.body().path("cancelReason").asText()).isEqualTo("deleted");
-        assertThat(reply.body().has("byCommandId")).isFalse();
-    }
-
-    /** A 200 that says the command that ends a ramp succeeded. */
-    static void ended(Wire.Reply reply, String command) {
-        assertThat(reply.status()).isEqualTo(200);
-        assertThat(reply.header("Preference-Applied")).isEqualTo("wait");
-        assertThat(reply.body().path("command").asText()).isEqualTo(command);
-        assertThat(reply.body().path("status").asText()).isEqualTo("succeeded");
-    }
 }

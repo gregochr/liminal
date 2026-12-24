@@ -41,15 +41,27 @@ class ArchitectureTest {
                 .layer("Service").definedBy(ROOT + ".service..")
                 .layer("Repository").definedBy(ROOT + ".repository..")
                 .layer("Model").definedBy(ROOT + ".model..")
+                .layer("HomeControl").definedBy(ROOT + ".homecontrol..")
                 .layer("Properties").definedBy(ROOT + ".properties..")
                 .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
                 .whereLayer("Config").mayNotBeAccessedByAnyLayer()
                 .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller", "Config")
                 .whereLayer("Repository").mayOnlyBeAccessedByLayers("Service")
                 .whereLayer("Model").mayOnlyBeAccessedByLayers("Controller", "Service", "Repository")
-                .whereLayer("Properties").mayOnlyBeAccessedByLayers("Service", "Config");
+                .whereLayer("Properties").mayOnlyBeAccessedByLayers("Service", "Config")
+                // The clients of the home-control services: the services use them, and they use no other layer.
+                .whereLayer("HomeControl").mayOnlyBeAccessedByLayers("Service", "Config");
 
         rule.check(production);
+    }
+
+    @Test
+    void theHomeControlClientsDependOnNoOtherPartOfTheApp() {
+        classes().that().resideInAPackage(ROOT + ".homecontrol..")
+                .should().onlyDependOnClassesThat().resideOutsideOfPackages(
+                        ROOT + ".controller..", ROOT + ".config..", ROOT + ".service..", ROOT + ".repository..",
+                        ROOT + ".model..", ROOT + ".properties..")
+                .check(production);
     }
 
     @Test
@@ -64,7 +76,7 @@ class ArchitectureTest {
         classes().that().resideInAPackage(ROOT + ".model..")
                 .should().onlyDependOnClassesThat().resideOutsideOfPackages(
                         ROOT + ".controller..", ROOT + ".service..", ROOT + ".repository..",
-                        ROOT + ".config..", ROOT + ".properties..")
+                        ROOT + ".config..", ROOT + ".properties..", ROOT + ".homecontrol..")
                 .check(production);
     }
 
@@ -77,7 +89,8 @@ class ArchitectureTest {
     void everyClassLivesInAKnownPackage() {
         classes().that().resideOutsideOfPackages(
                         ROOT + ".controller..", ROOT + ".config..", ROOT + ".service..",
-                        ROOT + ".repository..", ROOT + ".model..", ROOT + ".properties..")
+                        ROOT + ".repository..", ROOT + ".model..", ROOT + ".properties..",
+                        ROOT + ".homecontrol..")
                 .should().haveFullyQualifiedName(ROOT + ".LiminalApplication")
                 .check(production);
     }
