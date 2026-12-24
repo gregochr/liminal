@@ -121,9 +121,11 @@ abstract class FollowerFixture {
         }
 
         void say(String line) {
+            // Read before the line is told: a test that sees it may set an action meant for the next call.
+            Runnable action = fail;
             lines.add(line);
-            if (fail != null) {
-                fail.run();
+            if (action != null) {
+                action.run();
             }
         }
 
