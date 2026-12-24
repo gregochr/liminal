@@ -4,7 +4,6 @@ import LoginScreen from './screens/LoginScreen.jsx';
 import TransitionsScreen from './screens/TransitionsScreen.jsx';
 import AlarmsScreen from './screens/AlarmsScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
-import TestBenchScreen from './screens/TestBenchScreen.jsx';
 import BottomNav from './components/BottomNav.jsx';
 import { useNotify } from './notify/useNotify.js';
 
@@ -136,10 +135,7 @@ export default function App() {
           onLogout={handleLogout}
         />
       )}
-      {screen === 'test' && (
-        <TestBenchScreen currentUser={currentUser} />
-      )}
-      <BottomNav screen={screen} setScreen={setScreen} isAdmin={currentUser?.username === 'admin' || currentUser?.username === 'liminaladmin'} />
+      <BottomNav screen={screen} setScreen={setScreen} />
     </div>
   );
 }

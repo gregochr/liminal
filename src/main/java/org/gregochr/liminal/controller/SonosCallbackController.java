@@ -55,12 +55,6 @@ public class SonosCallbackController {
             @RequestHeader(value = "X-Sonos-Household-Id", required = false) String householdId,
             @RequestBody(required = false) JsonNode body) {
 
-        if (eventService.isCallbackBlocked()) {
-            log.info("Sonos event rejected — callbacks blocked by chaos mode (seqId={}, namespace={})",
-                    LogSafe.value(seqId), LogSafe.value(namespace));
-            return ResponseEntity.status(410).build();
-        }
-
         if (namespace == null || signature == null) {
             log.warn("Sonos event rejected — missing required headers (namespace={}, signature={})",
                     LogSafe.value(namespace), signature != null ? "present" : "null");

@@ -107,12 +107,6 @@ export const config = {
   hueRooms: () => request('GET', '/api/config/devices/hue'),
   households: () => request('GET', '/api/config/households'),
   setHousehold: (householdId) => request('PATCH', '/api/config/household', { householdId }),
-  testPlayback: (deviceIds, type, streamId, volume) =>
-    request('POST', '/api/config/test-playback', { deviceIds, type, streamId, volume }),
-  testVolume: (deviceIds, deviceType, volume) =>
-    request('POST', '/api/config/test-volume', { deviceIds, deviceType, volume }),
-  testPause: (deviceIds, deviceType) =>
-    request('POST', '/api/config/test-pause', { deviceIds, deviceType }),
 };
 
 // Sleep
@@ -135,25 +129,4 @@ export const events = {
 
 export const health = {
   check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
-};
-
-// Chaos (Test Bench only)
-export const chaos = {
-  status: () => request('GET', '/api/test-bench/chaos'),
-  setFailureRate: (rate) => request('POST', '/api/test-bench/chaos/failure-rate', { rate }),
-  failNext: (steps) => request('POST', '/api/test-bench/chaos/fail-next', { steps }),
-  dropPlayback: (deviceIds, deviceType) => request('POST', '/api/test-bench/chaos/drop-playback', { deviceIds, deviceType }),
-  killToken: () => request('POST', '/api/test-bench/chaos/kill-token'),
-  networkBlackout: (durationSeconds) => request('POST', '/api/test-bench/chaos/network-blackout', { durationSeconds }),
-  blockCallbacks: (durationSeconds) => request('POST', '/api/test-bench/chaos/block-callbacks', { durationSeconds }),
-  clearAll: () => request('DELETE', '/api/test-bench/chaos'),
-  hue: {
-    setStepFailureRate: (rate) => request('POST', '/api/test-bench/chaos/hue/step-failure-rate', { rate }),
-    failNext: (steps) => request('POST', '/api/test-bench/chaos/hue/fail-next', { steps }),
-    bridgeUnreachable: (seconds) => request('POST', '/api/test-bench/chaos/hue/bridge-unreachable', { seconds }),
-    killAuth: () => request('POST', '/api/test-bench/chaos/hue/kill-auth'),
-    rejectCt: () => request('POST', '/api/test-bench/chaos/hue/reject-ct'),
-    externalOverride: (userId) => request('POST', '/api/test-bench/chaos/hue/external-override', { userId }),
-    clearAll: () => request('DELETE', '/api/test-bench/chaos/hue'),
-  },
 };

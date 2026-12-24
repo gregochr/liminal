@@ -26,7 +26,7 @@ services:
       DB_PASSWORD: liminal
       # Belt and braces. The Dockerfile ENTRYPOINT also passes --spring.profiles.active=prod,
       # but that is a single point of failure: override `command:` and the prod profile
-      # vanishes, taking the chaos-endpoint and H2-console guards with it.
+      # vanishes, taking the H2-console and default-JWT-secret guards with it.
       SPRING_PROFILES_ACTIVE: prod
       # Cosmetic: log timestamps read local. Alarm times are governed by liminal.timezone
       # (LIMINAL_TIMEZONE, default Europe/London), which is deliberately independent of this.

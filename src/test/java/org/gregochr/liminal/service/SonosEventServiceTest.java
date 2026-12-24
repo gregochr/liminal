@@ -2,7 +2,6 @@ package org.gregochr.liminal.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import org.gregochr.liminal.model.PlaybackConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -130,17 +129,6 @@ class SonosEventServiceTest {
     }
 
     @Test
-    void callbackBlocking_rejectsWhenBlocked() {
-        assertThat(service.isCallbackBlocked()).isFalse();
-
-        service.blockCallbacks(60);
-        assertThat(service.isCallbackBlocked()).isTrue();
-
-        service.clearChaos();
-        assertThat(service.isCallbackBlocked()).isFalse();
-    }
-
-    @Test
     void isCallbackStale_returnsFalseForRecentCallback() {
         service.markCallbackReceived("group-1");
         assertThat(service.isCallbackStale("group-1")).isFalse();
@@ -209,30 +197,6 @@ class SonosEventServiceTest {
     @Test
     void deregisterRamp_isSafeForUnknownGroup() {
         assertThatNoException().isThrownBy(() -> service.deregisterRamp("never-registered"));
-    }
-
-    @Test
-    void getAnyActiveConfig_returnsNullWhenNoRampsRegistered() {
-        assertThat(service.getAnyActiveConfig()).isNull();
-    }
-
-    @Test
-    void getAnyActiveConfig_returnsNullWhenRampsCarryNoConfig() {
-        service.registerRamp("group-1", ctx());
-
-        assertThat(service.getAnyActiveConfig()).isNull();
-    }
-
-    @Test
-    void getAnyActiveConfig_returnsTheConfigOfARegisteredRamp() {
-        // Sonos callbacks arrive without credentials — the ramp context supplies them
-        PlaybackConfig config = PlaybackConfig.builder().sonosRefreshToken("token").build();
-        service.registerRamp("group-1", new SonosEventService.ActiveRampContext(
-                1L, "testuser", null, "CLASSIC_FM",
-                new PlaybackSource.Stream("http://stream.url"),
-                List.of("player-1"), true, config));
-
-        assertThat(service.getAnyActiveConfig()).isSameAs(config);
     }
 
     private SonosEventService.ActiveRampContext ctx() {

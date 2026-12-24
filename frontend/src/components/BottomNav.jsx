@@ -1,4 +1,4 @@
-export default function BottomNav({ screen, setScreen, onSettingsOpen, isAdmin }) {
+export default function BottomNav({ screen, setScreen, onSettingsOpen }) {
   return (
     <div className="bottom-nav">
       <button className={`nav-item${screen === 'transitions' ? ' active' : ''}`} onClick={() => setScreen('transitions')}>
@@ -24,14 +24,6 @@ export default function BottomNav({ screen, setScreen, onSettingsOpen, isAdmin }
         </svg>
         <span className="nav-label">Settings</span>
       </button>
-      {isAdmin && (
-        <button className={`nav-item${screen === 'test' ? ' active' : ''}`} onClick={() => setScreen('test')}>
-          <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
-            <path d="M9 3h6m-6 0v7L5 20h14l-4-10V3M9 3H7m8 0h2"/><circle cx="12" cy="17" r="1" fill="currentColor"/>
-          </svg>
-          <span className="nav-label">Test</span>
-        </button>
-      )}
     </div>
   );
 }

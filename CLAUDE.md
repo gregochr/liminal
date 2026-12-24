@@ -224,8 +224,7 @@ org.gregochr.liminal
 │   ├── UserController.java             # /api/users/me
 │   ├── NotificationController.java     # push subscription registration
 │   ├── SseController.java              # /api/events live stream
-│   ├── SonosCallbackController.java    # Sonos push events (unauthenticated, signed)
-│   └── ChaosController.java            # fault injection — @Profile("!prod")
+│   └── SonosCallbackController.java    # Sonos push events (unauthenticated, signed)
 ├── model/
 │   ├── User.java  Role.java
 │   ├── Alarm.java  AlarmType.java
@@ -257,13 +256,12 @@ org.gregochr.liminal
 │   ├── SseEmitterService.java          # per-user SSE emitters
 │   ├── PlaybackConfigService.java
 │   ├── NotificationService.java        # Web Push / VAPID
-│   ├── JwtService.java  UserService.java
-│   └── ChaosConfig.java  HueChaosConfig.java
+│   └── JwtService.java  UserService.java
 └── LiminalApplication.java
 ```
 
 Frontend (`frontend/src/`): `App.jsx`, `api.js`, `sse.js`, `constants.js`;
-screens `Transitions`, `Alarms`, `Settings`, `Login`, `TestBench`;
+screens `Transitions`, `Alarms`, `Settings`, `Login`;
 components `BottomNav`, `StreamPicker`, `DevicePicker`, `HueLightPicker`, `DuskCurveGraph`.
 
 ---
@@ -314,7 +312,8 @@ fixed in #49-#83. Config and sleep endpoints are principal-scoped too.
 - `GET  /api/config/devices/hue` — Hue rooms / grouped lights
 - `GET  /api/config/households` — Sonos households
 - `PATCH /api/config/household` — select the active Sonos household
-- `POST /api/config/test-playback` · `test-volume` · `test-pause` — Test Bench helpers
+- `POST /api/config/test-playback` · `test-volume` · `test-pause` — manual playback calls; the
+  frontend no longer calls them
 
 ### Live updates (SSE)
 - `GET /api/events` — server-sent events stream.
@@ -330,16 +329,6 @@ fixed in #49-#83. Config and sleep endpoints are principal-scoped too.
 ### Sonos event callbacks
 - `POST /api/sonos/events/**` — Sonos pushes playback and group-volume state changes here.
   Unauthenticated by necessity; the signature *is* verified. No replay protection.
-
-### Test Bench / chaos (dev tooling)
-- `POST /api/test-bench/chaos/**` — fault injection: `failure-rate`, `fail-next`,
-  `drop-playback`, `kill-token`, `network-blackout`, `block-callbacks`, plus a `hue/*`
-  set (`step-failure-rate`, `bridge-unreachable`, `kill-auth`, `reject-ct`,
-  `external-override`).
-
-  `ChaosController` is `@Profile("!prod")`, and production runs with
-  `--spring.profiles.active=prod`, so these endpoints do not exist in production. The
-  frontend hiding the tab by username is decoration; the profile is the control.
 
 ### Health
 - `GET /actuator/health` — used by frontend health indicator and watchdog sidecar
@@ -778,7 +767,6 @@ docker-compose up -d
 - Dockerised deployment with Cloudflare Tunnel
 - Sonos OAuth flow working end-to-end with real hardware
 - Session-based Sonos playback (create session → loadStreamUrl)
-- Test Bench: multi-device select, volume control, ramp testing, pause
 - 573 unit tests passing (at 2026-12-15; this line was 388 when V0.1 was written)
 
 ### V0.2 — Sonos Callbacks & Resilience — ⚠️ PARTIALLY BUILT
@@ -796,7 +784,6 @@ still has a bare loop with no per-step error handling and no push alert.
   - Playback dropped mid-ramp (detected via callback): attempt restart before continuing
   - 5+ consecutive step failures: fire push notification ("Alarm ramp struggling") but keep trying
   - Ramp continues until duration expires or alarm explicitly stopped
-- **Test Bench ramp resilience** — abort after 10 consecutive errors (not critical path)
 
 ### V1 — Quartz Clustering
 - Two Spring Boot instances, shared Postgres, `isClustered=true`
@@ -832,7 +819,7 @@ not a reading of the feature list.
 - **ONE_OFF alarms** — `date` and `wakeTime` deserialise cleanly, so this path was never
   affected by the bug below.
 - **Sleep flow** — no day-of-week involvement; ramp, curves and Dusk fade are independent.
-- **Auth, Test Bench, SSE** — exercised routinely in normal use.
+- **Auth, SSE** — exercised routinely in normal use.
 
 ### Never worked until 2026-08-27: recurring alarms
 `frontend/src/constants.js` shipped `DAYS = ['Mon','Tue',…]` in the **initial release on
@@ -892,7 +879,7 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 | **JWT secret has a committed default** | `JwtService` / `application.yml` | No startup assertion that it differs from the default |
 | **Retry backoff and jitter are inactive** | `application.yml` | `enable-exponential-backoff` / `enable-randomized-wait` are absent, so Resilience4j retries at a flat 500ms despite the config below suggesting otherwise |
 | **Circuit breakers sit above libraries that swallow errors** | `hue-java-client`, `sonos-java-client` | They return `false`/`0` rather than throwing, so the CBs record success on failure and never open |
-| **Login reports every failure as bad credentials** | `LoginScreen.jsx` | Server down, throttled (429) and wrong password all read "Invalid username or password". Every other screen now reports failures through `useNotify` (`frontend/src/notify`) — a failed action is a persistent red card, a failed background refresh a quiet amber one. The Test Bench keeps its own on-screen log. |
+| **Login reports every failure as bad credentials** | `LoginScreen.jsx` | Server down, throttled (429) and wrong password all read "Invalid username or password". Every other screen now reports failures through `useNotify` (`frontend/src/notify`) — a failed action is a persistent red card, a failed background refresh a quiet amber one. |
 
 Two structural causes behind several of the above, worth fixing at the root:
 
@@ -930,7 +917,6 @@ Two structural causes behind several of the above, worth fixing at the root:
 - [x] All controllers (Auth, Alarm, PlaybackConfig, User, Notification)
 - [x] React PWA frontend (Vite + vite-plugin-pwa)
 - [x] All three main screens (Transitions, Alarms, Settings) + Login
-- [x] Test Bench screen (dev-only: multi-device select, volume control, ramp testing, pause)
 - [x] UI info/helper text on all buttons across all screens
 - [x] Graceful error handling (JSON + HTML error parsing, per-endpoint try/catch)
 - [x] Dockerised deployment with Cloudflare Tunnel
@@ -948,7 +934,6 @@ Two structural causes behind several of the above, worth fixing at the root:
 - [x] **Sonos event callbacks** — `SonosCallbackController` + `SonosEventService`,
       signature-verified, drives restart-on-drop
 - [x] **SSE live updates** — `SseEmitterService`, `/api/events`, wake/sleep progress
-- [x] **Chaos / fault injection** — `ChaosConfig`, `HueChaosConfig`, Test Bench controls
 - [x] **Resilience4j** — circuit breakers on Sonos, Spotify and Hue; `@Retry` on Spotify
 
 ### What's Next
@@ -956,7 +941,7 @@ Two structural causes behind several of the above, worth fixing at the root:
       "Scheduler Logic". Highest-value work outstanding.
 - [ ] Wire up the wake-failure push notification (`AlarmJob` still has the `// TODO`)
 - [ ] HTTP timeouts on the Sonos and Hue clients
-- [x] Ownership checks on alarm mutations (`AlarmService`); `ChaosController` is `@Profile("!prod")`
+- [x] Ownership checks on alarm mutations (`AlarmService`)
 - [ ] VAPID key generation + push notification testing on iOS
 - [ ] Spotify app registration + first OAuth connection (blocked on the callback bug)
 
@@ -986,4 +971,3 @@ Outputs to `src/main/resources/static/` — served by Spring Boot directly.
 ### Environment
 - Env vars loaded from `.env` (not committed)
 - Vite proxy target configured in `frontend/vite.config.js`
-- Test Bench tab only visible in dev mode (`npm run dev`)
