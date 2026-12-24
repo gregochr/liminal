@@ -38,7 +38,8 @@ class SonosServicePactTest {
         Wire.hasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.REPOST, SonosPacts.PAUSE,
             SonosPacts.CATALOGUE, SonosPacts.STATE, SonosPacts.STATE_GROUP, SonosPacts.PLAY_ALONE,
             SonosPacts.PLAY_GROUP, SonosPacts.PLAY_UNKNOWN, SonosPacts.PLAY_UNPLAYABLE, SonosPacts.PLAY_OFFLINE,
-            SonosPacts.UNMUTE, SonosPacts.VOLUME, SonosPacts.COMMAND, SonosPacts.LISTING, SonosPacts.SNAPSHOT, SonosPacts.RAMPING,
+            SonosPacts.UNMUTE, SonosPacts.VOLUME, SonosPacts.COMMAND, SonosPacts.LISTING, SonosPacts.SNAPSHOT,
+            SonosPacts.RAMPING,
             SonosPacts.STRUGGLING, SonosPacts.NO_RAMP, SonosPacts.PAUSED, SonosPacts.OFFLINE, SonosPacts.FAILED,
             SonosPacts.SUCCEEDED));
     }

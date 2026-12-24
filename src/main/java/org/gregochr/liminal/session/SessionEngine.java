@@ -187,23 +187,29 @@ public final class SessionEngine {
         if (ended) {
             session.change(now -> now.over(record.getEndedAt()));
         }
-        Instant stopped = record.getStoppedAt();
         if (session.roomsHeld().isEmpty() && session.state().lights().isEmpty()) {
             if (!ended) {
                 end(session);
             }
-        } else if (stopped != null) {
-            session.stop();
-            // One that ended after its stop has had its calls.
-            if (context.ports().now().isBefore(stopped.plus(Registry.STILL_STOPPABLE))
-                    && (!ended || !record.getEndedAt().isAfter(stopped))) {
-                new StopRequest().send(session, Stopping.Mode.LATE, true);
-            }
-            if (!ended && !session.state().running()) {
-                end(session);
-            }
+        } else if (record.getStoppedAt() != null) {
+            finishStopping(session, record);
         } else if (!ended) {
             resumeOrEnd(session, record);
+        }
+    }
+
+    /** A stop was saved: its calls are sent again if it is recent and they were not known to be over. */
+    private void finishStopping(Session session, SavedSession record) {
+        Instant stopped = record.getStoppedAt();
+        boolean ended = record.getEndedAt() != null;
+        session.stop();
+        // One that ended after its stop has had its calls.
+        if (context.ports().now().isBefore(stopped.plus(Registry.STILL_STOPPABLE))
+                && (!ended || !record.getEndedAt().isAfter(stopped))) {
+            new StopRequest().send(session, Stopping.Mode.LATE, true);
+        }
+        if (!ended && !session.state().running()) {
+            end(session);
         }
     }
 

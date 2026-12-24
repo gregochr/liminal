@@ -4,7 +4,6 @@ import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.homecontrol.ListedCommand;
 import org.gregochr.liminal.homecontrol.ServiceState;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,9 +15,6 @@ final class Persons {
     private static final Set<String> STOPS = Set.of("pause", "playpause", "stop", "play", "favourite", "stream",
         "group", "ungroup", "group-toggle");
 
-    /** A state is read every few seconds, so what was last heard may be this much after what stopped it. */
-    private static final Duration SLACK = Duration.ofSeconds(10);
-
     private Persons() {
     }
 
@@ -29,13 +25,12 @@ final class Persons {
     static boolean since(HomeControlSonos sonos, ServiceState state, List<String> rooms, Instant since) {
         Set<String> asked = new LinkedHashSet<>(rooms);
         rooms.forEach(room -> asked.add(Rooms.coordinator(state, room)));
-        Instant from = since.minus(SLACK);
         return asked.stream().anyMatch(room -> sonos.commands(room).orElse(List.of()).stream()
-            .anyMatch(command -> person(command, from)));
+            .anyMatch(command -> person(command, since)));
     }
 
-    private static boolean person(ListedCommand command, Instant from) {
+    private static boolean person(ListedCommand command, Instant since) {
         return !HomeControlSonos.CLIENT.equals(command.clientId()) && STOPS.contains(command.command())
-            && command.at().isAfter(from);
+            && command.at().isAfter(since);
     }
 }

@@ -37,6 +37,7 @@ final class Session {
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
     private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> unapplied = new ConcurrentHashMap<>();
     private final Map<String, Note> notes = new ConcurrentHashMap<>();
     private volatile StopSignal saving;
     private volatile boolean abandoned;
@@ -100,8 +101,14 @@ final class Session {
         return overdue;
     }
 
+    /** How bright each light was when an off of the current stop was not applied to it. */
+    Map<String, Integer> unapplied() {
+        return unapplied;
+    }
+
     /** A person has stopped it: nothing of its own waits any longer, its first save included. */
     void stop() {
+        unapplied.clear();
         change(SessionState::stop);
         halt.stop();
         StopSignal waiting = saving;

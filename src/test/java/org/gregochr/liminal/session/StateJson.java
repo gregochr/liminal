@@ -1,5 +1,8 @@
 package org.gregochr.liminal.session;
 
+import java.io.UncheckedIOException;
+import java.io.IOException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.homecontrol.RampMember;
@@ -60,5 +63,13 @@ final class StateJson {
         json.put("failures", ramp.failures());
         json.putNull("lastProblem");
         return json;
+    }
+
+    static JsonNode read(String body) {
+        try {
+            return body.isEmpty() ? FakeApi.JSON.createObjectNode() : FakeApi.JSON.readTree(body);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

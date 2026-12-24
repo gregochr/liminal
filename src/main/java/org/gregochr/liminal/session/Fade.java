@@ -167,30 +167,16 @@ final class Fade {
             return Status.BROKEN;
         }
         if (!installed) {
-            if (install(mayPost)) {
-                pendingSince = null;
-                return Status.RUNNING;
-            }
-            pendingSince = pendingSince == null ? calls.tick() : pendingSince;
-            return Status.PENDING;
+            return posting(mayPost);
         }
         FollowedState view = target.followed().get();
-        Optional<ResourceState> shown = view.resource(target.resource());
-        // Past its end the fresh state decides: a follower's copy may be stuck.
-        if (member != null && calls.now().isAfter(member.endAt())) {
-            look();
-            if (fresh != null) {
-                shown = fresh.resource(target.resource());
-            }
-        }
+        Function<String, Optional<ResourceState>> latest = latest(view);
+        Optional<ResourceState> shown = latest.apply(target.resource());
         Optional<RampMember> ours = ours(shown);
-        if (epoch == null) {
-            epoch = view.epoch();
-        }
+        epoch = epoch == null ? view.epoch() : epoch;
         if (ours.isPresent()) {
             seen(ours.get(), shown.map(ResourceState::reported).orElse(null));
-            boolean past = calls.now().isAfter(member.endAt()) && fresh != null;
-            target.observe().accept(past ? fresh::resource : view::resource);
+            target.observe().accept(latest);
             epoch = view.epoch();
             return Status.RUNNING;
         }
@@ -218,6 +204,26 @@ final class Fade {
         installed = false;
         nextTry = calls.tick().plus(RETRY);
         return Status.PENDING;
+    }
+
+    private Status posting(BooleanSupplier mayPost) {
+        if (install(mayPost)) {
+            pendingSince = null;
+            return Status.RUNNING;
+        }
+        pendingSince = pendingSince == null ? calls.tick() : pendingSince;
+        return Status.PENDING;
+    }
+
+    /** What there is to go by: past the fade's end the service is asked, as a follower's copy may be stuck. */
+    private Function<String, Optional<ResourceState>> latest(FollowedState view) {
+        if (member != null && calls.now().isAfter(member.endAt())) {
+            look();
+            if (fresh != null) {
+                return fresh::resource;
+            }
+        }
+        return view::resource;
     }
 
     /** The service is read now and then: what the follower holds goes stale when the service does. */
@@ -338,13 +344,15 @@ final class Fade {
      */
     private Optional<RampRequest> standing() {
         RampRequest kept = member != null ? asSeen(member) : session.note(target.name()).ramp();
+        // A start in the past needs where it started from.
         if (kept != null && (kept.from() != null || kept.startAt() == null)) {
             return Optional.of(kept);
         }
-        long gone = Duration.between(started, calls.now()).toMillis();
-        if (gone <= LATE.toMillis()) {
-            return Optional.of(request);
-        }
+        Duration gone = Duration.between(started, calls.now());
+        return gone.compareTo(LATE) <= 0 ? Optional.of(request) : late(gone.toMillis());
+    }
+
+    private Optional<RampRequest> late(long gone) {
         if (request.from() != null) {
             return Optional.of(new RampRequest(request.rampKey(), request.curve(), request.from(), request.to(),
                 request.mirekFrom(), request.mirekTo(), request.durationMs(), started, request.thenOff()));

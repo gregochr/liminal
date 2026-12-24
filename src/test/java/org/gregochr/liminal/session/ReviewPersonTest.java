@@ -34,8 +34,12 @@ class ReviewPersonTest extends EngineFixture {
         sonos.room("lounge").favourite = "radio_two";
         minutes(1);
 
-        restartAfter(Duration.ofSeconds(1));
+        engine.shutdown();
+        // Silent by the time it is taken up again: without the save it would look like a loss.
         sonos.room("lounge").playback = "STOPPED";
+        seconds(1);
+        engine = engine();
+        engine.resume();
         minutes(3);
 
         assertThat(applied("play")).hasSize(1);
@@ -57,15 +61,19 @@ class ReviewPersonTest extends EngineFixture {
     }
 
     @Test
-    void aRoomFirstPlayedAfterALossIsSaved() {
-        sonos.room("bed1").online = false;
+    void aRoomIsSavedAsPlayedBeforeItsPlayIsSent() {
+        List<String> saved = new ArrayList<>();
+        sonos.before = line -> {
+            if (line.endsWith("/favourites/radio_one") && saved.isEmpty()) {
+                seconds(1);
+                saved.add(store.get(WAKE_KEY).getPlayed());
+            }
+        };
+
         startWake(wake(BOTH, List.of(), 10, 40, 20));
         minutes(1);
-        sonos.room("bed1").online = true;
-        sonos.room("lounge").playback = "STOPPED";
-        minutes(2);
 
-        assertThat(store.get(WAKE_KEY).getPlayed()).contains("bed1", "lounge");
+        assertThat(saved).singleElement().asString().contains("bed1", "lounge");
     }
 
     @Test
@@ -165,6 +173,21 @@ class ReviewPersonTest extends EngineFixture {
     }
 
     @Test
+    void theEndVolumeGoesByTheLevelTheBrokenFadeLeft() {
+        startWake(lounge(10, 40, 20));
+        minutes(1);
+        sonos.endRamp(LOUNGE, "failed", null);
+        minutes(1);
+        // Written by the fade after it was last looked at, and then it failed.
+        sonos.room("lounge").volume = 30;
+        sonos.endRamp(LOUNGE, "failed", null);
+
+        minutes(30);
+
+        assertThat(sonos.room("lounge").volume).isEqualTo(40);
+    }
+
+    @Test
     void aStopJustAfterTheSpeakersServiceRestartedIsCarriedOut() {
         startSleep(sleep(ONE, List.of()));
         minutes(1);
@@ -212,6 +235,43 @@ class ReviewPersonTest extends EngineFixture {
         minutes(2);
 
         assertThat(applied("pause")).isEmpty();
+    }
+
+    @Test
+    void aLampSetAfterAnOffThatWasNotAppliedIsLeftOn() {
+        startSleep(sleep(List.of(), List.of(LAMPS)));
+        minutes(1);
+        hue.fail("/off", FakeApi.Fault.STALE, 1);
+        hue.after = line -> {
+            if (line.endsWith("/off")) {
+                // As at a switch: the fade is cancelled, and the lamp set.
+                hue.endRamp(LAMPS, "cancelled", "external-change");
+                hue.groups.get(LAMPS).brightness = java.math.BigDecimal.valueOf(90);
+            }
+        };
+
+        engine.stopSleep(USER);
+        seconds(20);
+
+        assertThat(hue.groups.get(LAMPS).on).isTrue();
+        assertThat(hue.sent).filteredOn(line -> line.endsWith("/off")).hasSize(1);
+    }
+
+    @Test
+    void anEndWhoseFavouriteCannotBeReadYetLooksAgain() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        sonos.endRamp(LOUNGE, "failed", null);
+        minutes(1);
+        sonos.endRamp(LOUNGE, "failed", null);
+        sonos.room("lounge").favourite = null;
+        minutes(30);
+        assertThat(applied("pause")).isEmpty();
+
+        sonos.room("lounge").favourite = "radio_one";
+        minutes(1);
+
+        assertThat(applied("pause")).containsExactly("pause lounge");
     }
 
     @Test

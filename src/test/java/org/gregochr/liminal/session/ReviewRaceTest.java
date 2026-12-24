@@ -50,7 +50,8 @@ class ReviewRaceTest extends EngineFixture {
         minutes(1);
         AtomicBoolean first = new AtomicBoolean(true);
         sonos.before = line -> {
-            if ("GET /v1/state".equals(line) && first.compareAndSet(true, false)) {
+            // The commands are read after the room, and before the pause is sent.
+            if (line.startsWith("GET /v1/commands") && first.compareAndSet(true, false)) {
                 engine.startSleep(other("lounge")).orElseThrow();
             }
         };
@@ -58,6 +59,7 @@ class ReviewRaceTest extends EngineFixture {
         engine.stopSleep(USER);
         minutes(1);
 
+        assertThat(first).isFalse();
         assertThat(applied("pause")).isEmpty();
     }
 
@@ -83,6 +85,22 @@ class ReviewRaceTest extends EngineFixture {
         });
 
         startSleep(sleep(List.of("lounge", "bed1"), List.of()));
+        minutes(1);
+
+        assertThat(early).isEmpty();
+        assertThat(sonos.sent).anyMatch(line -> line.contains("/bed1/"));
+    }
+
+    @Test
+    void aWakesPlayOnTheWireIsWaitedForByWhoeverTakesAnyRoomItNames() {
+        List<String> early = new CopyOnWriteArrayList<>();
+        holding("/lounge/favourites/radio_one", () -> {
+            engine.startSleep(other("bed1")).orElseThrow();
+            seconds(10);
+            sonos.sent.stream().filter(line -> line.contains("/bed1/")).forEach(early::add);
+        });
+
+        startWake(wake(List.of("lounge", "bed1"), List.of(), 40, 40, 0));
         minutes(1);
 
         assertThat(early).isEmpty();

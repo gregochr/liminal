@@ -63,7 +63,8 @@ class HomeControlSonosTest extends SonosFixture {
 
     @Test
     void theListingSaysWhoSentWhatAndWhen() {
-        service.fallback((sent, exchange) -> FakeService.respond(exchange, 200, Map.of("Content-Type", "application/json"),
+        service.fallback((sent, exchange) -> FakeService.respond(exchange, 200,
+            Map.of("Content-Type", "application/json"),
             """
             {"commands":[{"command":"pause","clientId":"deck","finishedAt":"2026-12-14T22:00:05Z"},
              {"command":"play","enqueuedAt":"2026-12-14T22:00:00Z"},
