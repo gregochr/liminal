@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
@@ -29,8 +31,8 @@ final class EventMirror {
     private static final Pattern EVENT_ID = Pattern.compile("[\\x21-\\x7E]{1,128}-[0-9]{1,18}");
 
     private final HomeControlListener listener;
-    private volatile View view = new View(null, Map.of());
-    private volatile int epochChanges;
+    private final AtomicReference<View> view = new AtomicReference<>(new View(null, Map.of()));
+    private final AtomicInteger epochChanges = new AtomicInteger();
     private String lastEventId;
     private long lastSeq;
 
@@ -39,11 +41,11 @@ final class EventMirror {
     }
 
     View view() {
-        return view;
+        return view.get();
     }
 
     int epochChanges() {
-        return epochChanges;
+        return epochChanges.get();
     }
 
     /** What to send as {@code Last-Event-ID}, or null if the next connection must start from a snapshot. */
@@ -70,7 +72,7 @@ final class EventMirror {
         if ("snapshot".equals(type)) {
             return snapshot(id, epoch, seq, event.path("data"));
         }
-        if (opening || !epoch.equals(view.epoch())) {
+        if (opening || !epoch.equals(view().epoch())) {
             return broken();
         }
         if (seq > lastSeq) {
@@ -100,24 +102,24 @@ final class EventMirror {
         if (resources == null) {
             return broken();
         }
-        String previous = view.epoch();
-        view = new View(epoch, Map.copyOf(resources));
+        String previous = view().epoch();
+        view.set(new View(epoch, Map.copyOf(resources)));
         lastSeq = seq;
         lastEventId = valid(id);
         if (previous != null && !previous.equals(epoch)) {
-            epochChanges++;
+            epochChanges.incrementAndGet();
             tell(() -> listener.onEpochChange(previous, epoch));
         }
-        tell(() -> listener.onSnapshot(view.resources()));
+        tell(() -> listener.onSnapshot(view().resources()));
         return true;
     }
 
     private void deliver(String type, String resource, JsonNode data) {
         if ("state".equals(type) && resource != null) {
             ResourceState state = WireReader.resource(data);
-            Map<String, ResourceState> changed = new HashMap<>(view.resources());
+            Map<String, ResourceState> changed = new HashMap<>(view().resources());
             changed.put(resource, state);
-            view = new View(view.epoch(), Map.copyOf(changed));
+            view.set(new View(view().epoch(), Map.copyOf(changed)));
             tell(() -> listener.onState(resource, state));
         } else if ("command".equals(type)) {
             tell(() -> listener.onCommand(resource, WireReader.outcome(data)));
