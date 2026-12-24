@@ -43,6 +43,17 @@ class HomeControlEventsTest extends FollowerFixture {
     }
 
     @Test
+    void anOccurrenceOfAnotherNameDoesNotSayTheCatalogueChanged() throws Exception {
+        follow(service.url());
+        FakeService.Stream stream = opened("lounge");
+
+        stream.event(EPOCH + "-2", event("occurrence", EPOCH, 2, "household/home", "{\"name\":\"other\"}"));
+        stream.event(EPOCH + "-3", event("state", EPOCH, 3, "rooms/lounge", room(3)));
+
+        assertThat(heard.next()).isEqualTo("state rooms/lounge 3");
+    }
+
+    @Test
     void aSnapshotBecomesTheStateAndTheRequestSaysWhoAsks() throws Exception {
         follow(service.url());
 
@@ -106,6 +117,17 @@ class HomeControlEventsTest extends FollowerFixture {
             + "\n\n");
 
         assertThat(heard.next()).isEqualTo("state rooms/lounge 33");
+    }
+
+    @Test
+    void aDataLineAsLongAsTheLimitIsStillRead() throws Exception {
+        follow(service.url());
+        FakeService.Stream stream = opened("lounge");
+        String line = "data:" + event("state", EPOCH, 2, "rooms/lounge", room(7));
+
+        stream.send(line + " ".repeat(1_048_576 - line.length()) + "\n\n");
+
+        assertThat(heard.next()).isEqualTo("state rooms/lounge 7");
     }
 
     @Test

@@ -83,7 +83,7 @@ public final class Settler {
             this.stop = stop;
             this.over = unknown.ended();
             this.knownEnded = unknown.ended();
-            this.askById = !over && commandId != null;
+            this.askById = commandId != null;
         }
 
         Settlement run() throws InterruptedException {

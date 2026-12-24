@@ -58,7 +58,7 @@ final class CommandResults {
     }
 
     private static boolean rampAlreadyGone(Answer answer) {
-        String reason = text(answer.body(), "reason");
+        String reason = WireReader.text(answer.body(), "reason");
         return answer.status() == 404 && "no-ramp".equals(reason)
             || answer.status() == 409 && "ramp-ending".equals(reason);
     }
@@ -66,7 +66,7 @@ final class CommandResults {
     private static CommandResult problem(Answer answer, String id) {
         int status = answer.status();
         String slug = slug(answer.body());
-        String reason = text(answer.body(), "reason");
+        String reason = WireReader.text(answer.body(), "reason");
         String cause = cause(status, slug, reason);
         if (notApplied(answer, slug)) {
             return new CommandResult.NotApplied(cause);
@@ -96,7 +96,7 @@ final class CommandResults {
     }
 
     private static CommandResult accepted(Kind kind, Answer answer, String id) {
-        String state = text(answer.body(), "status");
+        String state = WireReader.text(answer.body(), "status");
         boolean done = answer.status() == 200 ? finished(kind, answer, state) : installed(kind, answer, state);
         if (done) {
             return new CommandResult.Done(id);
@@ -110,7 +110,7 @@ final class CommandResults {
             return true;
         }
         return kind == Kind.RAMP_DELETE && "cancelled".equals(state)
-            && "deleted".equals(text(answer.body(), "cancelReason"));
+            && "deleted".equals(WireReader.text(answer.body(), "cancelReason"));
     }
 
     /** Whether a 202 says the ramp is installed and running. */
@@ -147,7 +147,7 @@ final class CommandResults {
     }
 
     private static String commandId(Answer answer) {
-        String id = text(answer.body(), "commandId");
+        String id = WireReader.text(answer.body(), "commandId");
         if (isCommandId(id)) {
             return id;
         }
@@ -160,12 +160,7 @@ final class CommandResults {
     }
 
     private static String slug(JsonNode body) {
-        String type = text(body, "type");
+        String type = WireReader.text(body, "type");
         return type == null ? null : type.substring(type.lastIndexOf(':') + 1);
-    }
-
-    private static String text(JsonNode body, String name) {
-        JsonNode value = body.path(name);
-        return value.isTextual() ? value.textValue() : null;
     }
 }

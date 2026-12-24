@@ -8,8 +8,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** When the follower connects again, what it asks for, and when its stream counts as current. */
+@ExtendWith(OutputCaptureExtension.class)
 class FollowerReconnectTest extends FollowerFixture {
 
     @Test
@@ -135,8 +141,7 @@ class FollowerReconnectTest extends FollowerFixture {
         readUpToHere(second);
         assertThat(follower.connected()).isFalse();
 
-        second.send(": heartbeat\n");
-        readUpToHere(second);
+        readUpToHere(second, ": heartbeat\n");
 
         assertThat(follower.connected()).isTrue();
     }
@@ -149,6 +154,60 @@ class FollowerReconnectTest extends FollowerFixture {
 
         assertThat(heard.next()).isEqualTo("state rooms/lounge 2");
         assertThat(follower.connected()).isTrue();
+    }
+
+    @Test
+    void anEventAlreadySeenStillMakesAResumedStreamCurrent() throws Exception {
+        FakeService.Stream second = resumed();
+
+        String seen = event("state", EPOCH, 1, "rooms/lounge", room(1));
+
+        readUpToHere(second, "id: " + EPOCH + "-1\ndata: " + seen + "\n\n");
+
+        assertThat(follower.connected()).isTrue();
+        assertThat(volume("lounge")).isEqualTo(10);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "command|{\"status\":\"succeeded\"}|command rooms/lounge succeeded",
+        "occurrence|{\"name\":\"catalogue-changed\"}|catalogue",
+    })
+    void aReplayedEventThatIsNotAStateMakesAResumedStreamCurrent(String type, String data, String told)
+            throws Exception {
+        FakeService.Stream second = resumed();
+
+        second.event(EPOCH + "-2", event(type, EPOCH, 2, "rooms/lounge", data));
+
+        assertThat(heard.next()).isEqualTo(told);
+        assertThat(follower.connected()).isTrue();
+    }
+
+    @Test
+    void aHeartbeatInTheMiddleOfAnEventDoesNotMakeAResumedStreamCurrent() throws Exception {
+        FakeService.Stream second = resumed();
+
+        readUpToHere(second, "data: {\n: heartbeat\n");
+
+        assertThat(follower.connected()).isFalse();
+    }
+
+    @Test
+    void eachOutageIsWarnedOfOnce(CapturedOutput output) throws Exception {
+        service.answer("GET", "/v1/events", 503, "");
+        follow(service.url());
+        nextWait();
+        release.release();
+        nextWait();
+        assertThat(output.getOut()).containsOnlyOnce("The sonos event stream is down");
+
+        service.events();
+        release.release();
+        FakeService.Stream stream = opened("lounge");
+        stream.end();
+        nextWait();
+
+        assertThat(output.getOut().split("The sonos event stream is down", -1)).hasSize(3);
     }
 
     @Test

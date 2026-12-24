@@ -170,6 +170,7 @@ class HomeControlSonosTest extends SonosFixture {
         ResourceState lounge = state.resource("rooms/lounge").orElseThrow();
         assertThat(lounge.reported()).isEqualTo(new Reported(true, false, "PLAYING", List.of("lounge", "bed1"),
             "lounge", "radio_one", 20, false, false, null, null, null));
+        assertThat(lounge.reported().members()).containsExactly("lounge", "bed1");
         assertThat(lounge.pendingCommandId()).isEqualTo("00000000-0000-4000-8000-000000000001");
         assertThat(lounge.ramp()).isEqualTo(new RampMember(ID, "sleep-1", "logarithmic", new BigDecimal("40"),
             BigDecimal.ZERO, null, null, 1_800_000, Instant.parse("2026-12-14T22:00:00Z"),

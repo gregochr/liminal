@@ -2,7 +2,12 @@ package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -137,7 +142,8 @@ class SettlerTest extends SettlerFixture {
         }
         reads.lookups.add(found("succeeded"));
         reads.states.add(Optional.of(IDLE));
-        reads.onCommand = () -> clock.advance(Duration.ofMillis(250));
+        // 400 ms a read puts one wait less than a second short of the 30 s, which must not cut it.
+        reads.onCommand = () -> clock.advance(Duration.ofMillis(400));
 
         settle(ID, null);
 
@@ -190,6 +196,49 @@ class SettlerTest extends SettlerFixture {
 
         assertThat(settle(ID, null)).isEqualTo(new Settlement.Ended(outcome("succeeded"), pending(ROOM)));
         assertThat(clock.elapsed()).isZero();
+    }
+
+    @Test
+    void theThirtySecondsDoNotCutAWaitForACommandKnownToHaveEnded() {
+        for (int i = 0; i < 25; i++) {
+            reads.states.add(Optional.empty());
+        }
+        reads.states.add(Optional.of(IDLE));
+        reads.onState = () -> clock.advance(Duration.ofMillis(400));
+
+        assertThat(settler.settle(new CommandResult.Unknown("device-timeout", null, true), ROOM, null,
+            MutableClock.START.plusSeconds(600), stop)).isEqualTo(new Settlement.Ended(null, IDLE));
+        assertThat(waits).hasSize(25).containsOnly(Duration.ofSeconds(1));
+    }
+
+    @Test
+    void aDeadlinePassingBetweenTheLookAndTheWaitNeverMakesTheWaitNegative() {
+        reads.lookups.add(found("running"));
+        List<Duration> asked = new ArrayList<>();
+        Clock ticking = new Clock() {
+            private Instant now = MutableClock.START;
+
+            @Override
+            public Instant instant() {
+                now = now.plusMillis(400);
+                return now;
+            }
+
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        Settler hurried = new Settler(reads, ticking, (signal, delay) -> asked.add(delay));
+
+        assertThat(hurried.settle(unknown(ID), ROOM, null, MutableClock.START.plusMillis(2600), stop))
+            .isEqualTo(new Settlement.TimedOut());
+        assertThat(asked).isNotEmpty().allSatisfy(wait -> assertThat(wait).isPositive());
     }
 
     @Test

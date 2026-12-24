@@ -30,16 +30,16 @@ final class WireReader {
     static JsonNode body(InputStream body) {
         try {
             byte[] bytes = body.readNBytes(LARGEST_BODY + 1);
-            return bytes.length == 0 || bytes.length > LARGEST_BODY
-                ? MissingNode.getInstance() : HomeControlHttp.JSON.readTree(bytes);
+            // An empty body reads as a missing node too.
+            return bytes.length > LARGEST_BODY ? MissingNode.getInstance() : HomeControlHttp.JSON.readTree(bytes);
         } catch (IOException e) {
             return MissingNode.getInstance();
         }
     }
 
     static String text(JsonNode parent, String name) {
-        JsonNode value = parent.path(name);
-        return value.isTextual() ? value.textValue() : null;
+        // Only a textual node has a text value: anything else, a missing member included, is null.
+        return parent.path(name).textValue();
     }
 
     static Boolean bool(JsonNode parent, String name) {

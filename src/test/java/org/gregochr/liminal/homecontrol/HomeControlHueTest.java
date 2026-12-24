@@ -92,6 +92,7 @@ class HomeControlHueTest {
 
         assertThat(hue.deleteRamp(LOUNGE, "wake-1")).isEqualTo(new CommandResult.Done(null));
         assertThat(service.only().query()).isEqualTo("rampKey=wake-1");
+        assertThat(service.only().header("Prefer")).as("a deletion answers at once").isNull();
     }
 
     @Test

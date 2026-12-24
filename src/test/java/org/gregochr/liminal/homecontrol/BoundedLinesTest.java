@@ -26,6 +26,11 @@ class BoundedLinesTest {
     }
 
     @Test
+    void aNulCharacterIsPartOfALineNotItsEnd() throws IOException {
+        assertThat(lines("a\0b\n").next()).isEqualTo("a\0b");
+    }
+
+    @Test
     void aLastLineWithNoEndIsDropped() throws IOException {
         BoundedLines lines = lines("a\nbb");
 

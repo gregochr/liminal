@@ -114,6 +114,21 @@ class CommandResultsTest {
             .isEqualTo(new CommandResult.Unknown("status-cancelled", null));
     }
 
+    @Test
+    void onlyACancelledRampCountsAsDeletedWhateverTheReasonSays() throws IOException {
+        String body = "{\"status\":\"superseded\",\"cancelReason\":\"deleted\"}";
+
+        assertThat(CommandResults.of(CommandResults.Kind.RAMP_DELETE, answer(200, false, body)))
+            .isEqualTo(new CommandResult.Unknown("status-superseded", null));
+    }
+
+    @Test
+    void aMemberThatIsNotTextReadsAsAbsent() throws IOException {
+        assertThat(CommandResults.of(CommandResults.Kind.COMMAND,
+            answer(500, false, "{\"type\":5,\"reason\":7,\"commandId\":[\"x\"]}")))
+            .isEqualTo(new CommandResult.Unknown("status-500", null));
+    }
+
     @ParameterizedTest
     @CsvSource({"404, not-found, no-ramp", "409, conflict, ramp-ending"})
     void aRampThatIsGoneOrEndingCountsAsDeleted(int status, String slug, String reason) throws IOException {
@@ -209,7 +224,8 @@ class CommandResultsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"/v1/commands/../state", "/v1/other/00000000-0000-4000-8000-000000000042"})
+    @CsvSource({"/v1/commands/../state", "/v1/other/00000000-0000-4000-8000-000000000042",
+        "/v1/comments/00000000-0000-4000-8000-000000000042"})
     void aLocationThatIsNotACommandGivesNoId(String location) {
         CommandResults.Answer located = new CommandResults.Answer(202, false, MissingNode.getInstance(), location);
 
@@ -258,6 +274,8 @@ class CommandResultsTest {
         "409, true, conflict, true",
         "503, true, shutting-down, false",
         "500, false, internal, false",
+        "302, true, internal, false",
+        "399, true, internal, false",
     })
     void aFailedOutcomeThatWasWaitedForHasEnded(int status, boolean applied, String slug, boolean ended)
             throws IOException {
