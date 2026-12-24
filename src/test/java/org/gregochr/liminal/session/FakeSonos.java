@@ -19,7 +19,8 @@ final class FakeSonos extends FakeApi {
         boolean online = true;
         boolean muted;
         int volume = 30;
-        int cap = 60;
+        /** The volume cap, or null if the catalogue names none. */
+        Integer cap = 60;
         String playback = "STOPPED";
         String favourite;
         List<String> members;
@@ -129,7 +130,8 @@ final class FakeSonos extends FakeApi {
     }
 
     private void setVolume(String key, int volume) {
-        rooms.get(key).volume = Math.min(volume, rooms.get(key).cap);
+        Integer cap = rooms.get(key).cap;
+        rooms.get(key).volume = cap == null ? volume : Math.min(volume, cap);
     }
 
     private void cancelGroup(String key, String reason) {

@@ -58,7 +58,7 @@ class RampOutcomeTest extends EngineFixture {
     @ParameterizedTest
     @CsvSource({"SLEEP,cancelled,external-change", "SLEEP,cancelled,device-offline", "SLEEP,cancelled,resource-gone",
         "SLEEP,failed,", "SLEEP,superseded,", "SLEEP,cancelled,something-new", "WAKE,cancelled,external-change",
-        "WAKE,failed,", "WAKE,abandoned,"})
+        "WAKE,failed,", "WAKE,abandoned,", "SLEEP,failed,replaced", "WAKE,failed,paused"})
     void anyOtherEndingIsPostedAgainOnceAsItStood(SessionKind kind, String status, String reason) {
         running(kind);
         FakeRamp first = sonos.ramps.get(LOUNGE);

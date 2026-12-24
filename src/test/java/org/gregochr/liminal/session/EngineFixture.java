@@ -50,6 +50,9 @@ abstract class EngineFixture {
 
     final List<String> alerts = new ArrayList<>();
 
+    /** What each alert said, after whose it was. */
+    final List<String> bodies = new ArrayList<>();
+
     final List<String> news = new ArrayList<>();
 
     final List<SessionView> progress = new ArrayList<>();
@@ -75,7 +78,10 @@ abstract class EngineFixture {
 
     /** A new engine over the same services, as after a restart of liminal. */
     SessionEngine engine() {
-        return new SessionEngine(ports, (userId, title, body) -> alerts.add(title), new SessionObserver() {
+        return new SessionEngine(ports, (userId, title, body) -> {
+            alerts.add(title);
+            bodies.add(userId + " " + body);
+        }, new SessionObserver() {
             @Override
             public void started(SessionView view) {
                 news.add("started " + view.id().kind());
