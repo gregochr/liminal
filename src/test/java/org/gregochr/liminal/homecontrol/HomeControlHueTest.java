@@ -141,4 +141,16 @@ class HomeControlHueTest {
         assertThat(GUEST.path()).isEqualTo("zones/guest_room");
         assertThat(new HueGroup("rooms", "lounge")).isEqualTo(LOUNGE);
     }
+
+    @Test
+    void aGroupIsReadFromItsPath() {
+        HueGroup group = HueGroup.parse("zones/guest_room");
+
+        assertThat(group).isEqualTo(new HueGroup("zones", "guest_room"));
+        assertThat(group.path()).isEqualTo("zones/guest_room");
+        for (String path : new String[] {"", "rooms", "/lounge", "rooms/", "lights/lamp", "rooms/Lounge"}) {
+            assertThatThrownBy(() -> HueGroup.parse(path)).as(path).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Not a Hue room or zone");
+        }
+    }
 }

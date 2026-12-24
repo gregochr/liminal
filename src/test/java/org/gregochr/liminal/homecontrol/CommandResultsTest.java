@@ -91,6 +91,20 @@ class CommandResultsTest {
     }
 
     @Test
+    void anOutcomeSayingCancelledDeletedIsNotDoneForAnOrdinaryCommand() throws IOException {
+        String body = "{\"status\":\"cancelled\",\"cancelReason\":\"deleted\"}";
+
+        assertThat(CommandResults.of(CommandResults.Kind.COMMAND, answer(200, true, body)))
+            .isEqualTo(new CommandResult.Unknown("status-cancelled", null));
+    }
+
+    @Test
+    void anAnswerWithNeitherAnIdNorALocationHasNoId() throws IOException {
+        assertThat(CommandResults.of(CommandResults.Kind.COMMAND, answer(200, true, "{\"status\":\"succeeded\"}")))
+            .isEqualTo(new CommandResult.Done(null));
+    }
+
+    @Test
     void aRampCancelledForAnotherReasonIsUnknownToADelete() throws IOException {
         String body = "{\"status\":\"cancelled\",\"cancelReason\":\"paused\"}";
 
