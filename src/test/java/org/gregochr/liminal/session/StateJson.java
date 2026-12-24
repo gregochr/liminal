@@ -34,6 +34,7 @@ final class StateJson {
             ArrayNode members = json.putArray("members");
             reported.members().forEach(members::add);
         }
+        json.put("coordinator", reported.coordinator());
         json.put("favourite", reported.favourite());
         json.put("volume", reported.volume());
         json.put("muted", reported.muted());

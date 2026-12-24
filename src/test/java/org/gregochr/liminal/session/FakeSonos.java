@@ -147,9 +147,6 @@ final class FakeSonos extends FakeApi {
         if (now.isBefore(ramp.startAt)) {
             return;
         }
-        if (ramp.from == null) {
-            ramp.from = seen;
-        }
         int level = ramp.level(seen, now).setScale(0, RoundingMode.HALF_UP).intValue();
         room.members.forEach(member -> setVolume(member, level));
         ramp.written = BigDecimal.valueOf(room.volume);

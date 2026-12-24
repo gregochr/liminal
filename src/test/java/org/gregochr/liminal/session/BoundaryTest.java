@@ -32,8 +32,8 @@ class BoundaryTest extends EngineFixture {
 
     @Test
     void sessionsInDifferentRoomsForDifferentPeopleRunSideBySide() {
-        SessionId mine = engine.startSleep(sleepFor(USER, "lounge", LAMPS));
-        SessionId theirs = engine.startSleep(sleepFor(4, "bed1"));
+        SessionId mine = engine.startSleep(sleepFor(USER, "lounge", LAMPS)).orElseThrow();
+        SessionId theirs = engine.startSleep(sleepFor(4, "bed1")).orElseThrow();
         startWake(wakeFor(USER, "study"));
         minutes(1);
 
@@ -52,14 +52,14 @@ class BoundaryTest extends EngineFixture {
     }
 
     @Test
-    void aPersonsSecondSleepInOtherRoomsLeavesTheirFirstRunning() {
-        engine.startSleep(sleepFor(USER, "lounge"));
+    void aPersonsSecondSleepIsRefusedWhileOneRuns() {
+        engine.startSleep(sleepFor(USER, "lounge")).orElseThrow();
         minutes(1);
 
-        engine.startSleep(sleepFor(USER, "bed1"));
+        assertThat(engine.startSleep(sleepFor(USER, "bed1"))).isEmpty();
         minutes(1);
 
-        assertThat(engine.sessions(USER)).hasSize(2);
+        assertThat(engine.sessions(USER)).hasSize(1);
     }
 
     @Test

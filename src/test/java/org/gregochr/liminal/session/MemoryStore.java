@@ -47,6 +47,12 @@ final class MemoryStore implements SessionStore {
         return found;
     }
 
+    @Override
+    public synchronized void deleteEndedBefore(Instant cutOff) {
+        check();
+        saved.values().removeIf(session -> session.getEndedAt() != null && session.getEndedAt().isBefore(cutOff));
+    }
+
     synchronized SavedSession get(String sessionKey) {
         return saved.get(sessionKey);
     }

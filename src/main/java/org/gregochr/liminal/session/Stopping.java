@@ -33,15 +33,26 @@ final class Stopping {
 
     /** What a fresh state says about a room. */
     private enum Verdict {
-        SOUNDING, QUIET, OTHER_MUSIC, REGROUPED, UNKNOWN
+        SOUNDING, QUIET, OTHER_MUSIC, REGROUPED,
+        /** Not sure: it is read again. */
+        UNSURE,
+        /** The service could not be read. */
+        UNREAD
     }
 
     private final Session session;
     private final Calls calls;
+    private final Session newer;
 
     Stopping(Session session) {
+        this(session, null);
+    }
+
+    /** For the rooms a newer session left behind, which are waited for as long as that one is starting. */
+    Stopping(Session session, Session newer) {
         this.session = session;
         this.calls = new Calls(session);
+        this.newer = newer;
     }
 
     /** Sends the calls for one room, telling what the first of them comes to. */
@@ -78,14 +89,16 @@ final class Stopping {
     }
 
     private StopOutcome pause(String room, Mode mode, Consumer<StopOutcome> heard) {
+        String name = SessionState.music(room);
+        Instant pressed = session.saved(record -> record.getStoppedAt());
+        Instant asked = calls.now();
         Instant since = calls.tick();
         boolean sent = false;
         CommandResult result = null;
-        while (!session.quiet().stopped() && session.state().owns(SessionState.music(room))) {
+        while (!session.quiet().stopped() && session.state().owns(name)) {
             Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), List.of(Rooms.path(room)));
-            boolean calling = session.state().inFlight().containsKey(SessionState.music(room));
-            Verdict verdict = calling ? Verdict.SOUNDING
-                : fresh.map(state -> judge(state, room, mode)).orElse(Verdict.UNKNOWN);
+            Verdict verdict = !session.state().calls(name).isEmpty() ? Verdict.SOUNDING
+                : fresh.map(state -> judge(state, room, mode)).orElse(Verdict.UNREAD);
             if (sent && landed(fresh, room, verdict, result)) {
                 return StopOutcome.STOPPING;
             }
@@ -93,24 +106,34 @@ final class Stopping {
             if (drop != null) {
                 return drop;
             }
-            if (verdict == Verdict.SOUNDING || mode == Mode.LIVE && verdict == Verdict.UNKNOWN) {
-                result = calls.ports().sonos().pause(room);
+            if (verdict == Verdict.SOUNDING || mode == Mode.LIVE && verdict == Verdict.UNREAD) {
+                // A pause that was not applied, and a stop taken up after a restart, look for a person's wish first.
+                Instant from = result instanceof CommandResult.NotApplied ? asked : pressed;
+                if (from != null && fresh.filter(state -> Persons.since(calls.ports().sonos(), state, List.of(room),
+                        from)).isPresent()) {
+                    return StopOutcome.OTHER_MUSIC;
+                }
+                Optional<CommandResult> answer = calls.stopping(name, () -> calls.ports().sonos().pause(room));
+                if (answer.isEmpty()) {
+                    break;
+                }
+                result = answer.get();
                 sent = true;
                 heard.accept(StopOutcome.STOPPING);
             }
+            since = starting() ? calls.tick() : since;
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                return gaveUp(mode);
+                session.couldNotStop("the music");
+                return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
         }
         return StopOutcome.STOPPING;
     }
 
-    private StopOutcome gaveUp(Mode mode) {
-        if (mode != Mode.LEFTOVER) {
-            session.couldNotStop("the music");
-        }
-        return StopOutcome.COULD_NOT_STOP;
+    private boolean starting() {
+        return newer != null && newer.musicStartedAt() == null && newer.state().endedAt() == null
+            && !newer.halt().stopped();
     }
 
     private static StopOutcome drop(Verdict verdict, Mode mode, boolean sent) {
@@ -125,19 +148,26 @@ final class Stopping {
     }
 
     private Verdict judge(ServiceState state, String room, Mode mode) {
-        if (!Rooms.online(state, room)) {
-            return Verdict.QUIET;
+        boolean played = session.state().played().contains(room);
+        Rooms.Doing doing = Rooms.doing(state, room, session.favourite());
+        if (doing == Rooms.Doing.OFFLINE) {
+            return played ? Verdict.UNSURE : Verdict.QUIET;
         }
         if (!Rooms.ours(state, room, session.state().rooms())) {
             return Verdict.REGROUPED;
         }
         if (Rooms.transitioning(state, room)) {
-            return mode == Mode.LIVE ? Verdict.SOUNDING : Verdict.UNKNOWN;
+            return mode == Mode.LIVE ? Verdict.SOUNDING : Verdict.UNSURE;
         }
-        if (Rooms.sounding(state, room) && !Rooms.favourite(state, room, session.favourite())) {
+        if (doing == Rooms.Doing.OTHER) {
             return Verdict.OTHER_MUSIC;
         }
-        return Rooms.sounding(state, room) || faded(state, room) ? Verdict.SOUNDING : Verdict.QUIET;
+        if (doing == Rooms.Doing.OURS || faded(state, room)) {
+            return Verdict.SOUNDING;
+        }
+        boolean coming = played && state.resource(Rooms.path(room))
+            .filter(resource -> resource.pendingCommandId() != null).isPresent();
+        return doing == Rooms.Doing.UNNAMED || coming ? Verdict.UNSURE : Verdict.QUIET;
     }
 
     private boolean faded(ServiceState state, String room) {
@@ -159,16 +189,17 @@ final class Stopping {
 
     private void darken(HueGroup group) {
         String key = session.id().lightsKey();
+        String name = SessionState.light(group.path());
         Instant since = calls.tick();
-        while (!session.quiet().stopped() && session.state().owns(SessionState.light(group.path()))) {
-            CommandResult result = session.id().kind() == SessionKind.SLEEP
-                ? calls.ports().hue().off(group) : calls.ports().hue().deleteRamp(group, key);
-            if (session.quiet().stopped()) {
+        while (!session.quiet().stopped() && session.state().owns(name)) {
+            Optional<CommandResult> result = calls.stopping(name, () -> session.id().kind() == SessionKind.SLEEP
+                ? calls.ports().hue().off(group) : calls.ports().hue().deleteRamp(group, key));
+            if (result.isEmpty() || session.quiet().stopped()) {
                 return;
             }
             Optional<ResourceState> resource = calls.ports().hue().state()
                 .flatMap(state -> state.resource(group.path()));
-            if (result instanceof CommandResult.Done && resource.filter(now -> now.pendingCommandId() == null
+            if (result.get() instanceof CommandResult.Done && resource.filter(now -> now.pendingCommandId() == null
                     && !ramping(now, key)).isPresent()) {
                 return;
             }

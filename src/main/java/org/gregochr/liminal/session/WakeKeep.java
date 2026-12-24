@@ -7,8 +7,9 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Watches a wake's music once it plays, and fades it up, until it ends or is lost. */
 final class WakeKeep {
@@ -31,24 +32,25 @@ final class WakeKeep {
     private final Session session;
     private final Calls calls;
     private final WakePlan plan;
-    private final Map<String, Integer> seen;
     private final Silence silence;
     private Fade fade;
     private String lead;
     private boolean faded;
     private Instant heard;
     private Instant silentSince;
+    private Instant unnamedSince;
     private Instant regroupedSince;
+    private Instant sounded;
     private boolean ready;
 
-    WakeKeep(Session session, Calls calls, Map<String, Integer> seen) {
+    WakeKeep(Session session, Calls calls) {
         this.session = session;
         this.calls = calls;
         this.plan = (WakePlan) session.plan();
-        this.seen = seen;
         this.silence = new Silence(session, "the music");
         this.faded = !plan.levels().rises();
         this.heard = calls.tick();
+        this.sounded = session.musicStartedAt();
     }
 
     Result until(Instant started, Instant end) {
@@ -84,7 +86,7 @@ final class WakeKeep {
         return faded || fade == null || fade.unseen() || silence.over(end, calls.since(heard));
     }
 
-    /** Reads the rooms: whether the music still sounds, and whether they are still ours. */
+    /** Reads the rooms: what they are doing, and whether they are still ours. */
     private Result look(List<String> mine) {
         Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), mine.stream().map(Rooms::path).toList());
         ready = false;
@@ -95,17 +97,31 @@ final class WakeKeep {
         ServiceState state = fresh.get();
         List<String> online = Rooms.onlineOf(state, mine);
         follow(fresh, online, mine);
-        boolean sounding = online.stream().anyMatch(room -> Rooms.sounding(state, room)
-            && Rooms.favourite(state, room, plan.favourite()));
+        Set<Rooms.Doing> doing = online.stream().map(room -> Rooms.doing(state, room, plan.favourite()))
+            .collect(Collectors.toSet());
         boolean regrouped = !online.isEmpty() && !Rooms.ours(state, lead, mine);
-        ready = sounding && !regrouped;
-        silentSince = since(silentSince, !sounding);
         regroupedSince = since(regroupedSince, regrouped);
         if (lasted(regroupedSince)) {
             session.alert("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
             return Result.LEFT;
         }
-        return lasted(silentSince) ? Result.LOST : null;
+        boolean sounding = doing.contains(Rooms.Doing.OURS);
+        // Other music was chosen by somebody: only silence is a loss.
+        unnamedSince = since(unnamedSince, !sounding && doing.contains(Rooms.Doing.UNNAMED));
+        if (doing.contains(Rooms.Doing.OTHER) || lasted(unnamedSince)) {
+            return Result.LEFT;
+        }
+        ready = sounding && !regrouped;
+        if (sounding) {
+            sounded = calls.now();
+        }
+        silentSince = since(silentSince, !sounding && !doing.contains(Rooms.Doing.UNNAMED));
+        return lasted(silentSince) ? silenced(state, mine) : null;
+    }
+
+    /** A silence another client asked for is a person's; one nobody asked for is a loss. */
+    private Result silenced(ServiceState state, List<String> mine) {
+        return Persons.since(calls.ports().sonos(), state, mine, sounded) ? Result.LEFT : Result.LOST;
     }
 
     /** Keeps the fade on a room that is online. */
@@ -131,25 +147,26 @@ final class WakeKeep {
         }
         Fade.Status status = fade.tick(() -> ready && calls.now().isBefore(fadeEnd));
         fade.tellIfUnposted(UNPOSTED, "liminal could not fade up the wake-up music.");
-        if (status == Fade.Status.RUNNING || status == Fade.Status.SUCCEEDED) {
-            saw(mine);
+        if (status == Fade.Status.RUNNING) {
+            show();
         }
         faded = status == Fade.Status.SUCCEEDED || status == Fade.Status.BROKEN;
         if (status == Fade.Status.PAUSED) {
-            return fade.pausedBy() == null ? Result.LOST : Result.LEFT;
+            if (fade.pausedBy() != null) {
+                return Result.LEFT;
+            }
+            Optional<ServiceState> state = calls.ports().sonos().state();
+            return state.map(now -> silenced(now, mine)).orElse(Result.LOST);
         }
         // Somebody has set the volume: what they set stays.
         return status == Fade.Status.TAKEN ? Result.LEFT : null;
     }
 
-    private void saw(List<String> mine) {
-        Optional<ServiceState> state = calls.ports().sonos().state();
-        for (String room : mine) {
-            state.map(now -> Rooms.volume(now, room)).ifPresent(volume -> seen.put(room, volume));
-        }
+    private void show() {
         if (fade.member() != null) {
-            session.show(view -> new SessionView(view.id(), view.userId(), seen.get(lead),
-                fade.member().startAt(), fade.member().endAt(), fade.member().failures()));
+            Integer volume = session.note(SessionState.music(lead)).level();
+            session.show(view -> new SessionView(view.id(), view.userId(), volume, fade.member().startAt(),
+                fade.member().endAt(), fade.member().failures()));
         }
     }
 
@@ -160,7 +177,8 @@ final class WakeKeep {
             Duration.ofMinutes(Math.max(1, levels.rampMinutes())).toMillis(), null, false);
         Fade.Target target = new Fade.Target("the music", SessionState.music(room), calls.ports().sonos(),
             () -> session.context().followed(ServiceKind.SONOS), Rooms.path(room),
-            ramp -> calls.ports().sonos().startRamp(room, ramp), false);
+            ramp -> calls.ports().sonos().startRamp(room, ramp), false,
+            seen -> Kept.rooms(session, session.roomsHeld(), seen));
         return new Fade(session, calls, target, request, started);
     }
 }

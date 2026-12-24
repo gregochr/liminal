@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import java.util.Optional;
 import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
@@ -24,11 +25,15 @@ public final class SessionEngine {
     /** The least time a wake taken up late has to get going. */
     static final Duration LATE_DEADLINE = Duration.ofMinutes(3);
 
+    /** How long an ended session is kept. */
+    private static final Duration KEPT = Duration.ofDays(30);
+
     private static final Logger LOG = LoggerFactory.getLogger(SessionEngine.class);
 
     private final SessionContext context;
     private final Registry registry = new Registry();
     private final SessionRunner runner = new SessionRunner();
+    private volatile boolean closed;
 
     /**
      * Makes an engine.
@@ -43,24 +48,38 @@ public final class SessionEngine {
     }
 
     /**
-     * Starts a sleep now.
+     * Starts a sleep now, unless the user has one running.
      *
      * @param plan what to do
-     * @return the session
+     * @return the session, or empty if it was refused
      */
-    public synchronized SessionId startSleep(SleepPlan plan) {
+    public synchronized Optional<SessionId> startSleep(SleepPlan plan) {
+        if (closed || registry.of(SessionKind.SLEEP, plan.userId()).stream()
+                .anyMatch(session -> session.state().live())) {
+            return Optional.empty();
+        }
         Instant now = context.ports().now();
-        SessionId id = SessionId.sleep(plan.userId(), now);
-        begin(session(id, plan, Records.of(id, plan, now, now.plus(DEADLINE))));
-        return id;
+        // An id is a start to the second: one already used is passed over.
+        Instant started = now;
+        while (registry.find(SessionId.sleep(plan.userId(), started)).isPresent()) {
+            started = started.plusSeconds(1);
+        }
+        SessionId id = SessionId.sleep(plan.userId(), started);
+        begin(session(id, plan, Records.of(id, plan, started, now.plus(DEADLINE))));
+        return Optional.of(id);
     }
 
     /** Starts a wake, once for each firing. */
     synchronized void startWake(WakePlan plan, Instant deadline) {
         SessionId id = SessionId.wake(plan.alarmId(), plan.firedAt());
-        if (registry.find(id).isEmpty()) {
+        if (!closed && registry.find(id).isEmpty()) {
             begin(session(id, plan, Records.of(id, plan, plan.firedAt(), deadline)));
         }
+    }
+
+    /** Whether it has been shut down, after which nothing starts. */
+    boolean closed() {
+        return closed;
     }
 
     private Session session(SessionId id, SessionPlan plan, SavedSession record) {
@@ -69,20 +88,21 @@ public final class SessionEngine {
 
     private void begin(Session session) {
         registry.forget(context.ports().now());
-        registry.add(session).forEach(this::took);
+        registry.add(session).forEach(taken -> took(taken, session));
         SessionView view = session.view();
         session.tell(screens -> screens.started(view));
         runner.start(session, true);
     }
 
-    /** Deals with what an older session is left with. */
-    private void took(Registry.Taken taken) {
+    /** Deals with what an older session is left with: one already over leaves nothing. */
+    private void took(Registry.Taken taken, Session newer) {
         Session older = taken.older();
         SessionState left = older.state();
         if (left.rooms().isEmpty() && left.lights().isEmpty()) {
             older.drop();
-        } else if (taken.rooms() && (older.id().kind() == SessionKind.SLEEP || left.stopped())) {
-            Stopping stopping = new Stopping(older);
+        } else if (taken.rooms() && left.running()
+                && (older.id().kind() == SessionKind.SLEEP || left.stopped())) {
+            Stopping stopping = new Stopping(older, newer);
             left.rooms().stream().filter(left.played()::contains)
                 .forEach(room -> stopping.music(room, Stopping.Mode.LEFTOVER, ignored -> { }));
         }
@@ -112,8 +132,7 @@ public final class SessionEngine {
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
             boolean running = session.state().running();
-            session.change(SessionState::stop);
-            session.halt().stop();
+            session.stop();
             // The calls go out before the stop is saved, so that a slow database does not delay them.
             request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, running);
             session.remember(record -> record.setStoppedAt(now));
@@ -150,31 +169,56 @@ public final class SessionEngine {
         // The newest first: a room two of them name is the later one's.
         records.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt(record)), LOG,
             "A saved session could not be taken up again"));
+        Contained.call(Executors.callable(() -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))),
+            LOG, "Old sessions could not be deleted");
         return true;
     }
 
     private synchronized void adopt(SavedSession record) {
         SessionId id = Records.id(record);
-        if (registry.find(id).isPresent()) {
+        if (closed || registry.find(id).isPresent()) {
             return;
         }
         Session session = session(id, Records.plan(record), record);
         session.persisted();
         Records.list(record.getPlayed()).forEach(room -> session.change(now -> now.playing(room)));
         registry.addOlder(session);
-        if (record.getEndedAt() != null) {
+        boolean ended = record.getEndedAt() != null;
+        if (ended) {
             session.change(now -> now.over(record.getEndedAt()));
-        } else if (session.roomsHeld().isEmpty() && session.state().lights().isEmpty()) {
-            end(session);
-        } else if (record.getStoppedAt() != null) {
-            finishStopping(session);
-        } else if (tooLate(record)) {
-            end(session);
-            session.alert(id.kind() == SessionKind.SLEEP ? "Sleep timer ended" : "Alarm missed",
-                "liminal was not running when your " + (id.kind() == SessionKind.SLEEP ? "sleep timer ended."
-                    : "alarm was due."));
-        } else {
+        }
+        Instant stopped = record.getStoppedAt();
+        if (session.roomsHeld().isEmpty() && session.state().lights().isEmpty()) {
+            if (!ended) {
+                end(session);
+            }
+        } else if (stopped != null) {
+            session.stop();
+            // One that ended after its stop has had its calls.
+            if (context.ports().now().isBefore(stopped.plus(Registry.STILL_STOPPABLE))
+                    && (!ended || !record.getEndedAt().isAfter(stopped))) {
+                new StopRequest().send(session, Stopping.Mode.LATE, true);
+            }
+            if (!ended && !session.state().running()) {
+                end(session);
+            }
+        } else if (!ended) {
+            resumeOrEnd(session, record);
+        }
+    }
+
+    private void resumeOrEnd(Session session, SavedSession record) {
+        if (!tooLate(record)) {
             takeUp(session);
+            return;
+        }
+        end(session);
+        if (session.id().kind() == SessionKind.SLEEP) {
+            session.alert("Sleep timer ended", "liminal was not running when your sleep timer ended.");
+        } else if (record.getMusicStartedAt() != null) {
+            session.alert("Wake-up ended", "Your alarm rang, and its wake-up ended while liminal was not running.");
+        } else {
+            session.alert("Alarm missed", "liminal was not running when your alarm was due.");
         }
     }
 
@@ -188,16 +232,6 @@ public final class SessionEngine {
         SessionView view = session.view();
         session.tell(screens -> screens.started(view));
         runner.start(session, false);
-    }
-
-    /** A stop was saved, but liminal went before its calls were known to have landed. */
-    private void finishStopping(Session session) {
-        session.change(SessionState::stop);
-        session.halt().stop();
-        new StopRequest().send(session, Stopping.Mode.LATE, true);
-        if (!session.state().running()) {
-            end(session);
-        }
     }
 
     private void end(Session session) {
@@ -214,7 +248,7 @@ public final class SessionEngine {
         if (record.getRooms().isEmpty() || record.getMusicStartedAt() != null) {
             return !now.isBefore(record.getEndsAt().plus(WakeMusic.AT_LEAST));
         }
-        return !now.isBefore(record.getStartedAt().plus(DEADLINE));
+        return !now.isBefore(record.getDeadline());
     }
 
     /**
@@ -231,6 +265,7 @@ public final class SessionEngine {
 
     /** Ends every session without sending or saving anything more. */
     public synchronized void shutdown() {
+        closed = true;
         registry.all().forEach(Session::abandon);
     }
 }

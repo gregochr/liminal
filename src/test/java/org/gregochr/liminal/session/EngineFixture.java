@@ -143,7 +143,7 @@ abstract class EngineFixture {
     }
 
     void startSleep(SleepPlan plan) {
-        engine.startSleep(plan);
+        engine.startSleep(plan).orElseThrow();
     }
 
     void seconds(long seconds) {

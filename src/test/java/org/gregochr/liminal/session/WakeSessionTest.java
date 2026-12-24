@@ -256,7 +256,7 @@ class WakeSessionTest extends EngineFixture {
         startWake(wake(List.of("lounge"), List.of(LAMPS), start, target, minutes));
         minutes(1);
 
-        assertThat(hue.done).containsExactly("light rooms/lamps " + start);
+        assertThat(hue.done).containsExactly("light rooms/lamps " + Math.max(start, target));
         assertThat(applied("ramp ")).isEmpty();
     }
 
@@ -276,7 +276,7 @@ class WakeSessionTest extends EngineFixture {
         minutes(1);
 
         assertThat(progress).last().satisfies(view -> {
-            assertThat(view.volume()).isEqualTo(10);
+            assertThat(view.volume()).isEqualTo(11);
             assertThat(view.startAt()).isEqualTo(NOW.plusSeconds(2));
             assertThat(view.endAt()).isEqualTo(NOW.plusSeconds(1202));
         });

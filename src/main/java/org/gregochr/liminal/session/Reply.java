@@ -34,6 +34,7 @@ record Reply(Outcome outcome, String commandId, String reason) {
 
     /** Whether an end action needs no more trying: done, or overtaken by something newer. */
     boolean settlesAnEnd() {
-        return outcome == Outcome.DONE || "superseded".equals(reason) || "stale".equals(reason);
+        // A stale pause, level or off was not applied: it is looked at again and sent again.
+        return outcome == Outcome.DONE || "superseded".equals(reason);
     }
 }

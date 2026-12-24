@@ -1,5 +1,6 @@
 package org.gregochr.liminal.repository;
 
+import java.time.LocalDate;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -48,9 +49,11 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      *
      * @param id the alarm
      * @param type only if it is of this type
+     * @param fired only if its date is not after this one
      * @return how many were changed
      */
     @Modifying
-    @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type")
-    int disableIfOfType(Long id, AlarmType type);
+    @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type "
+        + "and (a.date is null or a.date <= :fired)")
+    int disableIfOfType(Long id, AlarmType type, LocalDate fired);
 }

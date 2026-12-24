@@ -82,4 +82,18 @@ public class SavedSession {
     /** The rooms a play was sent to. */
     @Column(length = 1000)
     private String played;
+
+    /** The parts that are over, which a restart does not start again: {@code music} and {@code hue:<path>}. */
+    @Column(length = 1000)
+    private String over;
+
+    /** For a wake, how often its music has been lost. */
+    private int losses;
+
+    /** For a wake, whether it is getting lost music back. */
+    private boolean seeking;
+
+    /** For each room and light a fade was seen on, the level last seen and the ramp as it stood. */
+    @Column(length = 4000)
+    private String fades;
 }

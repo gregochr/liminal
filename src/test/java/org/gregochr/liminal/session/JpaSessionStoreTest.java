@@ -20,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,7 +50,7 @@ class JpaSessionStoreTest {
 
     @BeforeEach
     void makeStore() {
-        store = new JpaSessionStore(sessions, alarms, manager);
+        store = new JpaSessionStore(sessions, alarms, manager, ZoneOffset.UTC);
         user = users.save(User.builder().username("sleeper").passwordHash("x").displayName("S")
             .role(Role.USER).build());
     }
@@ -103,7 +105,7 @@ class JpaSessionStoreTest {
             other.executeWithoutResult(inner -> alarms.findById(once.getId()).orElseThrow()
                 .setWakeTime(LocalTime.of(8, 0)));
             assertThat(read.getWakeTime()).isEqualTo(LocalTime.of(7, 0));
-            alarms.disableIfOfType(once.getId(), AlarmType.ONE_OFF);
+            alarms.disableIfOfType(once.getId(), AlarmType.ONE_OFF, LocalDate.of(2100, 1, 1));
         });
 
         assertThat(alarms.findById(once.getId())).get().satisfies(alarm -> {

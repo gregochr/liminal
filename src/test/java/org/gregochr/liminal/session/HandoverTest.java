@@ -62,17 +62,14 @@ class HandoverTest extends EngineFixture {
     }
 
     @Test
-    void anOwnersSecondSleepInOtherRoomsLeavesTheFirstToFinish() {
+    void anOwnersSecondSleepIsRefusedWhileOneRuns() {
         startSleep(sleep(List.of("lounge"), List.of()));
         minutes(1);
-        engine.startSleep(sleep(List.of("bed1"), List.of()));
+
+        assertThat(engine.startSleep(sleep(List.of("bed1"), List.of()))).isEmpty();
         minutes(1);
 
-        assertThat(sonos.ramps).containsOnlyKeys(LOUNGE, BED);
-        engine.stopSleep(USER);
-        seconds(10);
-
-        assertThat(applied("pause")).containsExactlyInAnyOrder("pause lounge", "pause bed1");
+        assertThat(sonos.ramps).containsOnlyKeys(LOUNGE);
     }
 
     @Test

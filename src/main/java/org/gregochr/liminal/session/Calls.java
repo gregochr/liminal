@@ -15,6 +15,8 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -80,7 +82,12 @@ final class Calls {
      * @return what it came to; {@code ENDED} if the session may no longer act on it
      */
     Reply send(String what, ServiceReads reads, String resource, Supplier<CommandResult> call) {
-        Optional<CommandResult> result = guarded(what, call);
+        return send(Set.of(what), what, reads, resource, call);
+    }
+
+    /** As {@link #send(String, ServiceReads, String, Supplier)}, for a call that names more rooms than one. */
+    Reply send(Set<String> whats, String what, ServiceReads reads, String resource, Supplier<CommandResult> call) {
+        Optional<CommandResult> result = guarded(whats, now -> whats.stream().allMatch(now::mayAct), call);
         if (result.isEmpty() || !session.state().mayAct(what)) {
             return Reply.ENDED;
         }
@@ -98,32 +105,43 @@ final class Calls {
         return settled(what, settle(reads, resource, unknown, null));
     }
 
-    /**
-     * Makes one call, marked while it is on the wire, after any older session's call there has returned.
-     *
-     * @return the answer, or empty if the session may no longer act on it
-     */
     Optional<CommandResult> guarded(String what, Supplier<CommandResult> call) {
-        handOver(what);
+        return guarded(Set.of(what), now -> now.mayAct(what), call);
+    }
+
+    /** A stop's own call: it goes although the session is stopped, but never to a room or light no longer its own. */
+    Optional<CommandResult> stopping(String what, Supplier<CommandResult> call) {
+        return guarded(Set.of(what), now -> !now.dropped() && now.owns(what), call);
+    }
+
+    /**
+     * The one way anything that changes a room or a light goes: after any older session's calls there have returned,
+     * checked and marked in one step, and marked until it returns, under every room it names.
+     *
+     * @return the answer, or empty if the session may no longer make it
+     */
+    private Optional<CommandResult> guarded(Set<String> whats, Predicate<SessionState> may,
+            Supplier<CommandResult> call) {
+        handOver(whats);
         StopSignal returns = new StopSignal();
-        if (!session.change(now -> now.mayAct(what) ? now.calling(what, returns) : now).mayAct(what)) {
+        if (!may.test(session.change(now -> may.test(now) ? now.calling(whats, returns) : now))) {
             return Optional.empty();
         }
         try {
             return Optional.of(call.get());
         } finally {
-            session.change(now -> now.returned(what, returns));
+            session.change(now -> now.returned(returns));
             returns.stop();
         }
     }
 
-    /** Waits, for no longer than the handover, for older sessions' calls there to come back. */
-    private void handOver(String what) {
+    /** Waits, for no longer than the handover, for each older session's calls on these to come back. */
+    void handOver(Set<String> whats) {
         for (Session older : session.predecessors()) {
-            StopSignal returns = older.state().inFlight().get(what);
-            if (returns != null) {
-                await(returns, HANDOVER);
-                session.predecessors().remove(older);
+            for (String what : whats) {
+                for (StopSignal returns : older.state().calls(what)) {
+                    await(returns, HANDOVER);
+                }
             }
         }
     }

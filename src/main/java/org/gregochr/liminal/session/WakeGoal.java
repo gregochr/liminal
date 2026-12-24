@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/** Whether the wake's music is as it should be. */
+/** Whether a wake's music is as it should be, read from the state and, for the caps, the catalogue. */
 final class WakeGoal {
 
     private final HomeControlSonos sonos;
@@ -24,24 +24,25 @@ final class WakeGoal {
     }
 
     /**
-     * The first room plays the favourite to all of these and to nobody we did not choose, none is muted, no other
+     * The first room sounds the favourite to all of these and to nobody we did not choose, none is muted, no other
      * fade is at work on it, and either this run's own play succeeded or every room is loud enough. Music that was
      * already playing quietly is not a wake.
      */
-    boolean met(ServiceState state, List<String> use, List<String> chosen, boolean ownPlay) {
+    boolean met(ServiceState state, List<String> use, List<String> chosen, boolean ownPlay, int level) {
         String lead = use.get(0);
-        boolean playing = Rooms.playing(state, lead) && Rooms.favourite(state, lead, plan.favourite())
+        boolean playing = Rooms.playing(state, lead)
+            && Rooms.doing(state, lead, plan.favourite()) == Rooms.Doing.OURS
             && Rooms.ours(state, lead, chosen)
             && Rooms.group(state, lead).containsAll(use);
         // An older sleep's fade would take this music down to nothing; a play with a volume cancels it.
         boolean faded = state.resource(Rooms.path(lead)).map(ResourceState::ramp)
             .filter(ramp -> !key.equals(ramp.rampKey())).isPresent();
         return playing && !faded && use.stream().noneMatch(room -> Rooms.muted(state, room))
-            && (ownPlay || use.stream().allMatch(room -> loudEnough(state, room)));
+            && (ownPlay || use.stream().allMatch(room -> loudEnough(state, room, level)));
     }
 
-    private boolean loudEnough(ServiceState state, String room) {
-        int needed = Math.min(plan.levels().start(), cap(room));
+    private boolean loudEnough(ServiceState state, String room, int level) {
+        int needed = Math.min(level, cap(room));
         Integer volume = Rooms.volume(state, room);
         return volume != null && volume >= needed;
     }

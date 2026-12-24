@@ -7,14 +7,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
  * What ends a session's music: a sleep's pause, or a wake's last volume. It never overrides a person, so it is sent
- * to a room only while its group is ours, it still plays the favourite and its volume is what liminal last saw of its
- * fade. Each room is dealt with on its own.
+ * to a room only while its group is ours, it still plays the favourite, its volume is what liminal last saw of its
+ * fade and no other client has stopped it since. Each room is dealt with on its own.
  */
 final class EndActions {
 
@@ -26,12 +24,12 @@ final class EndActions {
 
     private final Session session;
     private final Calls calls;
-    private final Map<String, Integer> seen;
+    private final Instant from;
 
-    EndActions(Session session, Calls calls, Map<String, Integer> seen) {
+    EndActions(Session session, Calls calls) {
         this.session = session;
         this.calls = calls;
-        this.seen = seen;
+        this.from = calls.now();
     }
 
     /** Pauses whatever of these rooms is still the sleep's. */
@@ -39,7 +37,7 @@ final class EndActions {
         run(rooms, null, SLEEP_LIMIT);
     }
 
-    /** Gives each of these rooms the wake's target volume. */
+    /** Gives each of these rooms the wake's target volume, where its fade was seen. */
     void volume(List<String> rooms, int target) {
         run(rooms, target, WAKE_LIMIT);
     }
@@ -73,7 +71,12 @@ final class EndActions {
             return false;
         }
         ServiceState state = fresh.get();
-        if (leave(state, room, target)) {
+        Rooms.Doing doing = Rooms.doing(state, room, session.favourite());
+        // Sound the service does not yet name is looked at again: it names favourites after rooms.
+        if (doing == Rooms.Doing.UNNAMED) {
+            return false;
+        }
+        if (leave(state, room, target, doing)) {
             return true;
         }
         Reply reply = calls.send(name, calls.ports().sonos(), Rooms.path(room), () -> send(room, target));
@@ -84,20 +87,22 @@ final class EndActions {
         return target == null ? calls.ports().sonos().pause(room) : calls.ports().sonos().setVolume(room, target);
     }
 
-    private boolean leave(ServiceState state, String room, Integer target) {
-        if (!Rooms.ours(state, room, session.state().rooms())) {
+    private boolean leave(ServiceState state, String room, Integer target, Rooms.Doing doing) {
+        if (!Rooms.ours(state, room, session.state().rooms()) || doing == Rooms.Doing.OTHER) {
             return true;
         }
         Integer volume = Rooms.volume(state, room);
-        boolean changed = seen.containsKey(room) && !Objects.equals(seen.get(room), volume);
-        if (target != null && !Rooms.online(state, room)) {
+        Integer seen = session.note(SessionState.music(room)).level();
+        if (seen != null && Rooms.online(state, room) && !seen.equals(volume)) {
             return true;
         }
-        if (changed || Rooms.sounding(state, room)
-                && !Rooms.favourite(state, room, session.favourite())) {
+        // A level belongs to a fade: with none seen there is none to send, and an offline room is left as it is.
+        if (target != null && (seen == null || !Rooms.online(state, room) || target.equals(volume))) {
             return true;
         }
-        return target == null ? Rooms.online(state, room) && !Rooms.sounding(state, room)
-            : target.equals(volume) || !Rooms.favourite(state, room, session.favourite());
+        if (target == null && doing == Rooms.Doing.SILENT) {
+            return true;
+        }
+        return Persons.since(calls.ports().sonos(), state, List.of(room), from);
     }
 }

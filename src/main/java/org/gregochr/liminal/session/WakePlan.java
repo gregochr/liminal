@@ -2,6 +2,7 @@ package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.HueGroup;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -31,6 +32,19 @@ public record WakePlan(long userId, long alarmId, Instant firedAt, List<String> 
 
         boolean rises() {
             return rampMinutes > 0 && start < target;
+        }
+
+        /**
+         * How loud and bright the wake is this long after its music started: the start to begin with, and the target
+         * past the fade's end. One that does not rise is at the higher of the two from the start.
+         */
+        int at(Duration since) {
+            if (!rises()) {
+                return Math.max(start, target);
+            }
+            long whole = Duration.ofMinutes(rampMinutes).toMillis();
+            long gone = Math.max(0, Math.min(since.toMillis(), whole));
+            return (int) (start + (target - start) * gone / whole);
         }
     }
 

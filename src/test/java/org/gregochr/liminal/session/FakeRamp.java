@@ -22,6 +22,8 @@ final class FakeRamp {
     Instant startAt;
     boolean thenOff;
     int failures;
+    /** Where it found the level, for a ramp posted without {@code from}. */
+    BigDecimal measured;
     /** The level the ramp last wrote, or null before its first write. */
     BigDecimal written;
 
@@ -47,7 +49,10 @@ final class FakeRamp {
     /** The level its straight line has reached: the curves differ only in between. */
     BigDecimal level(BigDecimal start, Instant now) {
         long run = Math.max(0, Math.min(durationMs, Duration.between(startAt, now).toMillis()));
-        BigDecimal first = from == null ? start : from;
+        if (from == null && measured == null) {
+            measured = start;
+        }
+        BigDecimal first = from == null ? measured : from;
         return first.add(to.subtract(first).multiply(BigDecimal.valueOf(run))
             .divide(BigDecimal.valueOf(durationMs), 2, RoundingMode.HALF_UP));
     }
@@ -57,7 +62,7 @@ final class FakeRamp {
     }
 
     RampMember member() {
-        return new RampMember(commandId, key, curve, from, to, mirekFrom, mirekTo, durationMs, startAt, endAt(),
-            thenOff, "running", failures, null, null);
+        return new RampMember(commandId, key, curve, from == null ? measured : from, to, mirekFrom, mirekTo,
+            durationMs, startAt, endAt(), thenOff, "running", failures, null, null);
     }
 }
