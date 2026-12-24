@@ -21,13 +21,13 @@ class SleepSessionTest extends EngineFixture {
         seconds(1);
 
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
-        FakeApi.Ramp music = sonos.ramps.get(LOUNGE);
+        FakeRamp music = sonos.ramps.get(LOUNGE);
         assertThat(music.curve).isEqualTo("logarithmic");
         assertThat(music.from).isNull();
         assertThat(music.to).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(music.durationMs).isEqualTo(1_800_000);
         assertThat(music.thenOff).isTrue();
-        FakeApi.Ramp light = hue.ramps.get(LAMPS);
+        FakeRamp light = hue.ramps.get(LAMPS);
         assertThat(light.key).isEqualTo(DUSK_KEY);
         assertThat(light.curve).isEqualTo("cubic");
         assertThat(light.from).isNull();

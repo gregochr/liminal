@@ -34,18 +34,23 @@ final class Calls {
 
     /** Waits, returning false if the session ended before or during the wait. */
     boolean rest(Session session, Duration delay) {
-        return rest(session.ended(), delay) && !session.over();
+        await(session, session.ended(), delay);
+        return !session.over();
     }
 
-    /** Waits unless the signal is given; an interrupt counts as the signal. */
-    boolean rest(StopSignal signal, Duration delay) {
+    /** Waits between a stop's calls, unless the session is dropped. */
+    void hold(Session session, Duration delay) {
+        await(session, session.quiet(), delay);
+    }
+
+    /** Nothing here interrupts a thread; whoever does is shutting down, so the session sends nothing more. */
+    private void await(Session session, StopSignal signal, Duration delay) {
         try {
             ports.pause().await(signal, delay);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
+            session.drop();
         }
-        return !signal.stopped();
     }
 
     Reply send(Session session, ServiceReads reads, String resource, Supplier<CommandResult> call) {
@@ -73,12 +78,10 @@ final class Calls {
         if (session.over()) {
             return Reply.ENDED;
         }
-        return switch (settlement) {
-            case Settlement.Installed installed -> Reply.DONE;
-            case Settlement.Ended ended -> ofOutcome(ended);
-            case Settlement.TimedOut timedOut -> Reply.UNSURE;
-            case Settlement.Stopped stopped -> Reply.ENDED;
-        };
+        if (settlement instanceof Settlement.Ended ended) {
+            return ofOutcome(ended);
+        }
+        return settlement instanceof Settlement.TimedOut ? Reply.UNSURE : Reply.ENDED;
     }
 
     private static Reply ofOutcome(Settlement.Ended ended) {

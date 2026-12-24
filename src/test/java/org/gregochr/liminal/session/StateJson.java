@@ -6,8 +6,13 @@ import org.gregochr.liminal.homecontrol.RampMember;
 import org.gregochr.liminal.homecontrol.Reported;
 import org.gregochr.liminal.homecontrol.ResourceState;
 
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+
 /** A resource's state as a service writes it. */
 final class StateJson {
+
+    private static final DateTimeFormatter MILLIS = new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
     private StateJson() {
     }
@@ -47,8 +52,8 @@ final class StateJson {
         json.put("mirekFrom", ramp.mirekFrom());
         json.put("mirekTo", ramp.mirekTo());
         json.put("durationMs", ramp.durationMs());
-        json.put("startAt", FakeApi.MILLIS.format(ramp.startAt()));
-        json.put("endAt", FakeApi.MILLIS.format(ramp.endAt()));
+        json.put("startAt", MILLIS.format(ramp.startAt()));
+        json.put("endAt", MILLIS.format(ramp.endAt()));
         json.put("thenOff", ramp.thenOff());
         json.put("state", ramp.state());
         json.put("failures", ramp.failures());

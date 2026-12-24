@@ -137,7 +137,7 @@ final class FakeSonos extends FakeApi {
     }
 
     @Override
-    void rampInstalled(String resource, Ramp ramp) {
+    void rampInstalled(String resource, FakeRamp ramp) {
         if (ramp.from != null) {
             rooms.get(resource.substring("rooms/".length())).members
                 .forEach(member -> setVolume(member, ramp.from.intValue()));
@@ -145,7 +145,7 @@ final class FakeSonos extends FakeApi {
     }
 
     @Override
-    void rampEnded(String resource, Ramp ramp) {
+    void rampEnded(String resource, FakeRamp ramp) {
         String key = resource.substring("rooms/".length());
         rooms.get(key).members.forEach(member -> {
             setVolume(member, ramp.to.intValue());

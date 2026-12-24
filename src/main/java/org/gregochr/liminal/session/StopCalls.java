@@ -54,7 +54,7 @@ final class StopCalls implements Runnable {
                 session.couldNotStop(target.what());
                 return;
             }
-            calls.rest(session.quiet(), AGAIN);
+            calls.hold(session, AGAIN);
         }
     }
 

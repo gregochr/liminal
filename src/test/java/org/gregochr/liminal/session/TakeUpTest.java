@@ -168,7 +168,7 @@ class TakeUpTest extends EngineFixture {
         engine = engine();
         startWake(wake(List.of("lounge"), List.of(), 10, 40, 20));
         seconds(0);
-        FakeApi.Ramp older = sonos.ramps.get(LOUNGE);
+        FakeRamp older = sonos.ramps.get(LOUNGE);
         news.clear();
 
         engine.snapshot(ServiceKind.SONOS);
@@ -204,6 +204,49 @@ class TakeUpTest extends EngineFixture {
 
         assertThat(sonos.room("lounge").playback).isEqualTo("PAUSED");
         assertThat(sonos.ramps).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void ofTwoFadesInTheSameRoomsOnlyTheLaterOneIsTakenUp(boolean laterFirst) {
+        String older = laterFirst ? "lounge" : "bed1";
+        String later = laterFirst ? "bed1" : "lounge";
+        startSleep(sleep(List.of(older), List.of()));
+        minutes(1);
+        engine.shutdown();
+        engine = engine();
+        WakePlan wake = new WakePlan(USER, ALARM, NOW.plusSeconds(60), List.of(later), "radio_one", List.of(),
+            new WakePlan.Levels(10, 40, 20));
+        startWake(wake);
+        minutes(1);
+        engine.shutdown();
+        sleeps.put(USER, sleep(List.of("lounge", "bed1"), List.of()));
+        wakes.put(ALARM, new WakePlan(USER, ALARM, wake.firedAt(), List.of("lounge", "bed1"), "radio_one",
+            List.of(), wake.levels()));
+        seconds(1);
+        engine = engine();
+
+        engine.snapshot(ServiceKind.SONOS);
+        seconds(1);
+
+        assertThat(engine.sessions(USER)).extracting(view -> view.id().kind()).containsExactly(SessionKind.WAKE);
+    }
+
+    @Test
+    void aTakenUpSessionThatWasStoppedIsNotPutBackByTheOtherService() {
+        startSleep(sleep());
+        minutes(1);
+        engine.shutdown();
+        seconds(1);
+        engine = engine();
+        engine.snapshot(ServiceKind.SONOS);
+        engine.stopSleep(USER);
+        seconds(0);
+        news.clear();
+
+        engine.snapshot(ServiceKind.HUE);
+
+        assertThat(news).isEmpty();
     }
 
     @Test

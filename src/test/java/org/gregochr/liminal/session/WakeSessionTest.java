@@ -26,13 +26,13 @@ class WakeSessionTest extends EngineFixture {
 
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
         assertThat(hue.done).containsExactly("ramp rooms/lamps " + WAKE_KEY);
-        FakeApi.Ramp music = sonos.ramps.get(LOUNGE);
+        FakeRamp music = sonos.ramps.get(LOUNGE);
         assertThat(music.from).isEqualByComparingTo(BigDecimal.TEN);
         assertThat(music.to).isEqualByComparingTo(BigDecimal.valueOf(40));
         assertThat(music.curve).isEqualTo("wake");
         assertThat(music.durationMs).isEqualTo(1_200_000);
         assertThat(music.thenOff).isFalse();
-        FakeApi.Ramp light = hue.ramps.get(LAMPS);
+        FakeRamp light = hue.ramps.get(LAMPS);
         assertThat(light.curve).isEqualTo("wake");
         assertThat(light.from).isEqualByComparingTo(BigDecimal.TEN);
         assertThat(light.to).isEqualByComparingTo(BigDecimal.valueOf(40));

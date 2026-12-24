@@ -1,0 +1,51 @@
+package org.gregochr.liminal.session;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import org.gregochr.liminal.homecontrol.RampMember;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+/** A ramp as a fake service holds it. */
+final class FakeRamp {
+
+    String commandId;
+    String key;
+    String curve;
+    BigDecimal from;
+    BigDecimal to;
+    Integer mirekFrom;
+    Integer mirekTo;
+    long durationMs;
+    Instant startAt;
+    boolean thenOff;
+    int failures;
+
+    static FakeRamp of(String commandId, JsonNode body, Instant now) {
+        FakeRamp ramp = new FakeRamp();
+        ramp.commandId = commandId;
+        ramp.key = body.path("rampKey").asText();
+        ramp.curve = body.path("curve").asText();
+        ramp.from = body.has("from") ? body.get("from").decimalValue() : null;
+        ramp.to = body.get("to").decimalValue();
+        ramp.mirekFrom = whole(body, "mirekFrom");
+        ramp.mirekTo = whole(body, "mirekTo");
+        ramp.durationMs = body.get("durationMs").asLong();
+        ramp.startAt = body.has("startAt") ? Instant.parse(body.get("startAt").asText()) : now;
+        ramp.thenOff = body.path("thenOff").asBoolean();
+        return ramp;
+    }
+
+    private static Integer whole(JsonNode body, String name) {
+        return body.has(name) ? body.get(name).asInt() : null;
+    }
+
+    Instant endAt() {
+        return startAt.plusMillis(durationMs);
+    }
+
+    RampMember member() {
+        return new RampMember(commandId, key, curve, from, to, mirekFrom, mirekTo, durationMs, startAt, endAt(),
+            thenOff, "running", failures, null, null);
+    }
+}

@@ -12,10 +12,7 @@ import org.gregochr.liminal.homecontrol.ResourceState;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -31,8 +28,6 @@ import java.util.function.Consumer;
 abstract class FakeApi implements AutoCloseable {
 
     static final ObjectMapper JSON = new ObjectMapper();
-
-    static final DateTimeFormatter MILLIS = new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
     /** How a call goes wrong. */
     enum Fault {
@@ -55,50 +50,14 @@ abstract class FakeApi implements AutoCloseable {
     record Fail(Fault fault, int seconds) {
     }
 
-    private static final class Command {
-
-        private String id;
-        private String name;
-        private String resource;
-        private String status = "running";
-        private String cancelReason;
-        private Instant doneAt;
-        private Runnable effect;
-        private boolean fails;
-    }
-
-    static final class Ramp {
-
-        String commandId;
-        String key;
-        String curve;
-        BigDecimal from;
-        BigDecimal to;
-        Integer mirekFrom;
-        Integer mirekTo;
-        long durationMs;
-        Instant startAt;
-        boolean thenOff;
-        int failures;
-
-        Instant endAt() {
-            return startAt.plusMillis(durationMs);
-        }
-
-        RampMember member() {
-            return new RampMember(commandId, key, curve, from, to, mirekFrom, mirekTo, durationMs, startAt, endAt(),
-                thenOff, "running", failures, null, null);
-        }
-    }
-
     final Sim sim;
     final FakeService http;
-    final Map<String, Ramp> ramps = new LinkedHashMap<>();
+    final Map<String, FakeRamp> ramps = new LinkedHashMap<>();
     /** What has been applied, in order. */
     final List<String> done = new ArrayList<>();
     /** Every request but the reads, as "METHOD path". */
     final List<String> sent = new ArrayList<>();
-    private final Map<String, Command> commands = new LinkedHashMap<>();
+    private final Map<String, FakeCommand> commands = new LinkedHashMap<>();
     private final Map<String, Deque<Fail>> faults = new LinkedHashMap<>();
     private final Map<String, Deque<Integer>> delays = new LinkedHashMap<>();
     private int epoch = 1;
@@ -156,13 +115,13 @@ abstract class FakeApi implements AutoCloseable {
         return false;
     }
 
-    abstract void rampInstalled(String resource, Ramp ramp);
+    abstract void rampInstalled(String resource, FakeRamp ramp);
 
-    abstract void rampEnded(String resource, Ramp ramp);
+    abstract void rampEnded(String resource, FakeRamp ramp);
 
     synchronized void settle() {
         Instant now = sim.clock.instant();
-        for (Command command : commands.values()) {
+        for (FakeCommand command : commands.values()) {
             if (command.doneAt != null && !command.doneAt.isAfter(now)) {
                 command.doneAt = null;
                 if (!command.fails) {
@@ -173,7 +132,7 @@ abstract class FakeApi implements AutoCloseable {
                 }
             }
         }
-        for (Map.Entry<String, Ramp> entry : List.copyOf(ramps.entrySet())) {
+        for (Map.Entry<String, FakeRamp> entry : List.copyOf(ramps.entrySet())) {
             if (!entry.getValue().endAt().isAfter(now)) {
                 ramps.remove(entry.getKey());
                 finish(entry.getValue().commandId, "succeeded", null);
@@ -184,7 +143,7 @@ abstract class FakeApi implements AutoCloseable {
 
     /** Ends a resource's ramp as the test says. */
     synchronized void endRamp(String resource, String status, String reason) {
-        Ramp ramp = ramps.remove(resource);
+        FakeRamp ramp = ramps.remove(resource);
         if (ramp != null) {
             finish(ramp.commandId, status, reason);
         }
@@ -192,7 +151,7 @@ abstract class FakeApi implements AutoCloseable {
 
     /** Loses a ramp and its command, as when an outcome has expired. */
     synchronized void forget(String resource) {
-        Ramp ramp = ramps.remove(resource);
+        FakeRamp ramp = ramps.remove(resource);
         commands.remove(ramp.commandId);
     }
 
@@ -201,7 +160,7 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private void finish(String commandId, String status, String reason) {
-        Command command = commands.get(commandId);
+        FakeCommand command = commands.get(commandId);
         if (command != null) {
             command.status = status;
             command.cancelReason = reason;
@@ -209,13 +168,13 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private RampMember member(String resource) {
-        Ramp ramp = ramps.get(resource);
+        FakeRamp ramp = ramps.get(resource);
         return ramp == null ? null : ramp.member();
     }
 
     private String pending(String resource) {
         String pending = null;
-        for (Command command : commands.values()) {
+        for (FakeCommand command : commands.values()) {
             if (command.doneAt != null && resource.equals(command.resource)) {
                 pending = command.id;
             }
@@ -240,13 +199,10 @@ abstract class FakeApi implements AutoCloseable {
             exchange.close();
             return;
         }
-        Map<String, String> headers = answer.applied
+        Map<String, String> headers = answer.applied()
             ? Map.of("Preference-Applied", "wait", "Content-Type", "application/json")
             : Map.of("Content-Type", "application/json");
-        FakeService.respond(exchange, answer.status, headers, answer.body);
-    }
-
-    private record Answer(int status, boolean applied, String body) {
+        FakeService.respond(exchange, answer.status(), headers, answer.body());
     }
 
     private Answer answer(FakeService.Sent request) {
@@ -260,34 +216,39 @@ abstract class FakeApi implements AutoCloseable {
         String rest = parts.length > 4 ? parts[4] : "";
         Fail fail = take(faults, path);
         if (fail != null && fail.fault != Fault.FAILS && fail.fault != Fault.LOST) {
-            return refusal(fail.fault);
+            return Answer.refusal(fail.fault);
         }
         if ("DELETE".equals(request.method())) {
             return delete(resource, request.query());
         }
+        return run(request, resource, rest, fail);
+    }
+
+    private Answer run(FakeService.Sent request, String resource, String rest, Fail fail) {
         JsonNode body = json(request.body());
         Runnable effect = "ramp".equals(rest) ? null : command(request.method(), resource, rest, body);
-        Command command = accept(resource, rest, effect, body, fail);
+        FakeCommand command = accept(resource, rest, effect, body, fail);
         if (command == null) {
-            return problem(409, false, "stale", null);
+            return Answer.problem(409, false, "stale", null);
         }
         settle();
         Answer answer = outcome(command);
         return fail != null && fail.fault == Fault.LOST ? null : answer;
     }
 
-    private Command accept(String resource, String rest, Runnable effect, JsonNode body, Fail fail) {
+    private Instant queueStart(String resource, Instant now) {
+        return commands.values().stream()
+            .filter(queued -> queued.doneAt != null && resource.equals(queued.resource))
+            .map(queued -> queued.doneAt).filter(done -> done.isAfter(now)).max(Instant::compareTo).orElse(now);
+    }
+
+    private FakeCommand accept(String resource, String rest, Runnable effect, JsonNode body, Fail fail) {
         Instant now = sim.clock.instant();
-        Instant start = now;
-        for (Command queued : commands.values()) {
-            if (queued.doneAt != null && resource.equals(queued.resource) && queued.doneAt.isAfter(start)) {
-                start = queued.doneAt;
-            }
-        }
+        Instant start = queueStart(resource, now);
         if (relative(rest) && start.isAfter(now.plusSeconds(5))) {
             return null;
         }
-        Command command = new Command();
+        FakeCommand command = new FakeCommand();
         command.id = String.format("00000000-0000-4000-8000-%012d", ++ids);
         command.name = rest.startsWith("favourites") ? "favourite" : rest;
         command.resource = resource;
@@ -300,28 +261,18 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     private void install(String commandId, String resource, JsonNode body) {
-        Ramp ramp = new Ramp();
-        ramp.commandId = commandId;
-        ramp.key = body.path("rampKey").asText();
-        ramp.curve = body.path("curve").asText();
-        ramp.from = body.has("from") ? body.get("from").decimalValue() : null;
-        ramp.to = body.get("to").decimalValue();
-        ramp.mirekFrom = body.has("mirekFrom") ? body.get("mirekFrom").asInt() : null;
-        ramp.mirekTo = body.has("mirekTo") ? body.get("mirekTo").asInt() : null;
-        ramp.durationMs = body.get("durationMs").asLong();
-        ramp.startAt = body.has("startAt") ? Instant.parse(body.get("startAt").asText()) : sim.clock.instant();
-        ramp.thenOff = body.path("thenOff").asBoolean();
+        FakeRamp ramp = FakeRamp.of(commandId, body, sim.clock.instant());
         cancel(resource, "replaced");
         ramps.put(resource, ramp);
         rampInstalled(resource, ramp);
         done.add("ramp " + resource + " " + ramp.key);
     }
 
-    private Answer outcome(Command command) {
+    private Answer outcome(FakeCommand command) {
         if ("failed".equals(command.status)) {
-            return problem(504, true, "device-timeout", null);
+            return Answer.problem(504, true, "device-timeout", null);
         }
-        ObjectNode body = outcomeBody(command);
+        ObjectNode body = Answer.of(command);
         if (command.doneAt != null) {
             return new Answer(202, false, body.toString());
         }
@@ -329,49 +280,22 @@ abstract class FakeApi implements AutoCloseable {
             ? new Answer(202, true, body.toString()) : new Answer(200, true, body.toString());
     }
 
-    private static ObjectNode outcomeBody(Command command) {
-        ObjectNode body = JSON.createObjectNode().put("commandId", command.id).put("command", command.name)
-            .put("status", command.status);
-        if (command.cancelReason != null) {
-            body.put("cancelReason", command.cancelReason);
-        }
-        return body;
-    }
-
     private Answer delete(String resource, String query) {
-        Ramp ramp = ramps.get(resource);
+        FakeRamp ramp = ramps.get(resource);
         if (ramp == null || query != null && !query.equals("rampKey=" + ramp.key)) {
-            return problem(404, false, "not-found", "no-ramp");
+            return Answer.problem(404, false, "not-found", "no-ramp");
         }
-        Command command = commands.get(ramp.commandId);
+        FakeCommand command = commands.get(ramp.commandId);
         cancel(resource, "deleted");
         done.add("delete-ramp " + resource);
-        return new Answer(200, false, outcomeBody(command).toString());
-    }
-
-    private static Answer refusal(Fault fault) {
-        return switch (fault) {
-            case OFFLINE -> problem(503, false, "device-offline", null);
-            case UNKNOWN_KEY -> problem(404, false, "unknown-resource", null);
-            case STALE -> problem(409, false, "stale", null);
-            case FULL -> problem(429, false, "queue-full", null);
-            default -> null;
-        };
-    }
-
-    private static Answer problem(int status, boolean applied, String slug, String reason) {
-        ObjectNode body = JSON.createObjectNode().put("type", "urn:home-control:problem:" + slug);
-        if (reason != null) {
-            body.put("reason", reason);
-        }
-        return new Answer(status, applied, body.toString());
+        return new Answer(200, false, Answer.of(command).toString());
     }
 
     private Answer read(String path) {
         if (path.startsWith("/v1/commands/")) {
-            Command command = commands.get(path.substring("/v1/commands/".length()));
+            FakeCommand command = commands.get(path.substring("/v1/commands/".length()));
             return command == null
-                ? problem(404, false, "not-found", null) : new Answer(200, false, outcomeBody(command).toString());
+                ? Answer.problem(404, false, "not-found", null) : new Answer(200, false, Answer.of(command).toString());
         }
         if ("/v1/catalogue".equals(path)) {
             return new Answer(200, false, catalogue().toString());

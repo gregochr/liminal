@@ -116,8 +116,8 @@ final class RampRunner {
     }
 
     private void askHowItEnded() {
-        CommandLookup lookup = ramp.commandId() == null
-            ? new CommandLookup.NotFound() : side.reads().command(ramp.commandId());
+        // With no id to ask about, the client answers that there is no such command.
+        CommandLookup lookup = side.reads().command(ramp.commandId());
         if (session.over()) {
             return;
         }

@@ -61,12 +61,12 @@ class RampOutcomeTest extends EngineFixture {
         "WAKE,failed,", "WAKE,abandoned,"})
     void anyOtherEndingIsPostedAgainOnceAsItStood(SessionKind kind, String status, String reason) {
         running(kind);
-        FakeApi.Ramp first = sonos.ramps.get(LOUNGE);
+        FakeRamp first = sonos.ramps.get(LOUNGE);
 
         sonos.endRamp(LOUNGE, status, reason);
         minutes(1);
 
-        FakeApi.Ramp again = sonos.ramps.get(LOUNGE);
+        FakeRamp again = sonos.ramps.get(LOUNGE);
         assertThat(rampPosts(sonos)).isEqualTo(2);
         assertThat(again.key).isEqualTo(first.key);
         assertThat(again.curve).isEqualTo(first.curve);
@@ -209,7 +209,7 @@ class RampOutcomeTest extends EngineFixture {
     @ValueSource(strings = {"SLEEP", "WAKE"})
     void afterARestartTheFadeIsPostedAgainAsItWasLastSeen(SessionKind kind) {
         running(kind);
-        FakeApi.Ramp ramp = sonos.ramps.get(LOUNGE);
+        FakeRamp ramp = sonos.ramps.get(LOUNGE);
         ramp.from = BigDecimal.valueOf(22);
         ramp.startAt = ramp.startAt.plusSeconds(30);
         ramp.durationMs = 600_000;
@@ -226,7 +226,7 @@ class RampOutcomeTest extends EngineFixture {
         sonos.room("lounge").online = true;
         minutes(1);
 
-        FakeApi.Ramp again = sonos.ramps.get(LOUNGE);
+        FakeRamp again = sonos.ramps.get(LOUNGE);
         assertThat(rampPosts(sonos)).isEqualTo(2);
         assertThat(again.key).isEqualTo(ramp.key);
         assertThat(again.from).isEqualByComparingTo(BigDecimal.valueOf(22));

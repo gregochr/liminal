@@ -33,10 +33,6 @@ final class Ramp {
         this.key = key;
     }
 
-    RampSide side() {
-        return side;
-    }
-
     /** The id of the command that runs it, or null if that is not known. */
     String commandId() {
         return commandId;

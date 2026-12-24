@@ -58,12 +58,12 @@ final class FakeHue extends FakeApi {
     }
 
     @Override
-    void rampInstalled(String resource, Ramp ramp) {
+    void rampInstalled(String resource, FakeRamp ramp) {
         groups.get(resource).on = true;
     }
 
     @Override
-    void rampEnded(String resource, Ramp ramp) {
+    void rampEnded(String resource, FakeRamp ramp) {
         Group group = groups.get(resource);
         group.brightness = ramp.to;
         group.on = !ramp.thenOff;
