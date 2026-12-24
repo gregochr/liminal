@@ -2,6 +2,7 @@ package org.gregochr.liminal.session;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import org.gregochr.liminal.homecontrol.FakeService;
@@ -12,6 +13,9 @@ import org.gregochr.liminal.homecontrol.ResourceState;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -28,6 +32,8 @@ import java.util.function.Consumer;
 abstract class FakeApi implements AutoCloseable {
 
     static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final Duration WAIT = Duration.ofSeconds(10);
 
     /** How a call goes wrong. */
     enum Fault {
@@ -68,8 +74,14 @@ abstract class FakeApi implements AutoCloseable {
     Consumer<String> before = request -> { };
     Consumer<String> after = request -> { };
 
+    /** The command being applied, which is what a ramp it cancels names; null for a change from outside. */
+    private String acting;
+    /** The command the request being answered has queued. */
+    private FakeCommand queued;
+
     FakeApi(Sim sim) throws IOException {
         this.sim = sim;
+        sim.onAdvance(this::settle);
         this.http = new FakeService();
         http.fallback(this::handle);
     }
@@ -136,20 +148,39 @@ abstract class FakeApi implements AutoCloseable {
             if (command.doneAt != null && !command.doneAt.isAfter(now)) {
                 command.doneAt = null;
                 if (!command.fails) {
+                    acting = command.id;
                     command.effect.run();
+                    acting = null;
                 }
                 if (!"ramp".equals(command.name) || command.fails) {
                     command.status = command.fails ? "failed" : "succeeded";
+                    command.finishedAt = now;
                 }
             }
         }
         for (Map.Entry<String, FakeRamp> entry : List.copyOf(ramps.entrySet())) {
+            write(entry.getKey(), entry.getValue(), now);
             if (!entry.getValue().endAt().isAfter(now)) {
                 ramps.remove(entry.getKey());
                 finish(entry.getValue().commandId, "succeeded", null);
                 rampEnded(entry.getKey(), entry.getValue());
             }
         }
+    }
+
+    /** A ramp moves what it ramps as it goes: {@code VolumeRampRunner} and Hue's ramp runner. */
+    abstract void write(String resource, FakeRamp ramp, Instant now);
+
+    /**
+     * A command of another client's, such as the deck's, which the listing names: applied at once.
+     *
+     * @return its id
+     */
+    synchronized String other(String resource, String rest, JsonNode body) {
+        FakeCommand command = accept(resource, rest, command("POST", resource, rest, body), body, null);
+        command.clientId = "deck";
+        settle();
+        return command.id;
     }
 
     /** Ends a resource's ramp as the test says. */
@@ -182,6 +213,8 @@ abstract class FakeApi implements AutoCloseable {
         if (command != null) {
             command.status = status;
             command.cancelReason = reason;
+            command.byCommandId = "cancelled".equals(status) && !"deleted".equals(reason) ? acting : null;
+            command.finishedAt = sim.clock.instant();
         }
     }
 
@@ -200,6 +233,10 @@ abstract class FakeApi implements AutoCloseable {
         return pending;
     }
 
+    /**
+     * A command that takes a while keeps its call open for the time the client waits, 10 s at most, and then lands by
+     * itself: {@code Prefer: wait} in home-control's {@code CommandResponses}.
+     */
     private void handle(FakeService.Sent request, HttpExchange exchange) throws IOException {
         if (down) {
             exchange.close();
@@ -208,9 +245,20 @@ abstract class FakeApi implements AutoCloseable {
         String line = request.method() + " " + request.path();
         before.accept(line);
         Answer answer;
+        FakeCommand waiting;
         synchronized (this) {
             settle();
+            queued = null;
             answer = answer(request);
+            waiting = queued != null && queued.doneAt != null && answer != null ? queued : null;
+        }
+        if (waiting != null) {
+            Duration left = Duration.between(sim.clock.instant(), waiting.doneAt);
+            sim.hold(left.compareTo(WAIT) > 0 ? WAIT : left);
+            synchronized (this) {
+                settle();
+                answer = outcome(waiting);
+            }
         }
         after.accept(line);
         if (answer == null) {
@@ -226,7 +274,7 @@ abstract class FakeApi implements AutoCloseable {
     private Answer answer(FakeService.Sent request) {
         String path = request.path();
         if ("GET".equals(request.method())) {
-            return read(path);
+            return "/v1/commands".equals(path) ? listed(request.query()) : read(path);
         }
         sent.add(request.method() + " " + path);
         String[] parts = path.split("/", 5);
@@ -253,6 +301,7 @@ abstract class FakeApi implements AutoCloseable {
         if (command == null) {
             return Answer.problem(409, false, "stale", null);
         }
+        queued = command;
         settle();
         Answer answer = outcome(command);
         return fail != null && fail.fault == Fault.LOST ? null : answer;
@@ -272,6 +321,8 @@ abstract class FakeApi implements AutoCloseable {
         }
         FakeCommand command = new FakeCommand();
         command.id = String.format("00000000-0000-4000-8000-%012d", ++ids);
+        command.clientId = "liminal";
+        command.enqueuedAt = now;
         command.name = rest.startsWith("favourites") ? "favourite" : rest;
         command.resource = resource;
         command.fails = fail != null && fail.fault == Fault.FAILS;
@@ -314,6 +365,29 @@ abstract class FakeApi implements AutoCloseable {
         cancel(resource, "deleted");
         done.add("delete-ramp " + resource);
         return new Answer(200, false, Answer.of(command).toString());
+    }
+
+    /** The newest first, as {@code OutcomeStore.recent} and {@code CommandController.list} give them. */
+    private Answer listed(String query) {
+        String resource = null;
+        for (String part : query == null ? new String[0] : query.split("&")) {
+            if (part.startsWith("resource=")) {
+                resource = URLDecoder.decode(part.substring("resource=".length()), StandardCharsets.UTF_8);
+            }
+        }
+        ObjectNode body = JSON.createObjectNode();
+        ArrayNode list = body.putArray("commands");
+        for (FakeCommand command : List.copyOf(commands.values()).reversed()) {
+            if (resource == null || resource.equals(command.resource)) {
+                ObjectNode entry = Answer.of(command).put("resource", command.resource)
+                    .put("clientId", command.clientId).put("enqueuedAt", command.enqueuedAt.toString());
+                if (command.finishedAt != null) {
+                    entry.put("finishedAt", command.finishedAt.toString());
+                }
+                list.add(entry);
+            }
+        }
+        return new Answer(200, false, body.toString());
     }
 
     private Answer read(String path) {

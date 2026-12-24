@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import org.gregochr.liminal.homecontrol.RampMember;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 
 /** A ramp as a fake service holds it. */
@@ -20,6 +22,8 @@ final class FakeRamp {
     Instant startAt;
     boolean thenOff;
     int failures;
+    /** The level the ramp last wrote, or null before its first write. */
+    BigDecimal written;
 
     static FakeRamp of(String commandId, JsonNode body, Instant now) {
         FakeRamp ramp = new FakeRamp();
@@ -38,6 +42,14 @@ final class FakeRamp {
 
     private static Integer whole(JsonNode body, String name) {
         return body.has(name) ? body.get(name).asInt() : null;
+    }
+
+    /** The level its straight line has reached: the curves differ only in between. */
+    BigDecimal level(BigDecimal start, Instant now) {
+        long run = Math.max(0, Math.min(durationMs, Duration.between(startAt, now).toMillis()));
+        BigDecimal first = from == null ? start : from;
+        return first.add(to.subtract(first).multiply(BigDecimal.valueOf(run))
+            .divide(BigDecimal.valueOf(durationMs), 2, RoundingMode.HALF_UP));
     }
 
     Instant endAt() {

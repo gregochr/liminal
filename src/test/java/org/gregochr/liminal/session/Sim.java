@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -32,6 +33,10 @@ final class Sim implements Pause, Spawner {
     }
 
     final MutableClock clock = new MutableClock();
+
+    /** Told each time the clock moves: what the fake services have that is due lands by itself. */
+    private final List<Runnable> due = new CopyOnWriteArrayList<>();
+    private volatile Task running;
 
     private final ThreadLocal<Task> current = new ThreadLocal<>();
     private final List<Task> tasks = new ArrayList<>();
@@ -71,6 +76,25 @@ final class Sim implements Pause, Spawner {
         task.go.acquireUninterruptibly();
     }
 
+    void onAdvance(Runnable work) {
+        due.add(work);
+    }
+
+    /**
+     * For a fake service answering a call: the call stays on the wire for this long while virtual time goes on. The
+     * thread that made it is the one running; a call made by no thread of this clock's is not held.
+     */
+    void hold(Duration delay) {
+        Task task = running;
+        if (task == null) {
+            return;
+        }
+        task.wakeAt = clock.instant().plus(delay);
+        task.signal = null;
+        task.parked.release();
+        task.go.acquireUninterruptibly();
+    }
+
     /** Runs the threads for this long of virtual time. */
     void run(Duration span) {
         Instant until = clock.instant().plus(span);
@@ -101,6 +125,7 @@ final class Sim implements Pause, Spawner {
         if (when.isAfter(clock.instant())) {
             clock.advance(Duration.between(clock.instant(), when));
         }
+        due.forEach(Runnable::run);
     }
 
     private Instant due(Task task) {
@@ -113,6 +138,8 @@ final class Sim implements Pause, Spawner {
     }
 
     private void resume(Task task) {
+        Task outer = running;
+        running = task;
         task.running = true;
         task.go.release();
         try {
@@ -123,5 +150,6 @@ final class Sim implements Pause, Spawner {
             throw new AssertionError(e);
         }
         task.running = false;
+        running = outer;
     }
 }

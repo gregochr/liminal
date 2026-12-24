@@ -6,6 +6,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.homecontrol.Reported;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +28,13 @@ final class FakeSonos extends FakeApi {
         String playback = "STOPPED";
         String favourite;
         List<String> members;
+        String coordinator;
     }
+
+    /** How long after a restart rooms are listed before favourites are. */
+    static final Duration FAVOURITES_LATE = Duration.ofSeconds(5);
+
+    private Instant favouritesFrom = Instant.MIN;
 
     final Map<String, Room> rooms = new LinkedHashMap<>();
 
@@ -33,6 +43,7 @@ final class FakeSonos extends FakeApi {
         for (String key : keys) {
             Room room = new Room();
             room.members = List.of(key);
+            room.coordinator = key;
             rooms.put(key, room);
         }
     }
@@ -41,7 +52,7 @@ final class FakeSonos extends FakeApi {
         return rooms.get(key);
     }
 
-    /** Puts rooms into one group, as somebody might in the Sonos app. */
+    /** Puts rooms into one group led by the first, as somebody might in the Sonos app. */
     synchronized void group(String... keys) {
         List<String> members = List.of(keys).stream().sorted().toList();
         rooms.forEach((key, room) -> {
@@ -54,10 +65,18 @@ final class FakeSonos extends FakeApi {
         rooms.forEach((key, room) -> {
             if (members.contains(key)) {
                 room.members = members;
+                room.coordinator = keys[0];
             } else if (room.members.stream().anyMatch(members::contains)) {
                 room.members = room.members.stream().filter(member -> !members.contains(member)).toList();
+                room.coordinator = room.members.contains(room.coordinator) ? room.coordinator : room.members.get(0);
             }
         });
+    }
+
+    @Override
+    synchronized void restart() {
+        super.restart();
+        favouritesFrom = sim.clock.instant().plus(FAVOURITES_LATE);
     }
 
     /** Music as somebody left it: playing this favourite to these rooms. */
@@ -75,25 +94,65 @@ final class FakeSonos extends FakeApi {
         return rooms.keySet().stream().map(key -> "rooms/" + key).toList();
     }
 
+    /** A member reports its coordinator's playback and favourite: sonos-service's {@code StateProjector.room}. */
     @Override
     Reported reported(String resource) {
         Room room = rooms.get(resource.substring("rooms/".length()));
-        String coordinator = room.members == null ? null : room.members.get(0);
-        return new Reported(room.online, false, room.playback, room.members, coordinator, room.favourite, room.volume,
-            room.muted, false, null, null, null);
+        Room lead = rooms.get(room.coordinator);
+        String favourite = sim.clock.instant().isBefore(favouritesFrom) ? null : lead.favourite;
+        return new Reported(room.online, false, lead.playback, room.members, room.coordinator, favourite,
+            room.volume, room.muted, false, null, null, null);
     }
 
-    /** A command to an offline room fails, and so does a regroup that must move an offline one. */
+    /**
+     * A command to an offline room fails. A transport command also needs the room's coordinator, unless it is a play
+     * that names {@code members}: sonos-service's {@code SonosCommands.available}. A regroup then tells a
+     * coordinator's unlisted members to leave, and fails at an offline one: {@code PlayWrites.regroup}. A ramp with a
+     * {@code startAt} in the past needs {@code from}: {@code RampValidation}.
+     */
     @Override
     Answer refuse(String method, String resource, String rest, JsonNode body) {
         String key = resource.substring("rooms/".length());
+        Room room = rooms.get(key);
+        boolean play = rest.startsWith("favourites/");
         List<String> needed = new ArrayList<>(List.of(key));
-        if (rest.startsWith("favourites/") && body.has("members")) {
+        if (play && body.has("members")) {
             body.get("members").forEach(member -> needed.add(member.asText()));
-            needed.addAll(rooms.get(key).members);
+            if (key.equals(room.coordinator)) {
+                needed.addAll(room.members);
+            }
+        } else if (play || "pause".equals(rest)) {
+            needed.add(room.coordinator);
         }
-        return needed.stream().allMatch(room -> rooms.get(room).online)
-            ? null : Answer.problem(503, false, "device-offline", null);
+        if (!needed.stream().allMatch(one -> rooms.get(one).online)) {
+            return Answer.problem(503, false, "device-offline", null);
+        }
+        if ("ramp".equals(rest) && "POST".equals(method) && body.has("startAt") && !body.has("from")
+                && Instant.parse(body.get("startAt").asText()).isBefore(sim.clock.instant())) {
+            return Answer.problem(400, false, "invalid-request", null);
+        }
+        return null;
+    }
+
+    @Override
+    void write(String resource, FakeRamp ramp, Instant now) {
+        Room room = rooms.get(resource.substring("rooms/".length()));
+        BigDecimal seen = BigDecimal.valueOf(room.volume);
+        if (ramp.written != null && ramp.written.compareTo(seen) != 0) {
+            // Somebody else has moved it: the ramp goes on from there, as SonosRampWatch rebases it.
+            ramp.durationMs = Math.max(1, Duration.between(now, ramp.endAt()).toMillis());
+            ramp.startAt = now;
+            ramp.from = seen;
+        }
+        if (now.isBefore(ramp.startAt)) {
+            return;
+        }
+        if (ramp.from == null) {
+            ramp.from = seen;
+        }
+        int level = ramp.level(seen, now).setScale(0, RoundingMode.HALF_UP).intValue();
+        room.members.forEach(member -> setVolume(member, level));
+        ramp.written = BigDecimal.valueOf(room.volume);
     }
 
     @Override
@@ -165,10 +224,7 @@ final class FakeSonos extends FakeApi {
 
     @Override
     void rampInstalled(String resource, FakeRamp ramp) {
-        if (ramp.from != null) {
-            rooms.get(resource.substring("rooms/".length())).members
-                .forEach(member -> setVolume(member, ramp.from.intValue()));
-        }
+        write(resource, ramp, sim.clock.instant());
     }
 
     @Override

@@ -11,6 +11,9 @@ final class FakeCommand {
     String status = "running";
     String cancelReason;
     String byCommandId;
+    String clientId;
+    Instant enqueuedAt;
+    Instant finishedAt;
     Instant doneAt;
     Runnable effect;
     boolean fails;

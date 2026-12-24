@@ -5,6 +5,7 @@ import org.gregochr.liminal.homecontrol.Reported;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,9 +58,38 @@ final class FakeHue extends FakeApi {
         };
     }
 
+    /**
+     * A ramp with a {@code startAt} in the past needs {@code from}, and {@code mirekFrom} where it moves the colour:
+     * hue-service's {@code Validation.rampRules}, which also has the two mireks' pairing.
+     */
+    @Override
+    Answer refuse(String method, String resource, String rest, JsonNode body) {
+        if (!"ramp".equals(rest) || !"POST".equals(method)) {
+            return null;
+        }
+        boolean past = body.has("startAt")
+            && Instant.parse(body.get("startAt").asText()).isBefore(sim.clock.instant());
+        boolean wrong = body.has("mirekFrom") && !body.has("mirekTo")
+            || past && (!body.has("from") || body.has("mirekTo") && !body.has("mirekFrom"));
+        return wrong ? Answer.problem(400, false, "invalid-request", null) : null;
+    }
+
+    @Override
+    void write(String resource, FakeRamp ramp, Instant now) {
+        Group group = groups.get(resource);
+        if (now.isBefore(ramp.startAt) || !group.on) {
+            return;
+        }
+        if (ramp.from == null) {
+            ramp.from = group.brightness;
+        }
+        group.brightness = ramp.level(group.brightness, now);
+    }
+
     @Override
     void rampInstalled(String resource, FakeRamp ramp) {
         groups.get(resource).on = true;
+        write(resource, ramp, sim.clock.instant());
     }
 
     @Override
