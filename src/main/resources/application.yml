@@ -58,6 +58,12 @@ spotify:
   client-secret: ${SPOTIFY_CLIENT_SECRET:}
   redirect-uri: ${SPOTIFY_REDIRECT_URI:}
 
+# The home-control services (sonos-service and hue-service). Use an IP address: their Host check refuses a name that
+# is not on their list. Not used yet.
+home-control:
+  sonos-url: ${HOME_CONTROL_SONOS_URL:http://127.0.0.1:8781}
+  hue-url: ${HOME_CONTROL_HUE_URL:http://127.0.0.1:8782}
+
 vapid:
   public-key: ${VAPID_PUBLIC_KEY:}
   private-key: ${VAPID_PRIVATE_KEY:}
