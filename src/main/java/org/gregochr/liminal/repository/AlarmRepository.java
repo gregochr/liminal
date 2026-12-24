@@ -5,7 +5,6 @@ import org.gregochr.liminal.model.AlarmType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -53,5 +52,5 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      */
     @Modifying
     @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type")
-    int disableIfOfType(@Param("id") Long id, @Param("type") AlarmType type);
+    int disableIfOfType(Long id, AlarmType type);
 }
