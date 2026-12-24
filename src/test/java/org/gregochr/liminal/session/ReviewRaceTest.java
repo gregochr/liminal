@@ -108,6 +108,22 @@ class ReviewRaceTest extends EngineFixture {
     }
 
     @Test
+    void theMusicStillWaitsForAnOlderCallAfterTheLightsHaveWaitedForNothing() {
+        List<String> early = new CopyOnWriteArrayList<>();
+        holding("/lounge/favourites/radio_one", () -> {
+            engine.startSleep(sleep(ONE, List.of(LAMPS))).orElseThrow();
+            seconds(10);
+            early.addAll(sonos.sent);
+        });
+
+        engine.startSleep(other("lounge"));
+        minutes(1);
+
+        assertThat(early).isEmpty();
+        assertThat(sonos.sent).hasSizeGreaterThan(1);
+    }
+
+    @Test
     void anOlderCallThatDoesNotComeBackIsNotWaitedForForEver() {
         List<Integer> plays = new CopyOnWriteArrayList<>();
         holding("/lounge/ramp", () -> {

@@ -34,6 +34,7 @@ public final class SessionEngine {
     private final Registry registry = new Registry();
     private final SessionRunner runner = new SessionRunner();
     private volatile boolean closed;
+    private final StopSignal retrying = new StopSignal();
 
     /**
      * Makes an engine.
@@ -149,12 +150,12 @@ public final class SessionEngine {
             context.ports().spawner().spawn("resume", () -> {
                 do {
                     try {
-                        context.ports().pause().await(new StopSignal(), Fade.RETRY);
+                        context.ports().pause().await(retrying, Fade.RETRY);
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         return;
                     }
-                } while (!load());
+                } while (!closed && !load());
             });
         }
     }
@@ -272,6 +273,7 @@ public final class SessionEngine {
     /** Ends every session without sending or saving anything more. */
     public synchronized void shutdown() {
         closed = true;
+        retrying.stop();
         registry.all().forEach(Session::abandon);
     }
 }

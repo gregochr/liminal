@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -219,6 +220,19 @@ class ResumeTest extends EngineFixture {
         minutes(1);
 
         assertThat(engine.sessions(USER)).hasSize(1);
+    }
+
+    @Test
+    void aDatabaseThatCannotBeReadIsNotTriedAgainAfterAShutdown() {
+        store.failures = 100;
+        engine.resume();
+        engine.shutdown();
+        AtomicInteger reads = new AtomicInteger();
+        store.before = reads::incrementAndGet;
+
+        minutes(2);
+
+        assertThat(reads).hasValue(0);
     }
 
     @Test
