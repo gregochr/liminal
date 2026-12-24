@@ -86,7 +86,7 @@ public class AlarmFiring {
                 firing.alarmId(), e.getClass().getSimpleName());
             return ring(firing, firing.userId());
         }
-        if (alarm.isEmpty() || !firing.snooze() && !stillDue(alarm.get(), firing)) {
+        if (alarm.isEmpty() || stoppedSince(alarm.get(), firing) || !firing.snooze() && !stillDue(alarm.get(), firing)) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
         return ring(firing, alarm.get().getUser().getId());
@@ -99,6 +99,11 @@ public class AlarmFiring {
     private boolean cancelled(Due firing) {
         return firing.snooze() ? !schedule.snoozeStands(firing.alarmId(), firing.mark())
             : ledger.stoppedSince(firing.alarmId(), firing.due());
+    }
+
+    /** Whether the saved record says it was stopped at or after the time it fell due, before a restart perhaps. */
+    private static boolean stoppedSince(Alarm alarm, Due firing) {
+        return alarm.getStoppedAt() != null && !alarm.getStoppedAt().isBefore(firing.due());
     }
 
     /** An enabled alarm, and not one of several missed firings of which only the last counts. */

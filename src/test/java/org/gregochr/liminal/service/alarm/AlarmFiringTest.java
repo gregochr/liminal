@@ -147,6 +147,20 @@ class AlarmFiringTest {
     }
 
     @Test
+    void aStopSavedWithTheAlarmKeepsWhatHadFallenDueFromRingingButNothingLater() {
+        Alarm alarm = stored(AlarmType.RECURRING, true);
+        alarm.setStoppedAt(TODAY);
+
+        firing.run(due(TODAY, false));
+        firing.run(snoozeDue());
+        assertThat(engine.firings).isEmpty();
+
+        alarm.setStoppedAt(TODAY.minusSeconds(1));
+        firing.run(due(TODAY, false));
+        assertThat(engine.firings).hasSize(1);
+    }
+
+    @Test
     void anEarlierStopDoesNotSilenceALaterFiring() {
         stored(AlarmType.RECURRING, true);
         ledger.stopped(1, TODAY.minusSeconds(1));

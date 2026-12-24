@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -53,4 +54,13 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
     @Modifying
     @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type")
     int disableIfOfType(Long id, AlarmType type);
+
+    /**
+     * Records that its owner stopped an alarm.
+     *
+     * @return how many were changed: none if it is not theirs
+     */
+    @Modifying
+    @Query("update Alarm a set a.stoppedAt = :at where a.id = :id and a.user.id = :userId")
+    int markStopped(Long id, Long userId, Instant at);
 }

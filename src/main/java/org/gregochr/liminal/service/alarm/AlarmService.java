@@ -192,16 +192,19 @@ public class AlarmService {
      * Stops an alarm: its wake, and its snooze. An engine that holds the alarm for this user, or has yet to load what
      * it holds, is told first, before any lock or the database, which may be slow or gone while the music plays. It is
      * told again under the alarm's lock, for a firing that was on its way. When the database cannot be read, the
-     * answer is then the engine's.
+     * answer is then the engine's. The time is saved with the alarm before the lock is waited for: a firing Quartz
+     * has already taken is run again if liminal restarts before it is done, and must not ring then.
      */
     public CompletableFuture<StopOutcome> stop(long userId, long id) {
+        Instant pressed = clock.instant();
         boolean held = holds(userId, id, false) || !engine.loaded();
         CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
             : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
         if (held) {
-            ledger.stopped(id, clock.instant());
+            ledger.stopped(id, pressed);
         }
         try {
+            transactions.executeWithoutResult(status -> alarms.markStopped(id, userId, pressed));
             return locks.with(id, () -> {
                 owned(userId, id);
                 ledger.stopped(id, clock.instant());

@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -61,8 +62,8 @@ abstract class SchedulingStoreContract {
     /** Arguments that point the app at a database of this name, empty the first time and kept after. */
     abstract List<String> database(String name);
 
-    /** Makes the database refuse any new row for a repeating trigger. */
-    abstract String refuseNewCronTriggers();
+    /** The statement that makes the database refuse any new row in a table. */
+    abstract String refuseNewRows(String table);
 
     private ConfigurableApplicationContext start(String database) {
         List<String> args = new ArrayList<>(List.of("--server.port=0", "--liminal.timezone=UTC",
@@ -283,7 +284,7 @@ abstract class SchedulingStoreContract {
                 .create(user(app), daily(now().toLocalTime().plusHours(12))).getId();
             Alarm changed = app.getBean(AlarmRepository.class).findById(id).orElseThrow();
             Trigger before = trigger(app, id);
-            sql(app, refuseNewCronTriggers());
+            sql(app, refuseNewRows("QRTZ_CRON_TRIGGERS"));
             changed.setWakeTime(changed.getWakeTime().plusHours(1));
             Alarm wanted = daily(changed.getWakeTime());
             wanted.setId(id);
@@ -298,16 +299,29 @@ abstract class SchedulingStoreContract {
     }
 
     @Test
-    void theRowAndTheScheduleAreWrittenTogetherOrNotAtAll() throws Exception {
+    void aRowThatFailsAsItIsCommittedTakesTheTriggerWithIt() throws Exception {
         try (ConfigurableApplicationContext app = start(fresh())) {
             AlarmService alarms = app.getBean(AlarmService.class);
             long userId = user(app);
-            TransactionTemplate outer = app.getBean(TransactionTemplate.class);
+            // The days are written as the transaction commits, after the schedule has been.
+            sql(app, refuseNewRows("alarm_days"));
 
-            assertThatThrownBy(() -> outer.executeWithoutResult(status -> {
-                alarms.create(userId, daily(LocalTime.NOON));
-                throw new IllegalStateException("after the schedule was written");
-            })).hasMessage("after the schedule was written");
+            assertThatThrownBy(() -> alarms.create(userId, daily(LocalTime.NOON))).isInstanceOf(RuntimeException.class);
+
+            assertThat(app.getBean(AlarmRepository.class).count()).isZero();
+            assertThat(app.getBean(AlarmSchedule.class).alarmIds()).isEmpty();
+        }
+    }
+
+    @Test
+    void aTriggerThatCannotBeWrittenTakesTheRowWithIt() throws Exception {
+        try (ConfigurableApplicationContext app = start(fresh())) {
+            AlarmService alarms = app.getBean(AlarmService.class);
+            long userId = user(app);
+            sql(app, refuseNewRows("QRTZ_CRON_TRIGGERS"));
+
+            assertThatThrownBy(() -> alarms.create(userId, daily(LocalTime.NOON)))
+                .isInstanceOf(ScheduleException.class);
 
             assertThat(app.getBean(AlarmRepository.class).count()).isZero();
             assertThat(app.getBean(AlarmSchedule.class).alarmIds()).isEmpty();
@@ -386,6 +400,66 @@ abstract class SchedulingStoreContract {
 
             assertThat(again.alarmId()).isEqualTo(id);
             assertThat(again.due()).isEqualTo(cutShort.due());
+        }
+    }
+
+    @Test
+    void anAlarmStoppedAsItFiredIsNotRungAgainByTheRecoveryAfterARestart() throws Exception {
+        String database = fresh();
+        long id;
+        try (ConfigurableApplicationContext first = start(database)) {
+            first.getBean(FakeEngine.class).settleAtOnce = false;
+            long userId = user(first);
+            id = first.getBean(AlarmService.class)
+                .create(userId, daily(LocalTime.now(ZoneOffset.UTC).plusHours(12))).getId();
+            first.getBean(Scheduler.class).triggerJob(JobKey.jobKey("alarm-" + id, "alarms"));
+            nextFiring(first);
+
+            first.getBean(AlarmService.class).stop(userId, id);
+        }
+
+        try (ConfigurableApplicationContext second = start(database)) {
+            awaitNoneUnderWay(second);
+
+            assertThat(second.getBean(FakeEngine.class).firings).isEmpty();
+        }
+    }
+
+    /** Recovery is set up as Quartz starts, so once nothing is fired or waiting to recover, it has all run. */
+    private static void awaitNoneUnderWay(ConfigurableApplicationContext app) throws SQLException {
+        String underWay = "SELECT (SELECT COUNT(*) FROM QRTZ_FIRED_TRIGGERS) + "
+            + "(SELECT COUNT(*) FROM QRTZ_TRIGGERS WHERE TRIGGER_GROUP = 'RECOVERING_JOBS')";
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        try (Connection connection = app.getBean(DataSource.class).getConnection();
+                PreparedStatement count = connection.prepareStatement(underWay)) {
+            while (count(count) > 0) {
+                assertThat(System.nanoTime()).isLessThan(until);
+                Thread.onSpinWait();
+            }
+        }
+    }
+
+    private static int count(PreparedStatement count) throws SQLException {
+        try (ResultSet result = count.executeQuery()) {
+            result.next();
+            return result.getInt(1);
+        }
+    }
+
+    @Test
+    void savingAnEditDoesNotTakeBackAStop() {
+        try (ConfigurableApplicationContext app = start(fresh())) {
+            AlarmService alarms = app.getBean(AlarmService.class);
+            long userId = user(app);
+            long id = alarms.create(userId, daily(LocalTime.NOON)).getId();
+            AlarmRepository rows = app.getBean(AlarmRepository.class);
+            Alarm readBefore = rows.findById(id).orElseThrow();
+
+            alarms.stop(userId, id);
+            readBefore.setTargetVolume(31);
+            rows.save(readBefore);
+
+            assertThat(rows.findById(id).orElseThrow().getStoppedAt()).isNotNull();
         }
     }
 

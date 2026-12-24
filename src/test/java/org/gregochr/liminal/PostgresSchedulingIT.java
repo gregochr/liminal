@@ -87,7 +87,7 @@ class PostgresSchedulingIT extends SchedulingStoreContract {
     }
 
     @Override
-    String refuseNewCronTriggers() {
-        return "ALTER TABLE qrtz_cron_triggers ADD CONSTRAINT no_new CHECK (1 = 0) NOT VALID";
+    String refuseNewRows(String table) {
+        return "ALTER TABLE " + table + " ADD CONSTRAINT no_new CHECK (1 = 0) NOT VALID";
     }
 }

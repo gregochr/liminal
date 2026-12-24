@@ -24,6 +24,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -96,4 +97,12 @@ public class Alarm {
     @Column(nullable = false)
     @Builder.Default
     private Boolean enabled = true;
+
+    /**
+     * When it was last stopped, so that a firing that had fallen due by then does not ring after a restart. Written
+     * only by its own query, so that saving an edit never takes it back.
+     */
+    @JsonIgnore
+    @Column(updatable = false)
+    private Instant stoppedAt;
 }

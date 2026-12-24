@@ -11,7 +11,7 @@ class SchedulingRestartIT extends SchedulingStoreContract {
     }
 
     @Override
-    String refuseNewCronTriggers() {
-        return "ALTER TABLE QRTZ_CRON_TRIGGERS ADD CONSTRAINT no_new CHECK (1 = 0) NOCHECK";
+    String refuseNewRows(String table) {
+        return "ALTER TABLE " + table + " ADD CONSTRAINT no_new CHECK (1 = 0) NOCHECK";
     }
 }
