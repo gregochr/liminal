@@ -86,7 +86,8 @@ public class AlarmFiring {
                 firing.alarmId(), e.getClass().getSimpleName());
             return ring(firing, firing.userId());
         }
-        if (alarm.isEmpty() || stoppedSince(alarm.get(), firing) || !firing.snooze() && !stillDue(alarm.get(), firing)) {
+        if (alarm.isEmpty() || stoppedSince(alarm.get(), firing)
+                || !firing.snooze() && !stillDue(alarm.get(), firing)) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
         return ring(firing, alarm.get().getUser().getId());
