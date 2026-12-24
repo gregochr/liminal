@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -42,7 +43,22 @@ public final class WakeRuns {
         this.plans = plans;
     }
 
-    private record Firing(long alarmId, long userId, Instant firedAt, StopSignal cancelled) {
+    /**
+     * A firing whose settings are still being read.
+     *
+     * @param alarmId the alarm
+     * @param firedAt when it was due
+     */
+    public record Waking(long alarmId, Instant firedAt) {
+    }
+
+    private record Firing(long alarmId, long userId, Instant firedAt, StopSignal cancelled,
+            CompletableFuture<Fired> result) {
+
+        void cancel() {
+            result.complete(Fired.CANCELLED);
+            cancelled.stop();
+        }
 
         Instant deadline() {
             return firedAt.plus(SessionEngine.DEADLINE);
@@ -55,18 +71,37 @@ public final class WakeRuns {
      * @param alarmId the alarm
      * @param userId whose it is
      * @param firedAt when it was due, which for a firing slept through is in the past
+     * @return what became of it, shared by a firing that fires twice; incomplete on a shutdown
      */
-    public synchronized void fire(long alarmId, long userId, Instant firedAt) {
+    public synchronized CompletableFuture<Fired> fire(long alarmId, long userId, Instant firedAt) {
         Firing before = pending.get(alarmId);
         if (before != null && before.firedAt().equals(firedAt)) {
-            return;
+            return before.result();
         }
         if (before != null) {
-            before.cancelled().stop();
+            before.cancel();
         }
-        Firing firing = new Firing(alarmId, userId, firedAt, new StopSignal());
+        Firing firing = new Firing(alarmId, userId, firedAt, new StopSignal(), new CompletableFuture<>());
         pending.put(alarmId, firing);
         context.ports().spawner().spawn("fire " + alarmId, () -> run(firing));
+        return firing.result();
+    }
+
+    /**
+     * The user's firings that have no session yet.
+     *
+     * @param userId the user
+     * @return them
+     */
+    public synchronized List<Waking> waking(long userId) {
+        return pending.values().stream().filter(firing -> firing.userId() == userId)
+            .map(firing -> new Waking(firing.alarmId(), firing.firedAt())).toList();
+    }
+
+    /** For a shutdown: the settings are read no more, and what was waiting is left to be fired again. */
+    public synchronized void close() {
+        pending.values().forEach(firing -> firing.cancelled().stop());
+        pending.clear();
     }
 
     /**
@@ -77,17 +112,23 @@ public final class WakeRuns {
      */
     public synchronized CompletableFuture<StopOutcome> stop(long alarmId) {
         Firing firing = pending.remove(alarmId);
-        if (firing != null) {
-            firing.cancelled().stop();
+        if (firing == null) {
+            return engine.stopWake(alarmId);
         }
-        return engine.stopWake(alarmId);
+        firing.cancel();
+        // There was something to stop, though no session held it yet.
+        return engine.stopWake(alarmId)
+            .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
     }
 
     private void run(Firing firing) {
         SessionId id = SessionId.wake(firing.alarmId(), firing.firedAt());
         Boolean already = Contained.call(() -> context.store().exists(id.key()), LOG,
             "Whether a wake is saved could not be read; it is started all the same");
-        if (engine.closed() || Boolean.TRUE.equals(already)) {
+        if (engine.closed()) {
+            done(firing);
+        } else if (Boolean.TRUE.equals(already)) {
+            firing.result().complete(Fired.SAVED);
             done(firing);
         } else if (!context.ports().now().isBefore(firing.deadline())) {
             missed(firing, id);
@@ -97,14 +138,15 @@ public final class WakeRuns {
     }
 
     private void missed(Firing firing, SessionId id) {
-        WakePlan nothing = new WakePlan(firing.userId(), firing.alarmId(), firing.firedAt(), java.util.List.of(), null,
-            java.util.List.of(), new WakePlan.Levels(0, 0, 0));
+        WakePlan nothing = new WakePlan(firing.userId(), firing.alarmId(), firing.firedAt(), List.of(), null,
+            List.of(), new WakePlan.Levels(0, 0, 0));
         var record = Records.of(id, nothing, firing.firedAt(), firing.deadline());
         record.setEndedAt(context.ports().now());
         if (!Boolean.FALSE.equals(Contained.call(() -> context.store().add(record), LOG,
                 "A missed alarm could not be saved"))) {
             context.alert(firing.userId(), "Alarm missed", "Your alarm was missed.");
         }
+        firing.result().complete(Fired.GIVEN_UP);
         done(firing);
     }
 
@@ -140,14 +182,18 @@ public final class WakeRuns {
     }
 
     private synchronized void give(Firing firing, String why) {
-        context.alert(firing.userId(), "Alarm failed", why);
-        done(firing);
+        if (!firing.cancelled().stopped()) {
+            context.alert(firing.userId(), "Alarm failed", why);
+            firing.result().complete(Fired.GIVEN_UP);
+            done(firing);
+        }
     }
 
     private synchronized void start(Firing firing, WakePlan plan) {
         if (!firing.cancelled().stopped()) {
             Instant least = context.ports().now().plus(SessionEngine.LATE_DEADLINE);
-            engine.startWake(plan, firing.deadline().isAfter(least) ? firing.deadline() : least);
+            engine.startWake(plan, firing.deadline().isAfter(least) ? firing.deadline() : least)
+                .thenAccept(firing.result()::complete);
             done(firing);
         }
     }

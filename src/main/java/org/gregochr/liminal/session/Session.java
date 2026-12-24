@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -33,6 +34,7 @@ final class Session {
     private final Outbox news;
     private final Outbox saves;
     private final StopSignal halt = new StopSignal();
+    private final CompletableFuture<Fired> kept = new CompletableFuture<>();
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
@@ -110,6 +112,9 @@ final class Session {
     void stop() {
         unapplied.clear();
         change(SessionState::stop);
+        if (!persisted) {
+            kept.complete(Fired.CANCELLED);
+        }
         halt.stop();
         StopSignal waiting = saving;
         if (waiting != null) {
@@ -155,7 +160,15 @@ final class Session {
         drop();
     }
 
+    /** Completes once it is known what became of its first save; never, if the app shuts down first. */
+    CompletableFuture<Fired> kept() {
+        return kept;
+    }
+
     void drop() {
+        if (!abandoned) {
+            kept.complete(Fired.CANCELLED);
+        }
         change(SessionState::drop);
         quiet.stop();
         halt.stop();
@@ -242,6 +255,7 @@ final class Session {
     /** It is in the database already, having been read from there. */
     void persisted() {
         persisted = true;
+        kept.complete(Fired.SAVED);
     }
 
     /** Only ever run on the saving thread, or before it has anything to do. */
@@ -252,6 +266,7 @@ final class Session {
             context.store().add(record());
             persisted = true;
         }
+        kept.complete(Fired.SAVED);
     }
 
     /** A time out of what is saved of it. */
@@ -276,6 +291,9 @@ final class Session {
             }
             while (!written && ports().now().isBefore(deadline) && pause()) {
                 written = attempt();
+            }
+            if (!written && !quiet.stopped()) {
+                kept.complete(Fired.UNSAVED);
             }
             done.stop();
         });

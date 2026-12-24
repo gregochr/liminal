@@ -70,12 +70,21 @@ public final class SessionEngine {
         return Optional.of(id);
     }
 
-    /** Starts a wake, once for each firing. */
-    synchronized void startWake(WakePlan plan, Instant deadline) {
+    /**
+     * Starts a wake, once for each firing.
+     *
+     * @return what becomes of its first save
+     */
+    synchronized CompletableFuture<Fired> startWake(WakePlan plan, Instant deadline) {
         SessionId id = SessionId.wake(plan.alarmId(), plan.firedAt());
-        if (!closed && registry.find(id).isEmpty()) {
-            begin(session(id, plan, Records.of(id, plan, plan.firedAt(), deadline)));
+        if (closed) {
+            return new CompletableFuture<>();
         }
+        return registry.find(id).orElseGet(() -> {
+            Session session = session(id, plan, Records.of(id, plan, plan.firedAt(), deadline));
+            begin(session);
+            return session;
+        }).kept();
     }
 
     /** Whether it has been shut down, after which nothing starts. */
