@@ -18,7 +18,7 @@ import java.io.IOException;
  * level, polluting production logs.
  */
 @ControllerAdvice
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
 @Slf4j
 public class SseAsyncErrorHandler {
 

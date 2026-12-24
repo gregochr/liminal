@@ -1,7 +1,7 @@
 # Integration-test profile.
 #
 # Mirrors the real Quartz setup — a JDBC job store with the same idempotent schema scripts —
-# because the whole point of AlarmPersistenceIT is to exercise persistence. Running these
+# because the scheduling tests are about what survives in it. Running these
 # tests against RAMJobStore would pass while proving nothing.
 #
 # H2 rather than Testcontainers/Postgres deliberately for this suite: the property under test
@@ -23,12 +23,14 @@ spring:
 
   quartz:
     job-store-type: jdbc
+    auto-startup: false
     jdbc:
       initialize-schema: always
       schema: classpath:quartz/tables_@@platform@@.sql
     properties:
       org.quartz.jobStore.isClustered: false
-      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.scheduler.instanceId: liminal
+      org.quartz.threadPool.makeThreadsDaemons: true
 
 jwt:
   secret: integration-test-secret-that-is-at-least-32-bytes-long

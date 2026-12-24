@@ -24,3 +24,13 @@ spring:
   h2:
     console:
       enabled: false
+
+  quartz:
+    properties:
+      # Without this Quartz cannot read job data back from a Postgres bytea column.
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+
+# No default here: without these no alarm could play, so the app refuses to start.
+home-control:
+  sonos-url: ${HOME_CONTROL_SONOS_URL:}
+  hue-url: ${HOME_CONTROL_HUE_URL:}

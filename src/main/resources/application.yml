@@ -26,20 +26,27 @@ spring:
   # Without this Quartz uses the in-memory RAMJobStore, and since nothing re-registered
   # alarms on startup, every restart silently cancelled them all: the rows stayed in
   # Postgres, the UI kept listing them as enabled, and the scheduler held nothing.
-  # AlarmReconciler re-registers on boot; this makes the triggers survive in the first place.
+  # The schedule check at start-up repairs what is missing; this makes the triggers survive in the first place.
   #
   # initialize-schema: always is only safe because the scripts below are ours and are
   # idempotent. Quartz's own bundled DDL starts by dropping all 11 tables, so pointing this
   # at the stock script would wipe every persisted trigger on each boot.
   quartz:
     job-store-type: jdbc
+    # Started by the app itself, once saved sessions are taken up and the schedules are checked.
+    auto-startup: false
     jdbc:
       initialize-schema: always
       schema: classpath:quartz/tables_@@platform@@.sql
     properties:
       org.quartz.jobStore.isClustered: false   # V1 work — needs a shared DB and node config
       org.quartz.jobStore.misfireThreshold: 60000
-      org.quartz.scheduler.instanceId: AUTO
+      # Fixed: recovery of a firing cut short looks for the jobs of this instance.
+      org.quartz.scheduler.instanceId: liminal
+      # A job waits until its wake is saved; it must not keep the process from ending.
+      org.quartz.scheduler.makeSchedulerThreadDaemon: true
+      org.quartz.threadPool.makeThreadsDaemons: true
+      org.quartz.threadPool.threadCount: 20
 
 # Zone in which alarm wall-clock times ("07:00") are interpreted. Explicit on purpose: the JVM
 # default is UTC in a container, which fired every alarm an hour late during British Summer
@@ -47,19 +54,8 @@ spring:
 liminal:
   timezone: ${LIMINAL_TIMEZONE:Europe/London}
 
-sonos:
-  client-id: ${SONOS_CLIENT_ID:}
-  client-secret: ${SONOS_CLIENT_SECRET:}
-  redirect-uri: ${SONOS_REDIRECT_URI:}
-  callback-base-url: ${SONOS_CALLBACK_BASE_URL:}
-
-spotify:
-  client-id: ${SPOTIFY_CLIENT_ID:}
-  client-secret: ${SPOTIFY_CLIENT_SECRET:}
-  redirect-uri: ${SPOTIFY_REDIRECT_URI:}
-
 # The home-control services (sonos-service and hue-service). Use an IP address: their Host check refuses a name that
-# is not on their list. Not used yet.
+# is not on their list.
 home-control:
   sonos-url: ${HOME_CONTROL_SONOS_URL:http://127.0.0.1:8781}
   hue-url: ${HOME_CONTROL_HUE_URL:http://127.0.0.1:8782}
@@ -70,63 +66,3 @@ vapid:
 
 jwt:
   secret: ${JWT_SECRET:default-dev-secret-that-is-at-least-32-bytes-long}
-
-# ---------------------------------------------------------------------------
-# Resilience4j
-# CB wraps Retry (order 1 < order 2) so retries are invisible to the circuit.
-# ---------------------------------------------------------------------------
-resilience4j:
-  circuitbreaker:
-    circuit-breaker-aspect-order: 1
-    instances:
-      sonos:
-        register-health-indicator: true
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 30s
-        permitted-number-of-calls-in-half-open-state: 3
-        slow-call-duration-threshold: 10s
-        slow-call-rate-threshold: 80
-        ignore-exceptions:
-          - java.lang.IllegalArgumentException
-      spotify:
-        register-health-indicator: true
-        sliding-window-size: 10
-        failure-rate-threshold: 50
-        wait-duration-in-open-state: 30s
-        permitted-number-of-calls-in-half-open-state: 3
-        ignore-exceptions:
-          - java.lang.IllegalArgumentException
-          - java.lang.IllegalStateException
-      hue:
-        register-health-indicator: true
-        sliding-window-size: 10
-        failure-rate-threshold: 60
-        wait-duration-in-open-state: 60s
-        permitted-number-of-calls-in-half-open-state: 2
-        slow-call-duration-threshold: 5s
-        slow-call-rate-threshold: 80
-  retry:
-    retry-aspect-order: 2
-    instances:
-      spotify:
-        max-attempts: 3
-        wait-duration: 500ms
-        # The two enable-* flags are what switch the backoff on. exponential-backoff-multiplier
-        # and randomized-wait-factor only tune a mode that a flag has enabled: with the flags
-        # absent Resilience4j ignores both values without a warning and falls back to a flat
-        # wait-duration. That is exactly how this config sat for months looking like
-        # exponential backoff with jitter while retrying every 500ms. Do not remove a flag
-        # without removing the value it governs; Resilience4jConfigIT fails if the waits stop
-        # growing or stop being jittered.
-        #   enable-exponential-backoff: wait = wait-duration * multiplier^(attempt-1)
-        #   enable-randomized-wait:     wait is then spread +/- randomized-wait-factor
-        # With 500ms / 2 / 0.2: retry 1 waits 400-600ms, retry 2 waits 800-1200ms.
-        enable-exponential-backoff: true
-        exponential-backoff-multiplier: 2
-        enable-randomized-wait: true
-        randomized-wait-factor: 0.2
-        ignore-exceptions:
-          - java.lang.IllegalArgumentException
-          - java.lang.IllegalStateException
-          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
