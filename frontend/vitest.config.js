@@ -23,7 +23,8 @@ export default defineConfig({
       // Everything the app ships, whether or not a test imports it, so an untested file counts as 0%.
       include: ['src/**/*.{js,jsx}'],
       exclude: ['src/**/*.test.{js,jsx}', 'src/test/**'],
-      reporter: ['text-summary', 'text', 'html', 'lcov'],
+      // lcov paths start at the repository root (frontend/src/...), which is the SonarCloud scan's base directory.
+      reporter: ['text-summary', 'text', 'html', ['lcov', { projectRoot: '..' }]],
       // Frozen at the floor measured on 2026-12-15 (41.26% statements, 40.23% branches, 30.96% functions,
       // 44.86% lines), rounded down. Ratchet UP towards the standard of 85%; never lower.
       thresholds: {
