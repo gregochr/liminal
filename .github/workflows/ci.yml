@@ -220,7 +220,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      # Plain `npm ci`, with NO --legacy-peer-deps, on purpose (the Dockerfile uses
+      # Strict `npm ci`, with NO --legacy-peer-deps, on purpose (the Dockerfile uses
       # the same strict install).
       #
       # --legacy-peer-deps suppresses peer-dependency
@@ -232,7 +232,7 @@ jobs:
       # next such mismatch fails here instead of at runtime on someone's phone.
       - name: Install dependencies
         if: needs.changes.outputs.docs_only != 'true'
-        run: cd frontend && npm ci
+        run: cd frontend && npm ci --ignore-scripts
 
       - name: Lint
         if: needs.changes.outputs.docs_only != 'true'
