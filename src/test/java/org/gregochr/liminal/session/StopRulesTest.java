@@ -178,6 +178,25 @@ class StopRulesTest extends EngineFixture {
     }
 
     @Test
+    void whatASessionWasAboutToSayWhenItWasStoppedIsNotPushed() {
+        sonos.room("study").online = false;
+        boolean[] stopped = {false};
+        sonos.before = line -> {
+            // The wake is reading the rooms, and is about to find one of them missing.
+            if (!stopped[0] && line.endsWith("/v1/state")) {
+                stopped[0] = true;
+                engine.stopWake(ALARM);
+            }
+        };
+
+        startWake(wake(List.of("lounge", "study"), List.of(), 10, 40, 20));
+        minutes(5);
+
+        assertThat(stopped[0]).isTrue();
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
     void theCallsGoOutBeforeTheStopIsSaved() {
         startSleep(sleep(ONE, List.of()));
         minutes(1);

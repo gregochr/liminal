@@ -43,8 +43,12 @@ class ThreadsTest extends EngineFixture {
     }
 
     private static void await(CountDownLatch latch) {
+        within(60, latch);
+    }
+
+    private static void within(int seconds, CountDownLatch latch) {
         try {
-            assertThat(latch.await(60, TimeUnit.SECONDS)).isTrue();
+            assertThat(latch.await(seconds, TimeUnit.SECONDS)).isTrue();
         } catch (InterruptedException e) {
             throw new AssertionError(e);
         }
@@ -265,7 +269,8 @@ class ThreadsTest extends EngineFixture {
 
         engine2.startWake(wake(ONE, List.of(), 50, 50, 0), sim.clock.instant().plus(Duration.ofMinutes(10)));
 
-        await(woke);
+        // Before the client's 12 s read timeout ends the older call, so the wake did not wait for it to come back.
+        within(9, woke);
         gate.open();
         engine2.shutdown();
     }
@@ -295,7 +300,7 @@ class ThreadsTest extends EngineFixture {
         Gate database = new Gate();
         store.before = database::pass;
         // The wake's wait for its save is over at once; the save itself stays stuck.
-        SessionEngine engine2 = impatient(Duration.ofSeconds(15), new SessionObserver() {
+        SessionEngine engine2 = impatient(Duration.ofSeconds(10), new SessionObserver() {
         });
         CountDownLatch played = new CountDownLatch(1);
         sonos.after = telling("/favourites/radio_one", played);

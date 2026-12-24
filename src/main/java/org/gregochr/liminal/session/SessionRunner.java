@@ -19,7 +19,7 @@ final class SessionRunner {
 
     private static final Duration TRYING = Duration.ofSeconds(60);
 
-    private static final Duration SAVE_WAIT = Duration.ofSeconds(15);
+    private static final Duration SAVE_WAIT = Duration.ofSeconds(10);
 
     /**
      * Starts everything the session still has. Every part is enlisted before the first one runs, so that a quick one
