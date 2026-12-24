@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class StopTest extends EngineFixture {
 
     /** More calls than any start makes, which the first tests here check. */
-    private static final int MOST_CALLS = 48;
+    private static final int MOST_CALLS = 160;
 
     static IntStream points() {
         return IntStream.rangeClosed(1, MOST_CALLS);
@@ -200,7 +200,7 @@ class StopTest extends EngineFixture {
         seconds(5);
 
         assertThat(applied("pause")).containsExactly("pause lounge");
-        assertThat(hue.sent).anyMatch(line -> line.startsWith("DELETE"));
+        assertThat(hue.sent).noneMatch(line -> line.endsWith("/off"));
     }
 
     @Test

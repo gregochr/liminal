@@ -1,0 +1,104 @@
+package org.gregochr.liminal.session;
+
+import org.gregochr.liminal.homecontrol.Contained;
+import org.gregochr.liminal.homecontrol.HueGroup;
+import org.gregochr.liminal.homecontrol.StopSignal;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.Executors;
+
+/** Runs a session's parts, each on its own thread, so that the lights and the music never wait for one another. */
+final class SessionRunner {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SessionRunner.class);
+
+    private static final Duration TRYING = Duration.ofSeconds(60);
+
+    /**
+     * Starts everything the session still has. Every part is enlisted before the first one runs, so that a quick one
+     * cannot make the session look ended while another has yet to begin.
+     *
+     * @param isNew whether it has still to be saved
+     */
+    void start(Session session, boolean isNew) {
+        Calls calls = new Calls(session);
+        Map<String, Runnable> parts = new LinkedHashMap<>();
+        for (HueGroup group : session.plan().hueGroups()) {
+            if (session.state().lights().contains(group.path())) {
+                parts.put(SessionState.light(group.path()), () -> new Lights(session, calls, group).run());
+            }
+        }
+        if (!session.state().rooms().isEmpty()) {
+            parts.put("music", session.plan() instanceof SleepPlan
+                ? () -> new SleepMusic(session, calls).run() : () -> new WakeMusic(session, calls).run());
+        }
+        session.change(now -> now.enlist(parts.size()));
+        StopSignal saved = isNew ? save(session, calls) : null;
+        parts.forEach((name, body) -> spawn(session, name, () -> {
+            if (saved == null || awaitSaved(session, calls, saved)) {
+                body.run();
+            }
+        }));
+    }
+
+    /**
+     * Saves it before its first call. A wake starts without its save if that fails; a sleep waits for it, until the
+     * deadline, with the pushes of missing music.
+     */
+    private StopSignal save(Session session, Calls calls) {
+        Instant deadline = session.saved(record -> record.getDeadline());
+        StopSignal done = session.saveNew(deadline, session.id().kind() == SessionKind.SLEEP);
+        if (session.id().kind() == SessionKind.SLEEP) {
+            spawn(session.ports().spawner(), session.id().musicKey() + " save watch", () -> {
+                if (calls.await(done, TRYING) && !done.stopped() && !session.quiet().stopped()) {
+                    session.alert("Sleep timer still trying", "liminal cannot save your sleep timer yet.");
+                }
+            });
+        }
+        return done;
+    }
+
+    private boolean awaitSaved(Session session, Calls calls, StopSignal saved) {
+        while (!saved.stopped() && !session.halt().stopped()) {
+            if (!calls.await(saved, TRYING)) {
+                return false;
+            }
+        }
+        if (session.id().kind() == SessionKind.SLEEP && !session.stored()) {
+            session.alert("Sleep timer failed", "liminal could not save your sleep timer, and did not start it.");
+            return false;
+        }
+        return !session.halt().stopped();
+    }
+
+    private void spawn(Spawner spawner, String name, Runnable work) {
+        spawner.spawn(name, work);
+    }
+
+    private void spawn(Session session, String name, Runnable body) {
+        spawn(session.ports().spawner(), session.id().musicKey() + " " + name, () -> {
+            Object finished = Contained.call(Executors.callable(body, Boolean.TRUE), LOG, "A session's part failed");
+            if (finished == null) {
+                session.alert("Something went wrong", "liminal failed while running your session.");
+            }
+            // A call of this part's may have landed after the stop's own: so the stop is sent again.
+            if (session.state().stopped() && !session.quiet().stopped()) {
+                stopAgain(session, name);
+            }
+            session.partEnded();
+        });
+    }
+
+    private void stopAgain(Session session, String name) {
+        if (name.startsWith("hue:")) {
+            new Stopping(session).light(HueGroup.parse(name.substring("hue:".length())));
+        } else {
+            new StopRequest().send(session, Stopping.Mode.LIVE, false);
+        }
+    }
+}

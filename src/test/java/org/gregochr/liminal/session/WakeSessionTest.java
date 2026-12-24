@@ -1,6 +1,5 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.model.WakeRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -37,7 +36,6 @@ class WakeSessionTest extends EngineFixture {
         assertThat(light.from).isEqualByComparingTo(BigDecimal.TEN);
         assertThat(light.to).isEqualByComparingTo(BigDecimal.valueOf(40));
         assertThat(light.thenOff).isFalse();
-        assertThat(phases).containsExactly(WakeRun.Phase.RUNNING);
         assertThat(alerts).isEmpty();
     }
 
@@ -79,7 +77,7 @@ class WakeSessionTest extends EngineFixture {
     }
 
     @Test
-    void aSucceededPlayIsGivenTwentySecondsToShowAsPlaying() {
+    void aPlayStillTransitioningIsGivenAMinuteBeforeItIsSentAgain() {
         sonos.after = line -> {
             if (line.contains("favourites")) {
                 sonos.room("lounge").playback = "TRANSITIONING";
@@ -87,7 +85,7 @@ class WakeSessionTest extends EngineFixture {
         };
 
         startWake(wake());
-        seconds(18);
+        seconds(58);
 
         assertThat(applied("play")).hasSize(1);
         seconds(20);
@@ -211,7 +209,6 @@ class WakeSessionTest extends EngineFixture {
         seconds(2);
 
         assertThat(alerts).containsExactly("Wake-up still trying", "Wake-up failed");
-        assertThat(phases).containsExactly(WakeRun.Phase.FAILED);
         assertThat(hue.done).containsExactly("ramp rooms/lamps " + WAKE_KEY);
     }
 
@@ -220,7 +217,7 @@ class WakeSessionTest extends EngineFixture {
         SessionEngine silent = new SessionEngine(ports, (userId, title, body) -> {
             throw new IllegalStateException("push failed");
         }, new SessionObserver() {
-        }, plansOfNothing());
+        }, store);
         engine = silent;
         sonos.fail("favourites/radio_one", FakeApi.Fault.OFFLINE, 6);
 
@@ -228,20 +225,6 @@ class WakeSessionTest extends EngineFixture {
         minutes(3);
 
         assertThat(applied("play")).containsExactly(PLAY);
-    }
-
-    private static SessionPlans plansOfNothing() {
-        return new SessionPlans() {
-            @Override
-            public Optional<SleepPlan> sleep(long userId) {
-                return Optional.empty();
-            }
-
-            @Override
-            public Optional<WakePlan> wake(long alarmId, Instant firedAt) {
-                return Optional.empty();
-            }
-        };
     }
 
     @Test
@@ -254,7 +237,6 @@ class WakeSessionTest extends EngineFixture {
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
         minutes(11);
         assertThat(alerts).contains("Lights did not start");
-        assertThat(phases).containsExactly(WakeRun.Phase.FAILED);
     }
 
     @Test
@@ -278,7 +260,6 @@ class WakeSessionTest extends EngineFixture {
 
         assertThat(hue.done).containsExactly("light rooms/lamps " + start);
         assertThat(applied("ramp ")).isEmpty();
-        assertThat(phases).containsExactly(WakeRun.Phase.RUNNING);
     }
 
     @Test
@@ -289,7 +270,6 @@ class WakeSessionTest extends EngineFixture {
         minutes(11);
 
         assertThat(alerts).containsExactly("Lights did not start");
-        assertThat(phases).containsExactly(WakeRun.Phase.FAILED);
     }
 
     @Test

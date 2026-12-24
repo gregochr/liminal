@@ -22,6 +22,10 @@ class RampOutcomeTest extends EngineFixture {
         minutes(1);
     }
 
+    private static String leftAlone(SessionKind kind) {
+        return kind == SessionKind.SLEEP ? "Fade ended early" : "Wake-up left alone";
+    }
+
     private long rampPosts(FakeApi fake) {
         return fake.sent.stream().filter(line -> line.startsWith("POST") && line.endsWith("/ramp")).count();
     }
@@ -45,13 +49,30 @@ class RampOutcomeTest extends EngineFixture {
     }
 
     @Test
-    void aWakesMusicPausedByAnybodyElseIsPushed() {
+    void aWakesMusicStoppedWithNobodyNamedIsStartedAgainOnce() {
         running(SessionKind.WAKE);
+        sonos.room("lounge").playback = "PAUSED";
+        sonos.room("bed1").playback = "PAUSED";
 
         sonos.cancel(LOUNGE, "paused");
         minutes(1);
 
-        assertThat(alerts).containsExactly("Wake music paused");
+        assertThat(alerts).containsExactly("Wake-up music restarted");
+        assertThat(applied("play")).hasSize(2);
+        assertThat(rampPosts(sonos)).isEqualTo(2);
+    }
+
+    @Test
+    void aWakeAPersonPausedIsOver() {
+        running(SessionKind.WAKE);
+        sonos.room("lounge").playback = "PAUSED";
+        sonos.room("bed1").playback = "PAUSED";
+
+        sonos.cancelBy(LOUNGE, "paused", "deck-1");
+        minutes(30);
+
+        assertThat(alerts).isEmpty();
+        assertThat(applied("play")).hasSize(1);
         assertThat(rampPosts(sonos)).isEqualTo(1);
     }
 
@@ -123,9 +144,9 @@ class RampOutcomeTest extends EngineFixture {
         sonos.endRamp(LOUNGE, "failed", null);
         minutes(1);
         sonos.endRamp(LOUNGE, "failed", null);
-        sonos.fail(path, FakeApi.Fault.OFFLINE, 100);
+        sonos.fail(path, FakeApi.Fault.OFFLINE, 10_000);
 
-        minutes(32);
+        minutes(65);
 
         assertThat(alerts).containsExactly("Fade did not finish");
     }
@@ -152,30 +173,28 @@ class RampOutcomeTest extends EngineFixture {
         minutes(60);
 
         assertThat(sonos.sent).isEqualTo(before);
-        assertThat(alerts).containsExactly("Fade ended early");
+        assertThat(alerts).containsExactly(leftAlone(kind));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"SLEEP", "WAKE"})
-    void aRoomTakenAwayBetweenTheSecondFailureAndTheEndMeansNoPauseOrVolume(SessionKind kind) {
-        running(kind);
+    @Test
+    void aChosenRoomThatLeftTheGroupIsStillPausedAtTheEnd() {
+        running(SessionKind.SLEEP);
         sonos.endRamp(LOUNGE, "failed", null);
         minutes(1);
         sonos.endRamp(LOUNGE, "failed", null);
         minutes(1);
-        List<String> before = List.copyOf(sonos.sent);
         sonos.group("lounge");
 
         minutes(60);
 
-        assertThat(sonos.sent).isEqualTo(before);
-        assertThat(alerts).containsExactly("Fade ended early");
+        assertThat(applied("pause")).containsExactly("pause lounge", "pause bed1");
+        assertThat(alerts).isEmpty();
     }
 
     @Test
     void aFailedLightFadeLeavesTheMusicAlone() {
         running(SessionKind.SLEEP);
-        hue.endRamp(LAMPS, "cancelled", "external-change");
+        hue.endRamp(LAMPS, "failed", null);
         minutes(1);
 
         assertThat(rampPosts(hue)).isEqualTo(2);
@@ -202,7 +221,7 @@ class RampOutcomeTest extends EngineFixture {
         sonos.ramps.get(LOUNGE).failures = 5;
         seconds(10);
 
-        assertThat(alerts).containsExactly("Fade struggling", "Fade struggling");
+        assertThat(alerts).containsExactly("Fade struggling", "Fade recovered", "Fade struggling");
     }
 
     @ParameterizedTest
@@ -220,10 +239,13 @@ class RampOutcomeTest extends EngineFixture {
         minutes(1);
         assertThat(rampPosts(sonos)).isEqualTo(1);
         sonos.listed = true;
-        sonos.room("lounge").online = false;
-        minutes(1);
-        assertThat(rampPosts(sonos)).isEqualTo(1);
-        sonos.room("lounge").online = true;
+        if (kind == SessionKind.SLEEP) {
+            // A wake would carry on in the room that is left.
+            sonos.room("lounge").online = false;
+            minutes(1);
+            assertThat(rampPosts(sonos)).isEqualTo(1);
+            sonos.room("lounge").online = true;
+        }
         minutes(1);
 
         FakeRamp again = sonos.ramps.get(LOUNGE);
@@ -259,7 +281,7 @@ class RampOutcomeTest extends EngineFixture {
         minutes(60);
 
         assertThat(sonos.sent).isEqualTo(before);
-        assertThat(alerts).containsExactly("Fade ended early");
+        assertThat(alerts).containsExactly(leftAlone(kind));
     }
 
     @Test
@@ -268,6 +290,7 @@ class RampOutcomeTest extends EngineFixture {
         sonos.restart();
         sonos.playing("radio_one", 25, "lounge", "bed1");
         sonos.room("lounge").playback = "STOPPED";
+        sonos.room("bed1").playback = "STOPPED";
 
         minutes(2);
 
@@ -281,12 +304,13 @@ class RampOutcomeTest extends EngineFixture {
         sonos.restart();
         minutes(1);
         sonos.room("lounge").playback = "PAUSED";
+        sonos.room("bed1").playback = "PAUSED";
         sonos.cancel(LOUNGE, "paused");
 
         minutes(1);
 
         assertThat(applied("play")).hasSize(2);
-        assertThat(alerts).isEmpty();
+        assertThat(alerts).containsExactly("Wake-up music restarted");
     }
 
     @Test
@@ -296,10 +320,10 @@ class RampOutcomeTest extends EngineFixture {
         sonos.listed = false;
 
         minutes(38);
-        assertThat(alerts).isEmpty();
-        minutes(3);
+        assertThat(alerts).containsExactly("Fade did not start", "Cannot check the music");
+        minutes(35);
 
-        assertThat(alerts).containsExactly("Fade ended early");
+        assertThat(alerts).containsExactly("Fade did not start", "Cannot check the music", "Fade did not finish");
     }
 
     @ParameterizedTest
@@ -321,14 +345,13 @@ class RampOutcomeTest extends EngineFixture {
     }
 
     @Test
-    void aForgottenCommandWithNoFadeEndsTheTracking() {
+    void aForgottenCommandWithNoFadeIsPostedAgain() {
         running(SessionKind.SLEEP);
         sonos.forget(LOUNGE);
         seconds(60);
-        assertThat(sim.alive()).hasSize(2);
+        assertThat(rampPosts(sonos)).isEqualTo(1);
         seconds(60);
 
-        assertThat(sim.alive()).hasSize(1);
-        assertThat(rampPosts(sonos)).isEqualTo(1);
+        assertThat(rampPosts(sonos)).isEqualTo(2);
     }
 }

@@ -2,52 +2,51 @@ package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
-import org.gregochr.liminal.model.WakeRun;
+import org.gregochr.liminal.model.SavedSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
-import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
-/**
- * One sleep or one wake while it lives. It is stopped by a person, which sends the stop calls, or dropped, by a newer
- * session or a shutdown, after which it sends nothing.
- */
+/** One sleep or one wake: its plan, its one changing state, what is saved of it and what it tells. */
 final class Session {
 
     private static final Logger LOG = LoggerFactory.getLogger(Session.class);
 
     private final SessionId id;
     private final SessionPlan plan;
-    private final Tell tell;
-    private final StopSignal ended = new StopSignal();
-    private final StopSignal quiet = new StopSignal();
-    private final AtomicReference<List<String>> rooms;
+    private final SessionContext context;
+    private final AtomicReference<SessionState> state;
+    private final SavedSession saved;
     private final AtomicReference<SessionView> view;
-    private final AtomicInteger working = new AtomicInteger();
-    private final AtomicInteger starting = new AtomicInteger();
-    private final AtomicReference<Consumer<WakeRun.Phase>> whenStarted = new AtomicReference<>(ignored -> { });
-    private final Map<String, StopCalls.Target> targets = new ConcurrentHashMap<>();
+    private final Outbox news;
+    private final Outbox saves;
+    private final StopSignal halt = new StopSignal();
+    private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
-    private volatile boolean adopted;
-    private volatile boolean startFailed;
-    private volatile Instant finishedAt;
+    private final List<Session> predecessors = new CopyOnWriteArrayList<>();
+    private volatile boolean abandoned;
+    private volatile boolean persisted;
 
-    Session(SessionId id, SessionPlan plan, Tell tell) {
+    Session(SessionId id, SessionPlan plan, SavedSession saved, SessionContext context) {
         this.id = id;
         this.plan = plan;
-        this.tell = tell;
-        this.rooms = new AtomicReference<>(plan.rooms());
+        this.saved = saved;
+        this.context = context;
+        this.state = new AtomicReference<>(SessionState.of(plan.rooms(),
+            plan.hueGroups().stream().map(group -> group.path()).toList()));
         this.view = new AtomicReference<>(new SessionView(id, plan.userId(), null, null, null, 0));
+        this.news = new Outbox(context.ports().spawner(), id.key() + " news");
+        this.saves = new Outbox(context.ports().spawner(), id.key() + " saves");
     }
 
     SessionId id() {
@@ -58,33 +57,26 @@ final class Session {
         return plan;
     }
 
-    Tell tell() {
-        return tell;
+    SessionContext context() {
+        return context;
     }
 
-    void alert(String title, String body) {
-        tell.alert(plan.userId(), title, body);
+    SessionPorts ports() {
+        return context.ports();
     }
 
-    /** Tells the user, once, that something could not be stopped, however many threads find that. */
-    void couldNotStop(String what) {
-        if (notStopped.add(what)) {
-            alert("Could not stop", "liminal could not stop " + what + ". Please check it.");
-        }
+    SessionState state() {
+        return state.get();
     }
 
-    /** Whether it was made again from a service's state, rather than started in this run. */
-    boolean adopted() {
-        return adopted;
+    /** Changes the state in one step, and returns what it was before. */
+    SessionState change(UnaryOperator<SessionState> change) {
+        return state.getAndUpdate(change);
     }
 
-    void markAdopted() {
-        adopted = true;
-    }
-
-    /** Signalled once the session is to do no more of its own work. */
-    StopSignal ended() {
-        return ended;
+    /** Signalled once no part has anything of its own left to do. */
+    StopSignal halt() {
+        return halt;
     }
 
     /** Signalled once the session is to send nothing at all. */
@@ -92,57 +84,46 @@ final class Session {
         return quiet;
     }
 
-    boolean over() {
-        return ended.stopped();
+    /** Sessions that had some of this one's rooms, whose calls on the wire it waits for. */
+    List<Session> predecessors() {
+        return predecessors;
     }
 
-    /** Whether a person stopped it, so whoever just made a call must send the stop calls again. */
-    boolean toBeStopped() {
-        return ended.stopped() && !quiet.stopped();
-    }
-
-    void stop() {
-        ended.stop();
+    /** For a shutdown: nothing is sent and nothing more is saved, so that it is all found again. */
+    void abandon() {
+        abandoned = true;
+        drop();
     }
 
     void drop() {
+        change(SessionState::drop);
         quiet.stop();
-        ended.stop();
+        halt.stop();
     }
 
-    /** A newer session takes its place: it sends nothing more, and its run is not to be taken up again. */
-    void supersede() {
-        boolean unfinished = starting.get() > 0 && !over();
-        drop();
-        if (unfinished) {
-            record(WakeRun.Phase.SUPERSEDED);
+    /** Sends a push on a thread of its own. Nothing but "could not stop" is said once a person has stopped it. */
+    void alert(String title, String body) {
+        SessionState now = state.get();
+        if (!now.stopped() && !now.dropped()) {
+            context.alert(plan.userId(), title, body);
         }
     }
 
-    /** What a stop of this session sends, one for each room or group it has touched. */
-    Collection<StopCalls.Target> targets() {
-        return targets.values();
-    }
-
-    StopCalls.Target target(String name) {
-        return targets.get(name);
-    }
-
-    void target(String resource, StopCalls.Target target) {
-        targets.put(resource, target);
-    }
-
-    /** The rooms the music is meant to be in, the coordinator first. */
-    List<String> rooms() {
-        return rooms.get();
-    }
-
-    void use(List<String> inUse) {
-        rooms.set(List.copyOf(inUse));
+    /** Tells the user, once, that something could not be stopped, however many find that. */
+    void couldNotStop(String what) {
+        if (notStopped.add(what)) {
+            context.alert(plan.userId(), "Could not stop",
+                "liminal could not stop " + what + ". Please check it.");
+        }
     }
 
     SessionView view() {
         return view.get();
+    }
+
+    /** Tells the screens, in order and on their own thread. */
+    void tell(Consumer<SessionObserver> what) {
+        news.add(() -> what.accept(context.observer()));
     }
 
     /** Changes what the screens show, telling them only if it did change. */
@@ -150,46 +131,121 @@ final class Session {
         SessionView before = view.getAndUpdate(change);
         SessionView after = view.get();
         if (!after.equals(before)) {
-            tell.screens(screens -> screens.progress(after));
+            tell(screens -> screens.progress(after));
         }
     }
 
-    boolean working() {
-        return working.get() > 0;
-    }
-
-    /** When its last piece of work ended, or null if it never has. */
-    Instant finishedAt() {
-        return finishedAt;
-    }
-
-    /** Sets what hears how getting going went: running, failed or superseded. */
-    void whenStarted(Consumer<WakeRun.Phase> listener) {
-        whenStarted.set(listener);
-    }
-
-    void enlist() {
-        working.incrementAndGet();
-        starting.incrementAndGet();
-    }
-
-    /** A part has got going, or has given up trying. */
-    void partStarted(boolean well) {
-        startFailed |= !well;
-        if (starting.decrementAndGet() == 0 && !over()) {
-            record(startFailed ? WakeRun.Phase.FAILED : WakeRun.Phase.RUNNING);
+    /** A part is over; the last one to be so ends the session. */
+    void partEnded() {
+        Instant now = ports().now();
+        SessionState before = change(current -> current.partEnded(now));
+        if (before.parts() == 1) {
+            remember(record -> record.setEndedAt(now));
+            tell(screens -> screens.ended(view.get()));
         }
     }
 
-    private void record(WakeRun.Phase phase) {
-        Contained.call(Executors.callable(() -> whenStarted.get().accept(phase)), LOG,
-            "Recording how a session started failed");
+    /** What is saved of it, as it now stands. */
+    SavedSession record() {
+        SessionState now = state.get();
+        synchronized (saved) {
+            SavedSession copy = saved.toBuilder().build();
+            copy.setPlayed(String.join(",", now.played()));
+            copy.setRooms(String.join(",", now.rooms()));
+            copy.setLights(String.join(",", now.lights()));
+            return copy;
+        }
     }
 
-    void partEnded(Instant now) {
-        if (working.decrementAndGet() == 0) {
-            finishedAt = now;
-            tell.screens(screens -> screens.ended(view.get()));
+    /** Changes what is saved of it, and saves that, on the saving thread. */
+    void remember(Consumer<SavedSession> change) {
+        synchronized (saved) {
+            change.accept(saved);
         }
+        save();
+    }
+
+    void save() {
+        if (!abandoned) {
+            saves.add(() -> Contained.call(Executors.callable(this::write, Boolean.TRUE), LOG,
+                "A session could not be saved"));
+        }
+    }
+
+    /** Whether it has been saved at least once. */
+    boolean stored() {
+        return persisted;
+    }
+
+    /** It is in the database already, having been read from there. */
+    void persisted() {
+        persisted = true;
+    }
+
+    /** Only ever run on the saving thread, or before it has anything to do. */
+    private void write() {
+        if (persisted) {
+            context.store().update(record());
+        } else {
+            context.store().add(record());
+            persisted = true;
+        }
+    }
+
+    /** A time out of what is saved of it. */
+    <T> T saved(Function<SavedSession, T> what) {
+        synchronized (saved) {
+            return what.apply(saved);
+        }
+    }
+
+    /**
+     * Saves it for the first time, trying again until the deadline.
+     *
+     * @return signalled once it has been saved or given up on
+     */
+    StopSignal saveNew(Instant deadline, boolean insist) {
+        StopSignal done = new StopSignal();
+        saves.add(() -> {
+            boolean written = attempt();
+            if (!written && !insist) {
+                done.stop();
+            }
+            while (!written && ports().now().isBefore(deadline) && pause()) {
+                written = attempt();
+            }
+            done.stop();
+        });
+        return done;
+    }
+
+    private boolean attempt() {
+        return Boolean.TRUE.equals(Contained.call(Executors.callable(this::write, Boolean.TRUE), LOG,
+            "A session could not be saved; it is tried again"));
+    }
+
+    private boolean pause() {
+        try {
+            ports().pause().await(quiet, Fade.RETRY);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return !quiet.stopped();
+    }
+
+    /** The rooms still this session's, the coordinator first. */
+    List<String> roomsHeld() {
+        return state.get().rooms();
+    }
+
+    /** The favourite its music is: for a sleep that found music already playing, what that was. */
+    String favourite() {
+        return saved(SavedSession::getFavourite);
+    }
+
+    /** When its music first played, or null. */
+    Instant musicStartedAt() {
+        return saved(SavedSession::getMusicStartedAt);
     }
 }

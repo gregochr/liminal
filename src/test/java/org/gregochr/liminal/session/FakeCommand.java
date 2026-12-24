@@ -10,6 +10,7 @@ final class FakeCommand {
     String resource;
     String status = "running";
     String cancelReason;
+    String byCommandId;
     Instant doneAt;
     Runnable effect;
     boolean fails;

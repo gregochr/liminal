@@ -1,20 +1,56 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.HueGroup;
+
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** The sessions there are: one for each owner and kind, and one in each room. */
+/** The sessions there are. No room and no light is ever two sessions' at once. */
 final class Registry {
+
+    /** How long after a session ended a stop still pauses the music it left playing. */
+    static final Duration STILL_STOPPABLE = Duration.ofHours(1);
 
     private final List<Session> sessions = new ArrayList<>();
 
-    /** Adds a session, ending any older one in its rooms; the older one sends nothing more. */
-    void add(Session session) {
-        List<Session> replaced = sessions.stream().filter(other -> clash(other, session)).toList();
-        sessions.removeAll(replaced);
+    /**
+     * What a newer session took from an older one.
+     *
+     * @param older the session that lost something
+     * @param rooms whether rooms were among it
+     */
+    record Taken(Session older, boolean rooms) {
+    }
+
+    /** Adds a session, which takes the rooms and lights it names from every other. */
+    List<Taken> add(Session session) {
+        List<String> rooms = session.roomsHeld();
+        List<String> lights = session.state().lights();
+        List<Taken> taken = new ArrayList<>();
+        for (Session other : sessions) {
+            SessionState before = other.state();
+            boolean sharedRooms = before.rooms().stream().anyMatch(rooms::contains);
+            if (sharedRooms || before.lights().stream().anyMatch(lights::contains)) {
+                other.change(now -> now.take(rooms, lights));
+                session.predecessors().add(other);
+                taken.add(new Taken(other, sharedRooms));
+            }
+        }
         sessions.add(session);
-        replaced.forEach(Session::supersede);
+        return taken;
+    }
+
+    /** Adds a session read back from the database, which takes nothing: what a later one holds stays that one's. */
+    void addOlder(Session session) {
+        for (Session other : sessions) {
+            List<String> rooms = other.roomsHeld();
+            List<String> lights = other.state().lights();
+            session.change(now -> now.take(rooms, lights));
+        }
+        sessions.add(session);
     }
 
     Optional<Session> find(SessionId id) {
@@ -30,17 +66,12 @@ final class Registry {
         return List.copyOf(sessions);
     }
 
-    /**
-     * Whether a session being made again from a service's state has lost its place: to one started in this run, or to
-     * one that started later.
-     */
-    boolean taken(Session session) {
-        return sessions.stream().anyMatch(other -> clash(other, session)
-            && (!other.adopted() || other.id().startedAt() > session.id().startedAt()));
-    }
-
-    private static boolean clash(Session one, Session other) {
-        boolean sameOwner = one.id().kind() == other.id().kind() && one.id().ownerId() == other.id().ownerId();
-        return sameOwner || one.plan().rooms().stream().anyMatch(other.plan().rooms()::contains);
+    /** Forgets the sessions that ended too long ago to be stopped. */
+    void forget(Instant now) {
+        sessions.removeIf(session -> {
+            SessionState state = session.state();
+            return !state.running() && state.endedAt() != null
+                && !now.isBefore(state.endedAt().plus(STILL_STOPPABLE));
+        });
     }
 }

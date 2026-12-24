@@ -1,6 +1,5 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.model.WakeRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -37,7 +36,7 @@ class EdgeTest extends EngineFixture {
     }
 
     @Test
-    void aFadeEndedBeforeItWasEverSeenIsPostedForWhatIsLeftOfItsTime() {
+    void aFadeEndedBeforeItWasEverSeenIsPostedAsItWouldStandNow() {
         startSleep(sleep());
         seconds(1);
         sonos.endRamp(LOUNGE, "failed", null);
@@ -45,7 +44,8 @@ class EdgeTest extends EngineFixture {
         minutes(1);
 
         assertThat(posts(sonos, "/ramp")).isEqualTo(2);
-        assertThat(sonos.ramps.get(LOUNGE).durationMs).isBetween(1_770_000L, 1_790_000L);
+        // Posted again it is where it would have been: the same start and length.
+        assertThat(sonos.ramps.get(LOUNGE).startAt).isEqualTo(NOW);
         assertThat(sonos.ramps.get(LOUNGE).key).isEqualTo(SLEEP_KEY);
     }
 
@@ -79,7 +79,7 @@ class EdgeTest extends EngineFixture {
         sonos.cancel(LOUNGE, "paused");
         minutes(1);
 
-        assertThat(alerts).containsExactly("Wake music paused");
+        assertThat(alerts).containsExactly("Wake-up music restarted");
     }
 
     @Test
@@ -87,6 +87,7 @@ class EdgeTest extends EngineFixture {
         running(SessionKind.WAKE);
         sonos.restart();
         sonos.room("lounge").playback = "STOPPED";
+        sonos.room("bed1").playback = "STOPPED";
         sonos.fail("favourites/radio_one", FakeApi.Fault.OFFLINE, 100);
 
         minutes(15);
@@ -116,9 +117,9 @@ class EdgeTest extends EngineFixture {
         failTwice();
         sonos.down = true;
 
-        minutes(41);
+        minutes(75);
 
-        assertThat(alerts).containsExactly("Fade ended early");
+        assertThat(alerts).containsExactly("Cannot check the music", "Fade did not finish");
     }
 
     @ParameterizedTest
@@ -176,7 +177,6 @@ class EdgeTest extends EngineFixture {
 
         assertThat(posts(sonos, "/unmute")).isEqualTo(1);
         assertThat(applied("play")).isEmpty();
-        assertThat(phases).isEmpty();
     }
 
     @Test
@@ -200,8 +200,13 @@ class EdgeTest extends EngineFixture {
     void aPauseThatIsNotTakenHasLandedIfTheRoomIsSilent(FakeApi.Fault fault) {
         running(SessionKind.SLEEP);
         sonos.cancel(LOUNGE, "deleted");
-        sonos.room("lounge").playback = "STOPPED";
         sonos.fail("/pause", fault, 100);
+        sonos.before = line -> {
+            if (line.endsWith("/pause")) {
+                sonos.room("lounge").playback = "STOPPED";
+                sonos.room("bed1").playback = "STOPPED";
+            }
+        };
 
         engine.stopSleep(USER);
         minutes(2);
@@ -276,7 +281,7 @@ class EdgeTest extends EngineFixture {
                 throw new IllegalStateException("no follower");
             }
             return sonos.followed();
-        }, sim.clock, sim, sim);
+        }, sim.clock, ports.nanos(), sim, sim);
         engine = engine();
 
         startSleep(sleep());
@@ -289,7 +294,7 @@ class EdgeTest extends EngineFixture {
     @Test
     void anInterruptedWaitSendsNothingMore() {
         AtomicInteger waits = new AtomicInteger();
-        ports = new SessionPorts(ports.sonos(), ports.hue(), ports.followed(), sim.clock, (signal, delay) -> {
+        ports = new SessionPorts(ports.sonos(), ports.hue(), ports.followed(), sim.clock, ports.nanos(), (signal, delay) -> {
             if (waits.getAndIncrement() == 0) {
                 throw new InterruptedException();
             }
@@ -307,17 +312,7 @@ class EdgeTest extends EngineFixture {
     @Test
     void anObserverNeedHearNothing() {
         engine = new SessionEngine(ports, (userId, title, body) -> alerts.add(title), new SessionObserver() {
-        }, new SessionPlans() {
-            @Override
-            public java.util.Optional<SleepPlan> sleep(long userId) {
-                return java.util.Optional.empty();
-            }
-
-            @Override
-            public java.util.Optional<WakePlan> wake(long alarmId, java.time.Instant firedAt) {
-                return java.util.Optional.empty();
-            }
-        });
+        }, store);
         sonos.room("lounge").online = false;
         sonos.room("bed1").online = false;
 
@@ -325,7 +320,6 @@ class EdgeTest extends EngineFixture {
         minutes(45);
 
         assertThat(sim.alive()).isEmpty();
-        assertThat(phases).doesNotContain(WakeRun.Phase.RUNNING);
     }
 
     @Test

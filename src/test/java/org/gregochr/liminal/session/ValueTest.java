@@ -2,7 +2,6 @@ package org.gregochr.liminal.session;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
@@ -23,20 +22,6 @@ class ValueTest {
 
         assertThat(List.of(sleep.musicKey(), sleep.lightsKey(), wake.musicKey(), wake.lightsKey()))
             .containsExactly("sleep-3-100", "dusk-3-100", "wake-7-200", "wake-7-200");
-    }
-
-    @ParameterizedTest
-    @CsvSource({"SONOS,sleep-3-100,SLEEP,3,100", "HUE,dusk-3-100,SLEEP,3,100", "SONOS,wake-7-200,WAKE,7,200",
-        "HUE,wake-7-200,WAKE,7,200"})
-    void aKeyOfLiminalsIsReadBack(ServiceKind service, String key, SessionKind kind, long owner, long start) {
-        assertThat(SessionId.parse(service, key)).contains(new SessionId(kind, owner, start));
-    }
-
-    @ParameterizedTest
-    @CsvSource({"SONOS,dusk-3-100", "HUE,sleep-3-100", "HUE,cinelight-3-100", "HUE,wake-7", "HUE,wake-a-200",
-        "HUE,xwake-7-200", "HUE,wake-7-200x", "HUE,"})
-    void anythingElseIsNotLiminals(ServiceKind service, String key) {
-        assertThat(SessionId.parse(service, key)).isEmpty();
     }
 
     @ParameterizedTest

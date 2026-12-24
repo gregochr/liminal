@@ -51,9 +51,10 @@ class LateStopTest extends EngineFixture {
 
     @Test
     void aWakesIdentityIsItsAlarmAndWhenItWasDue() {
-        SessionId id = engine.startWake(wake(), NOW.plus(Duration.ofMinutes(10)), phases::add);
+        startWake(wake());
+        seconds(1);
 
-        assertThat(id).isEqualTo(SessionId.wake(ALARM, NOW));
+        assertThat(store.saved).containsOnlyKeys(SessionId.wake(ALARM, NOW).musicKey());
     }
 
     @Test
@@ -82,7 +83,7 @@ class LateStopTest extends EngineFixture {
         engine.shutdown();
         minutes(10);
         engine = engine();
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         seconds(10);
         sonos.endRamp(LOUNGE, "failed", null);
         minutes(1);
@@ -102,7 +103,7 @@ class LateStopTest extends EngineFixture {
         seconds(1);
         engine = engine();
 
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         minutes(1);
         engine.stopWake(ALARM);
         minutes(1);

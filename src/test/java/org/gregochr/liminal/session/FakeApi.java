@@ -92,7 +92,12 @@ abstract class FakeApi implements AutoCloseable {
         ramps.clear();
     }
 
+    private FollowedState heard;
+
     synchronized FollowedState followed() {
+        if (down && heard != null) {
+            return heard;
+        }
         settle();
         Map<String, ResourceState> resources = new LinkedHashMap<>();
         if (listed) {
@@ -100,7 +105,8 @@ abstract class FakeApi implements AutoCloseable {
                 resources.put(path, new ResourceState(reported(path), pending(path), member(path)));
             }
         }
-        return new FollowedState("epoch-" + epoch, resources);
+        heard = new FollowedState("epoch-" + epoch, resources);
+        return heard;
     }
 
     abstract List<String> resources();
@@ -109,6 +115,11 @@ abstract class FakeApi implements AutoCloseable {
 
     /** What a command does once it runs, or null if the path is not one of this service's. */
     abstract Runnable command(String method, String resource, String rest, JsonNode body);
+
+    /** What the service turns away at the door, or null to take it. */
+    Answer refuse(String method, String resource, String rest, JsonNode body) {
+        return null;
+    }
 
     /** Whether a command waiting over 5 seconds is dropped. */
     boolean relative(String rest) {
@@ -157,6 +168,13 @@ abstract class FakeApi implements AutoCloseable {
 
     synchronized void cancel(String resource, String reason) {
         endRamp(resource, "cancelled", reason);
+    }
+
+    /** Cancels a ramp as another client's command would, which the outcome names. */
+    synchronized void cancelBy(String resource, String reason, String byCommandId) {
+        FakeRamp ramp = ramps.get(resource);
+        endRamp(resource, "cancelled", reason);
+        commands.get(ramp.commandId).byCommandId = byCommandId;
     }
 
     private void finish(String commandId, String status, String reason) {
@@ -217,6 +235,10 @@ abstract class FakeApi implements AutoCloseable {
         Fail fail = take(faults, path);
         if (fail != null && fail.fault != Fault.FAILS && fail.fault != Fault.LOST) {
             return Answer.refusal(fail.fault);
+        }
+        Answer refused = refuse(request.method(), resource, rest, json(request.body()));
+        if (refused != null) {
+            return refused;
         }
         if ("DELETE".equals(request.method())) {
             return delete(resource, request.query());
@@ -284,6 +306,9 @@ abstract class FakeApi implements AutoCloseable {
         FakeRamp ramp = ramps.get(resource);
         if (ramp == null || query != null && !query.equals("rampKey=" + ramp.key)) {
             return Answer.problem(404, false, "not-found", "no-ramp");
+        }
+        if (ramp.thenOff && !ramp.endAt().minusSeconds(2).isAfter(sim.clock.instant())) {
+            return Answer.problem(409, false, "conflict", "ramp-ending");
         }
         FakeCommand command = commands.get(ramp.commandId);
         cancel(resource, "deleted");

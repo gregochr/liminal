@@ -1,12 +1,15 @@
 package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.RampRequest;
+import org.gregochr.liminal.homecontrol.Reported;
 import org.gregochr.liminal.homecontrol.ServiceState;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** A sleep's music: it is playing in the chosen rooms, or is started there, and then faded to a pause. */
@@ -14,75 +17,176 @@ final class SleepMusic {
 
     private static final Duration TO_PLAY = Duration.ofSeconds(20);
 
+    private static final Duration TO_TRANSITION = Duration.ofSeconds(60);
+
     private static final Duration POLL = Duration.ofSeconds(2);
+
+    private static final Duration UNPOSTED = Duration.ofSeconds(60);
 
     private final Session session;
     private final Calls calls;
     private final SleepPlan plan;
+    private final List<String> mine;
+    private final Map<String, Integer> seen = new HashMap<>();
+    private boolean regrouped;
 
-    SleepMusic(Session session, Calls calls, SleepPlan plan) {
+    SleepMusic(Session session, Calls calls) {
         this.session = session;
         this.calls = calls;
-        this.plan = plan;
+        this.plan = (SleepPlan) session.plan();
+        this.mine = session.roomsHeld();
     }
 
     void run() {
-        Optional<ServiceState> fresh = calls.ports().sonos().state();
-        if (session.over()) {
+        Instant end = session.saved(record -> record.getEndsAt());
+        if (session.musicStartedAt() == null && calls.now().isBefore(end) && !start()) {
             return;
         }
-        List<String> use = fresh.map(state -> Rooms.onlineOf(state, plan.rooms())).orElse(plan.rooms());
+        follow(end);
+    }
+
+    private boolean unchanged() {
+        return !mine.isEmpty() && mine.equals(session.roomsHeld())
+            && session.state().mayAct(SessionState.music(mine.get(0)));
+    }
+
+    private boolean start() {
+        Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), mine.stream().map(Rooms::path).toList());
+        if (!unchanged()) {
+            return false;
+        }
+        List<String> use = fresh.map(state -> Rooms.onlineOf(state, mine)).orElse(mine);
         if (use.isEmpty()) {
-            failed("no room is online");
-            return;
+            return failed("no room is online");
         }
-        session.use(use);
-        if (fresh.filter(this::playingThere).isEmpty() && !play()) {
-            return;
+        use.forEach(room -> session.change(now -> now.playing(room)));
+        boolean already = fresh.filter(state -> playingThere(state, use)).isPresent();
+        if (already) {
+            // What is playing is what this sleep fades and pauses.
+            String playing = Rooms.reported(fresh.orElseThrow(), use.get(0)).map(Reported::favourite).orElse(null);
+            session.remember(record -> record.setFavourite(playing));
+        } else if (!play(fresh.orElse(null), use)) {
+            return false;
         }
-        fade().run(calls.now().plus(RampRunner.PATIENCE), session::partStarted);
+        Instant now = calls.now();
+        session.remember(record -> record.setMusicStartedAt(now));
+        return true;
     }
 
-    /** The fade, to post or to take up again. */
-    RampRunner fade() {
-        RampRequest request = new RampRequest(session.id().musicKey(), plan.curve(), null, BigDecimal.ZERO, null,
-            null, Duration.ofMinutes(plan.minutes()).toMillis(), null, true);
-        return new RampRunner(session, calls, new MusicSide(session, calls.ports(), () -> true), request);
-    }
-
-    private boolean playingThere(ServiceState state) {
-        String coordinator = session.rooms().get(0);
-        return Rooms.playing(state, coordinator) && Rooms.grouped(state, coordinator, session.rooms());
+    private boolean playingThere(ServiceState state, List<String> use) {
+        String lead = use.get(0);
+        return Rooms.playing(state, lead) && Rooms.ours(state, lead, mine)
+            && Rooms.group(state, lead).containsAll(use);
     }
 
     /** Starts the favourite, once: a person is there to try again. */
-    private boolean play() {
-        List<String> use = session.rooms();
-        Reply reply = calls.send(session, calls.ports().sonos(), Rooms.path(use.get(0)),
-            () -> calls.ports().sonos().playFavourite(use.get(0), plan.favourite(), use.subList(1, use.size()), null));
+    private boolean play(ServiceState state, List<String> use) {
+        String lead = use.get(0);
+        // A room that has dropped out of our group would be told to leave, which fails: then nothing is regrouped.
+        boolean stuck = state != null && Rooms.ours(state, lead, mine)
+            && Rooms.group(state, lead).stream().anyMatch(member -> !Rooms.online(state, member));
+        List<String> members = stuck ? null : use.subList(1, use.size());
+        Reply reply = calls.send(SessionState.music(lead), calls.ports().sonos(), Rooms.path(lead),
+            () -> calls.ports().sonos().playFavourite(lead, plan.favourite(), members, null));
         if (reply.outcome() == Reply.Outcome.ENDED) {
             return false;
         }
-        if (reply.outcome() == Reply.Outcome.FAILED) {
-            return failed(reply.reason());
-        }
-        Instant giveUp = calls.now().plus(TO_PLAY);
-        while (calls.ports().sonos().state().filter(this::playingThere).isEmpty()) {
-            if (!calls.now().isBefore(giveUp)) {
+        return reply.outcome() == Reply.Outcome.FAILED ? failed(reply.reason()) : awaitPlaying(use);
+    }
+
+    private boolean awaitPlaying(List<String> use) {
+        Instant since = calls.tick();
+        while (unchanged()) {
+            Optional<ServiceState> fresh = calls.ports().sonos().state();
+            if (fresh.filter(state -> playingThere(state, use)
+                    && Rooms.favourite(state, use.get(0), plan.favourite())).isPresent()) {
+                return true;
+            }
+            boolean coming = fresh.filter(state -> Rooms.transitioning(state, use.get(0))
+                && Rooms.favourite(state, use.get(0), plan.favourite())).isPresent();
+            if (calls.since(since).compareTo(coming ? TO_TRANSITION : TO_PLAY) >= 0) {
                 return failed("it did not start playing");
             }
-            if (!calls.rest(session, POLL)) {
+            if (!calls.rest(POLL)) {
                 return false;
             }
         }
-        return !session.over();
+        return false;
     }
 
     private boolean failed(String reason) {
-        if (!session.over()) {
-            session.tell().screens(screens -> screens.failed(session.view(), reason));
-            session.partStarted(false);
+        if (unchanged()) {
+            SessionView view = session.view();
+            session.tell(screens -> screens.failed(view, reason));
         }
         return false;
+    }
+
+    private void follow(Instant end) {
+        String lead = Rooms.lead(calls.ports().sonos().state(), mine, session.id().musicKey());
+        Fade fade = fade(lead);
+        Silence silence = new Silence(session, "the music");
+        boolean again = false;
+        boolean broken = false;
+        while (unchanged()) {
+            if (!broken) {
+                Fade.Status status = fade.tick(() -> calls.now().isBefore(end) && chosen(lead));
+                if (status == Fade.Status.BROKEN) {
+                    broken = again;
+                    again = true;
+                    fade.again();
+                } else if (status == Fade.Status.RUNNING) {
+                    saw(fade);
+                } else if (status != Fade.Status.PENDING) {
+                    return;
+                } else if (regrouped) {
+                    session.alert("Fade ended early", "The fade of the music was left alone, because the rooms have been "
+                        + "regrouped.");
+                    return;
+                }
+                fade.tellIfUnposted(UNPOSTED, "liminal could not start fading your music down.");
+            }
+            silence.heardAfter(fade.unheard());
+            if (!calls.now().isBefore(end) && (broken || !fade.installed() || fade.member() == null || silence.over(end, fade.unheard()))) {
+                new EndActions(session, calls, seen).pause(mine);
+                return;
+            }
+            if (!calls.rest(Fade.TICK)) {
+                return;
+            }
+        }
+    }
+
+    /** Whether a fade may be posted: the rooms are still ours, and nothing else plays in them. */
+    private boolean chosen(String lead) {
+        Optional<ServiceState> fresh = calls.ports().sonos().state().filter(state -> Rooms.online(state, lead));
+        if (fresh.isEmpty()) {
+            return false;
+        }
+        ServiceState state = fresh.get();
+        regrouped = !Rooms.ours(state, lead, mine);
+        return !regrouped && (!Rooms.sounding(state, lead) || Rooms.favourite(state, lead, session.favourite()));
+    }
+
+    private void saw(Fade fade) {
+        if (fade.member() == null) {
+            return;
+        }
+        if (fade.reported() != null && fade.reported().volume() != null) {
+            seen.put(fade.target().resource().substring("rooms/".length()), fade.reported().volume());
+        }
+        session.show(view -> new SessionView(view.id(), view.userId(),
+            fade.reported() == null ? view.volume() : fade.reported().volume(), fade.member().startAt(),
+            fade.member().endAt(), fade.member().failures()));
+    }
+
+    private Fade fade(String lead) {
+        Instant started = session.saved(record -> record.getStartedAt());
+        RampRequest request = new RampRequest(session.id().musicKey(), plan.curve(), null, BigDecimal.ZERO, null,
+            null, Duration.ofMinutes(plan.minutes()).toMillis(), null, true);
+        Fade.Target target = new Fade.Target("the music", SessionState.music(lead), calls.ports().sonos(),
+            () -> session.context().followed(ServiceKind.SONOS), Rooms.path(lead),
+            ramp -> calls.ports().sonos().startRamp(lead, ramp), false);
+        return new Fade(session, calls, target, request, started);
     }
 }

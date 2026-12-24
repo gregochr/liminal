@@ -139,7 +139,7 @@ class SleepSessionTest extends EngineFixture {
 
     @Test
     void aFailedLightNeverStopsTheMusic() {
-        hue.fail("/ramp", FakeApi.Fault.OFFLINE, 100);
+        hue.fail("/ramp", FakeApi.Fault.OFFLINE, 1000);
 
         startSleep(sleep());
         seconds(1);
@@ -173,12 +173,13 @@ class SleepSessionTest extends EngineFixture {
     }
 
     @Test
-    void aFadeThatCannotBePostedIsTriedForTenMinutesAndThenEndsWhereItShouldHave() {
-        sonos.fail("/ramp", FakeApi.Fault.OFFLINE, 100);
+    void aFadeThatCannotBePostedIsSaidTriedUntilItsEndAndThenEndsWhereItShouldHave() {
+        sonos.fail("/ramp", FakeApi.Fault.OFFLINE, 1000);
 
         startSleep(sleep());
         minutes(29);
-        assertThat(sonos.sent).filteredOn(line -> line.endsWith("/ramp")).hasSizeBetween(40, 42);
+        assertThat(sonos.sent).filteredOn(line -> line.endsWith("/ramp")).hasSizeGreaterThan(100);
+        assertThat(alerts).containsExactly("Fade did not start");
         assertThat(applied("pause")).isEmpty();
         minutes(2);
 
@@ -195,7 +196,7 @@ class SleepSessionTest extends EngineFixture {
     }
 
     @Test
-    void aNewerSessionInTheRoomEndsTheOlderWhichSendsNothingMore() {
+    void aNewerSessionTakesItsRoomAndTheOlderPausesTheRoomItIsLeftWith() {
         startSleep(sleep());
         seconds(1);
         List<String> before = List.copyOf(sonos.sent);
@@ -203,8 +204,8 @@ class SleepSessionTest extends EngineFixture {
         startWake(wake(List.of("bed1"), List.of(), 10, 40, 20));
         minutes(45);
 
-        assertThat(sonos.sent).startsWith(before.toArray(String[]::new))
-            .noneMatch(line -> line.endsWith("/pause"));
+        assertThat(sonos.sent).startsWith(before.toArray(String[]::new));
+        assertThat(applied("pause")).containsExactly("pause lounge");
         assertThat(news).containsSubsequence("started SLEEP", "started WAKE");
     }
 }

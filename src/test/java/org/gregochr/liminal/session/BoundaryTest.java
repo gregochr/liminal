@@ -1,6 +1,5 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.model.WakeRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -53,14 +52,14 @@ class BoundaryTest extends EngineFixture {
     }
 
     @Test
-    void aPersonsSecondSleepEndsTheirFirstWhereverItWas() {
+    void aPersonsSecondSleepInOtherRoomsLeavesTheirFirstRunning() {
         engine.startSleep(sleepFor(USER, "lounge"));
         minutes(1);
 
         engine.startSleep(sleepFor(USER, "bed1"));
         minutes(1);
 
-        assertThat(engine.sessions(USER)).hasSize(1);
+        assertThat(engine.sessions(USER)).hasSize(2);
     }
 
     @Test
@@ -68,7 +67,6 @@ class BoundaryTest extends EngineFixture {
         startWake(wake());
         minutes(1);
 
-        assertThat(phases).containsExactly(WakeRun.Phase.RUNNING);
     }
 
     @Test
@@ -80,7 +78,6 @@ class BoundaryTest extends EngineFixture {
         startWake(wake(List.of("bed1"), List.of(), 10, 40, 20));
         minutes(1);
 
-        assertThat(phases).containsExactly(WakeRun.Phase.SUPERSEDED, WakeRun.Phase.RUNNING);
     }
 
     @Test
@@ -91,7 +88,6 @@ class BoundaryTest extends EngineFixture {
         startWake(wake());
         minutes(1);
 
-        assertThat(phases).containsExactly(WakeRun.Phase.RUNNING, WakeRun.Phase.RUNNING);
     }
 
     @Test
@@ -170,7 +166,7 @@ class BoundaryTest extends EngineFixture {
         seconds(10);
 
         assertThat(applied("pause")).containsExactly("pause lounge");
-        assertThat(alerts).isEmpty();
+        assertThat(alerts).containsExactly("Fade did not start");
     }
 
     @Test
@@ -197,24 +193,24 @@ class BoundaryTest extends EngineFixture {
         sonos.listed = true;
         minutes(10);
 
-        assertThat(bodies).containsExactly("3 The fade of the music could not be reached after its service "
-            + "restarted.");
+        assertThat(alerts).containsExactly("Fade did not start", "Cannot check the music");
         assertThat(posts(sonos, "/ramp")).isEqualTo(1);
-        assertThat(applied("pause")).isEmpty();
+        assertThat(applied("pause")).containsExactly("pause lounge");
     }
 
     @Test
-    void anEndThatCannotBeDoneIsSaidAfterAMinuteAndLeft() {
+    void aPauseThatCannotBeDoneIsTriedForHalfAnHourThenSaidAndLeft() {
         startSleep(sleep(List.of("lounge"), List.of()));
         minutes(1);
         endTwice();
         sonos.fail("/pause", FakeApi.Fault.OFFLINE, 10_000);
 
-        minutes(40);
+        minutes(65);
         long tried = posts(sonos, "/pause");
         minutes(10);
 
-        assertThat(tried).isBetween(2L, 15L);
+        // Every 15 seconds for half an hour.
+        assertThat(tried).isBetween(100L, 122L);
         assertThat(posts(sonos, "/pause")).isEqualTo(tried);
         assertThat(bodies).containsExactly("3 liminal could not finish the fade of the music.");
     }
@@ -241,7 +237,7 @@ class BoundaryTest extends EngineFixture {
         engine.shutdown();
         seconds(1);
         engine = engine();
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         seconds(1);
 
         sonos.endRamp(LOUNGE, "failed", null);
@@ -260,8 +256,9 @@ class BoundaryTest extends EngineFixture {
         sonos.cancel(LOUNGE, "paused");
         minutes(1);
 
-        assertThat(posts(sonos, "/ramp")).isEqualTo(1);
-        assertThat(alerts).containsExactly("Wake music paused");
+        // The command was known: its pause was seen, the music started again once and faded once more.
+        assertThat(posts(sonos, "/ramp")).isEqualTo(2);
+        assertThat(alerts).containsExactly("Wake-up music restarted");
     }
 
     @ParameterizedTest
@@ -353,7 +350,6 @@ class BoundaryTest extends EngineFixture {
         minutes(2);
 
         assertThat(applied("play")).hasSize(1);
-        assertThat(phases).containsExactly(WakeRun.Phase.RUNNING);
     }
 
     @Test
@@ -380,10 +376,10 @@ class BoundaryTest extends EngineFixture {
         engine = engine();
         news.clear();
         sonos.listed = false;
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         sonos.listed = true;
 
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         seconds(1);
 
         assertThat(news).containsExactly("started SLEEP");
@@ -399,12 +395,12 @@ class BoundaryTest extends EngineFixture {
         seconds(1);
         engine = engine();
 
-        engine.snapshot(ServiceKind.SONOS);
+        engine.resume();
         minutes(1);
         engine.stopWake(ALARM);
         minutes(1);
 
-        assertThat(sonos.sent).doesNotContain("POST /v1/rooms/bed1/pause", "PUT /v1/rooms/bed1/volume");
-        assertThat(applied("pause")).containsOnly("pause lounge");
+        assertThat(sonos.sent).doesNotContain("PUT /v1/rooms/bed1/volume");
+        assertThat(applied("pause")).containsOnly("pause lounge", "pause bed1");
     }
 }

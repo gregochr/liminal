@@ -1,8 +1,11 @@
 package org.gregochr.liminal.repository;
 
 import org.gregochr.liminal.model.Alarm;
+import org.gregochr.liminal.model.AlarmType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -40,4 +43,15 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      */
     @Query("select distinct a from Alarm a left join fetch a.days where a.enabled = true")
     List<Alarm> findEnabledWithDays();
+
+    /**
+     * Disables an alarm of one type by that one column, so that an edit made meanwhile is not written over.
+     *
+     * @param id the alarm
+     * @param type only if it is of this type
+     * @return how many were changed
+     */
+    @Modifying
+    @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type")
+    int disableIfOfType(@Param("id") Long id, @Param("type") AlarmType type);
 }

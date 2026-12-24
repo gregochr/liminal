@@ -45,6 +45,13 @@ final class FakeSonos extends FakeApi {
     synchronized void group(String... keys) {
         List<String> members = List.of(keys).stream().sorted().toList();
         rooms.forEach((key, room) -> {
+            boolean joins = members.contains(key);
+            boolean leaves = !joins && room.members.stream().anyMatch(members::contains);
+            if (leaves || joins && !room.members.equals(members)) {
+                cancel("rooms/" + key, "external-change");
+            }
+        });
+        rooms.forEach((key, room) -> {
             if (members.contains(key)) {
                 room.members = members;
             } else if (room.members.stream().anyMatch(members::contains)) {
@@ -74,6 +81,19 @@ final class FakeSonos extends FakeApi {
         String coordinator = room.members == null ? null : room.members.get(0);
         return new Reported(room.online, false, room.playback, room.members, coordinator, room.favourite, room.volume,
             room.muted, false, null, null, null);
+    }
+
+    /** A command to an offline room fails, and so does a regroup that must move an offline one. */
+    @Override
+    Answer refuse(String method, String resource, String rest, JsonNode body) {
+        String key = resource.substring("rooms/".length());
+        List<String> needed = new ArrayList<>(List.of(key));
+        if (rest.startsWith("favourites/") && body.has("members")) {
+            body.get("members").forEach(member -> needed.add(member.asText()));
+            needed.addAll(rooms.get(key).members);
+        }
+        return needed.stream().allMatch(room -> rooms.get(room).online)
+            ? null : Answer.problem(503, false, "device-offline", null);
     }
 
     @Override

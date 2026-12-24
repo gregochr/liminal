@@ -1,0 +1,302 @@
+package org.gregochr.liminal.session;
+
+import org.gregochr.liminal.homecontrol.CommandLookup;
+import org.gregochr.liminal.homecontrol.CommandOutcome;
+import org.gregochr.liminal.homecontrol.CommandResult;
+import org.gregochr.liminal.homecontrol.FollowedState;
+import org.gregochr.liminal.homecontrol.RampExpectation;
+import org.gregochr.liminal.homecontrol.RampMember;
+import org.gregochr.liminal.homecontrol.RampRequest;
+import org.gregochr.liminal.homecontrol.Reported;
+import org.gregochr.liminal.homecontrol.ResourceState;
+import org.gregochr.liminal.homecontrol.ServiceReads;
+import org.gregochr.liminal.homecontrol.ServiceState;
+import org.gregochr.liminal.homecontrol.Settlement;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/**
+ * One fade on one resource, advanced a tick at a time: whoever drives it can watch other things in between. It is
+ * recognised by its key, so that a fade already running, after a restart of either side, is followed and not posted
+ * again.
+ */
+final class Fade {
+
+    static final Duration TICK = Duration.ofSeconds(5);
+
+    static final Duration RETRY = Duration.ofSeconds(15);
+
+    private static final Duration FORGOTTEN = Duration.ofSeconds(90);
+
+    private static final Duration LOOK = Duration.ofSeconds(30);
+
+    private static final Duration LATE = Duration.ofSeconds(10);
+
+    private static final int STRUGGLING = 5;
+
+    private static final Set<String> TAKEN = Set.of("replaced", "overridden", "deleted", "all-off");
+
+    /** Where a fade stands. */
+    enum Status {
+        /** It is not in place; it is posted when it may be. */
+        PENDING,
+        /** It is running, or nothing says otherwise. */
+        RUNNING,
+        /** It ran to its end. */
+        SUCCEEDED,
+        /** Somebody or something else has the resource now. */
+        TAKEN,
+        /** The music was paused. */
+        PAUSED,
+        /** It ended for no good reason. */
+        BROKEN
+    }
+
+    /**
+     * What a fade runs on.
+     *
+     * @param what names it to the user
+     * @param name the room or light as the session's state names it
+     * @param reads its service
+     * @param followed what the follower last heard
+     * @param resource the resource's path
+     * @param post posts the fade
+     * @param handled whether an outside change there is a person's, as at a light switch
+     */
+    record Target(String what, String name, ServiceReads reads, Supplier<FollowedState> followed, String resource,
+            Function<RampRequest, CommandResult> post, boolean handled) {
+    }
+
+    private final Session session;
+    private final Calls calls;
+    private final Target target;
+    private final RampRequest request;
+    private final Instant started;
+    private Instant pendingSince;
+    private boolean toldUnposted;
+    private RampMember member;
+    private Reported reported;
+    private boolean installed;
+    private boolean struggling;
+    private String commandId;
+    private String epoch;
+    private String pausedBy;
+    private Instant nextTry = Instant.MIN;
+    private Instant forgottenSince;
+    private Instant lookedAt = Instant.MIN;
+    private Instant heard;
+
+    Fade(Session session, Calls calls, Target target, RampRequest request, Instant started) {
+        this.session = session;
+        this.calls = calls;
+        this.target = target;
+        this.request = request;
+        this.started = started;
+        this.heard = calls.tick();
+    }
+
+    Target target() {
+        return target;
+    }
+
+    /** Whether it has been seen or accepted as running, and not since lost to a restart. */
+    boolean installed() {
+        return installed;
+    }
+
+    /** What was last seen of it, or null. */
+    RampMember member() {
+        return member;
+    }
+
+    /** The resource as it was when the fade was last seen on it. */
+    Reported reported() {
+        return reported;
+    }
+
+    /** The command that paused it, if the service named one: then a person or a client did it. */
+    String pausedBy() {
+        return pausedBy;
+    }
+
+    /** How long since the service was last read, reading it now if that was a while ago. */
+    Duration unheard() {
+        look();
+        return calls.since(heard);
+    }
+
+    /** Says, once, that it could not be posted for this long. */
+    void tellIfUnposted(Duration limit, String body) {
+        if (!toldUnposted && pendingSince != null && calls.since(pendingSince).compareTo(limit) >= 0) {
+            toldUnposted = true;
+            session.alert("Fade did not start", body);
+        }
+    }
+
+    /** Puts it in place again, after a short wait. */
+    void again() {
+        installed = false;
+        nextTry = calls.tick().plus(RETRY);
+    }
+
+    /**
+     * Takes it one step on.
+     *
+     * @param mayPost whether it may be posted now, asked only when it is about to be
+     */
+    Status tick(BooleanSupplier mayPost) {
+        if (!installed) {
+            if (install(mayPost)) {
+                pendingSince = null;
+                return Status.RUNNING;
+            }
+            pendingSince = pendingSince == null ? calls.tick() : pendingSince;
+            return Status.PENDING;
+        }
+        FollowedState view = target.followed().get();
+        Optional<RampMember> ours = ours(view.resource(target.resource()));
+        if (epoch == null) {
+            epoch = view.epoch();
+        }
+        if (ours.isPresent()) {
+            seen(ours.get(), view.resource(target.resource()).map(ResourceState::reported).orElse(null));
+            epoch = view.epoch();
+            return Status.RUNNING;
+        }
+        if (!Objects.equals(epoch, view.epoch())) {
+            installed = false;
+            nextTry = Instant.MIN;
+            return Status.PENDING;
+        }
+        return lookUp();
+    }
+
+    /** The service is read now and then: what the follower holds goes stale when the service does. */
+    private void look() {
+        if (calls.since(lookedAt).compareTo(LOOK) >= 0) {
+            lookedAt = calls.tick();
+            if (Calls.readable(target.reads(), List.of(target.resource())).isPresent()) {
+                heard = calls.tick();
+            }
+        }
+    }
+
+    private Status lookUp() {
+        CommandLookup lookup = target.reads().command(commandId);
+        if (lookup instanceof CommandLookup.Found found && found.outcome().ended()) {
+            return ended(found.outcome());
+        }
+        if (!(lookup instanceof CommandLookup.NotFound)) {
+            forgottenSince = null;
+            return Status.RUNNING;
+        }
+        // Nobody knows the command and no state shows the fade. The follower may not yet have seen a restart.
+        if (forgottenSince == null) {
+            forgottenSince = calls.tick();
+        }
+        return calls.since(forgottenSince).compareTo(FORGOTTEN) < 0 ? Status.RUNNING : Status.BROKEN;
+    }
+
+    private Status ended(CommandOutcome outcome) {
+        if ("succeeded".equals(outcome.status())) {
+            return Status.SUCCEEDED;
+        }
+        String reason = String.valueOf(outcome.cancelReason());
+        if (!"cancelled".equals(outcome.status())) {
+            return Status.BROKEN;
+        }
+        if ("paused".equals(reason)) {
+            pausedBy = outcome.byCommandId();
+            return Status.PAUSED;
+        }
+        return TAKEN.contains(reason) || target.handled() && "external-change".equals(reason)
+            ? Status.TAKEN : Status.BROKEN;
+    }
+
+    private Optional<RampMember> ours(Optional<ResourceState> resource) {
+        return resource.map(ResourceState::ramp).filter(ramp -> request.rampKey().equals(ramp.rampKey()));
+    }
+
+    private void seen(RampMember ramp, Reported now) {
+        member = ramp;
+        reported = now;
+        commandId = ramp.commandId();
+        forgottenSince = null;
+        if (ramp.failures() >= STRUGGLING && !struggling) {
+            struggling = true;
+            session.alert("Fade struggling", "liminal is having trouble fading " + target.what() + ".");
+        } else if (ramp.failures() == 0 && struggling) {
+            struggling = false;
+            session.alert("Fade recovered", "liminal is fading " + target.what() + " again.");
+        }
+    }
+
+    /** Follows it if a fresh state shows it running, and otherwise posts it. */
+    private boolean install(BooleanSupplier mayPost) {
+        if (calls.tick().isBefore(nextTry)) {
+            return false;
+        }
+        nextTry = calls.tick().plus(RETRY);
+        Optional<ServiceState> fresh = Calls.readable(target.reads(), List.of(target.resource()));
+        if (fresh.isEmpty()) {
+            return false;
+        }
+        heard = calls.tick();
+        String current = target.followed().get().epoch();
+        Optional<RampMember> running = ours(fresh.get().resource(target.resource()));
+        if (running.isPresent()) {
+            seen(running.get(), fresh.get().resource(target.resource()).map(ResourceState::reported).orElse(null));
+            return installed(running.get().commandId(), current);
+        }
+        return mayPost.getAsBoolean() && post(current);
+    }
+
+    private boolean post(String current) {
+        RampRequest now = standing();
+        Optional<CommandResult> result = calls.guarded(target.name(), () -> target.post().apply(now));
+        if (result.isEmpty()) {
+            return false;
+        }
+        String id = null;
+        if (result.get() instanceof CommandResult.Done done) {
+            id = done.commandId();
+        } else if (result.get() instanceof CommandResult.Unknown unknown) {
+            RampExpectation expected = RampExpectation.of(target.resource(), now);
+            if (calls.settle(target.reads(), target.resource(), unknown, expected)
+                    instanceof Settlement.Installed found) {
+                id = found.commandId();
+            }
+        }
+        return id != null && installed(id, current);
+    }
+
+    /**
+     * The fade as it would stand now: as it was last seen, with any nudges; posted late, from when it should have
+     * started.
+     */
+    private RampRequest standing() {
+        if (member != null) {
+            return new RampRequest(request.rampKey(), member.curve(), member.from(), member.to(), member.mirekFrom(),
+                member.mirekTo(), member.durationMs(), member.startAt(), member.thenOff());
+        }
+        return !calls.now().isAfter(started.plus(LATE)) ? request : new RampRequest(request.rampKey(),
+            request.curve(), request.from(), request.to(), request.mirekFrom(), request.mirekTo(),
+            request.durationMs(), started, request.thenOff());
+    }
+
+    private boolean installed(String id, String current) {
+        commandId = id;
+        epoch = current;
+        installed = true;
+        forgottenSince = null;
+        return true;
+    }
+}

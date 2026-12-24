@@ -4,7 +4,6 @@ import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.MutableClock;
-import org.gregochr.liminal.model.WakeRun;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -57,9 +56,7 @@ abstract class EngineFixture {
 
     final List<SessionView> progress = new ArrayList<>();
 
-    final List<WakeRun.Phase> phases = new ArrayList<>();
-
-    final Map<Long, SleepPlan> sleeps = new LinkedHashMap<>();
+    final MemoryStore store = new MemoryStore();
 
     final Map<Long, WakePlan> wakes = new LinkedHashMap<>();
 
@@ -72,7 +69,8 @@ abstract class EngineFixture {
         sonos = new FakeSonos(sim, "lounge", "bed1", "study");
         hue = new FakeHue(sim, LAMPS, "zones/hall");
         ports = new SessionPorts(new HomeControlSonos(sonos.http.url()), new HomeControlHue(hue.http.url()),
-            service -> service == ServiceKind.SONOS ? sonos.followed() : hue.followed(), sim.clock, sim, sim);
+            service -> service == ServiceKind.SONOS ? sonos.followed() : hue.followed(), sim.clock,
+            () -> Duration.between(NOW, sim.clock.instant()).toNanos(), sim, sim);
         engine = engine();
     }
 
@@ -101,17 +99,15 @@ abstract class EngineFixture {
             public void ended(SessionView view) {
                 news.add("ended " + view.id().kind());
             }
-        }, new SessionPlans() {
-            @Override
-            public Optional<SleepPlan> sleep(long userId) {
-                return Optional.ofNullable(sleeps.get(userId));
-            }
+        }, store);
+    }
 
-            @Override
-            public Optional<WakePlan> wake(long alarmId, Instant firedAt) {
-                return Optional.ofNullable(wakes.get(alarmId));
-            }
-        });
+    /** The same engine's alarm firing, with its plans from {@link #wakes}. */
+    WakeRuns wakeRuns() {
+        return new WakeRuns(engine, ports, (userId, title, body) -> {
+            alerts.add(title);
+            bodies.add(userId + " " + body);
+        }, store, (alarmId, firedAt) -> Optional.ofNullable(wakes.get(alarmId)));
     }
 
     @AfterEach
@@ -143,11 +139,10 @@ abstract class EngineFixture {
 
     void startWake(WakePlan plan) {
         wakes.put(plan.alarmId(), plan);
-        engine.startWake(plan, NOW.plus(Duration.ofMinutes(10)), phases::add);
+        engine.startWake(plan, NOW.plus(Duration.ofMinutes(10)));
     }
 
     void startSleep(SleepPlan plan) {
-        sleeps.put(plan.userId(), plan);
         engine.startSleep(plan);
     }
 

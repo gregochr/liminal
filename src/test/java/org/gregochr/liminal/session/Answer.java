@@ -28,6 +28,7 @@ record Answer(int status, boolean applied, String body) {
             .put("status", command.status);
         if (command.cancelReason != null) {
             body.put("cancelReason", command.cancelReason);
+            body.put("byCommandId", command.byCommandId);
         }
         return body;
     }
