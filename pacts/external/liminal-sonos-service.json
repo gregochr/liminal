@@ -1329,8 +1329,8 @@
       "comments": {
         "testname": "org.gregochr.liminal.homecontrol.SonosServicePactTest$WritesThePact.liminalMakesEveryCallItNeeds(MockServer)"
       },
-      "description": "a read of the state of a playing group with a ramp",
-      "key": "df50aa6c",
+      "description": "a read of the state of a room with a ramp",
+      "key": "24c9a6ce",
       "pending": false,
       "providerStates": [
         {
@@ -1368,10 +1368,6 @@
                   "to": 0
                 },
                 "reported": {
-                  "members": [
-                    "bed1",
-                    "lounge"
-                  ],
                   "online": true,
                   "playback": "PLAYING",
                   "volume": 20

@@ -40,7 +40,7 @@ final class SonosPacts {
     static final String SUCCEEDED = "a succeeded ramp command event";
 
     static final String CATALOGUE = "a read of the rooms and favourites";
-    static final String STATE = "a read of the state of a playing group with a ramp";
+    static final String STATE = "a read of the state of a room with a ramp";
     static final String PLAY_ALONE = "a play of a radio favourite on one room alone";
     static final String PLAY_GROUP = "a play of a radio favourite on two rooms at a volume";
     static final String PLAY_UNKNOWN = "a play of a favourite the service does not know";
@@ -153,7 +153,7 @@ final class SonosPacts {
         PactBodies.get(builder, STATE, RAMP_RUNNING, "/v1/state", body -> {
             body.stringValue("service", "sonos");
             body.object("resources", resources -> resources.object(LOUNGE, lounge -> {
-                playingGroup(lounge);
+                reported(lounge);
                 PactBodies.ramp(lounge, false, false);
             }));
         });
