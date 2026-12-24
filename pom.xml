@@ -4,12 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!--
-        Stay on Spring Boot 3.x. Boot 4 / Spring Framework 7 breaks the vendored
-        sonos-java-client 0.1.1 (Spring 6 bytecode; Spring 7 removed
-        HttpHeaders implements MultiValueMap), so every Sonos call fails with
-        IncompatibleClassChangeError. See SonosClientLinkageIT and .github/dependabot.yml.
-    -->
+    <!-- Stay on Spring Boot 3.x: moving to Boot 4 is a change of its own, with its own review. -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -30,7 +25,6 @@
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
         <jjwt.version>0.13.0</jjwt.version>
         <archunit.version>1.5.1</archunit.version>
-        <resilience4j.version>2.4.0</resilience4j.version>
         <dependency-check.version>13.0.0</dependency-check.version>
         <httpcore.version>4.4.16</httpcore.version>
         <jose4j.version>0.9.7</jose4j.version>
@@ -198,31 +192,6 @@
             <version>${jose4j.version}</version>
         </dependency>
 
-        <!-- ==================== Sonos ==================== -->
-        <dependency>
-            <groupId>org.gregochr</groupId>
-            <artifactId>sonos-java-client</artifactId>
-            <version>0.1.1</version>
-        </dependency>
-
-        <!-- ==================== Philips Hue ==================== -->
-        <dependency>
-            <groupId>org.gregochr</groupId>
-            <artifactId>hue-java-client</artifactId>
-            <version>1.0.2</version>
-        </dependency>
-
-        <!-- ==================== Resilience ==================== -->
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-spring-boot3</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
-        </dependency>
-
         <!-- ==================== Used directly, declared explicitly ==================== -->
         <!-- The starters above bring these transitively; dependency analysis requires what the code
              imports to be declared. Versions come from Spring Boot's dependency management. -->
@@ -261,6 +230,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-autoconfigure</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.data</groupId>
+            <artifactId>spring-data-commons</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.data</groupId>
@@ -307,14 +280,6 @@
             <artifactId>jackson-annotations</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.fasterxml.jackson.datatype</groupId>
-            <artifactId>jackson-datatype-jsr310</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.annotation</groupId>
-            <artifactId>jakarta.annotation-api</artifactId>
-        </dependency>
-        <dependency>
             <groupId>jakarta.persistence</groupId>
             <artifactId>jakarta.persistence-api</artifactId>
         </dependency>
@@ -330,16 +295,6 @@
             <groupId>org.quartz-scheduler</groupId>
             <artifactId>quartz</artifactId>
         </dependency>
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-annotations</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-circuitbreaker</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
 
         <!-- ==================== Utilities ==================== -->
         <dependency>
@@ -352,11 +307,6 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.awaitility</groupId>
-            <artifactId>awaitility</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -404,28 +354,12 @@
             <artifactId>kotlin-stdlib</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Compile scope although only tests reference it: javac needs its Registry type to typecheck the
-             circuit breaker calls in HueFadeStepJob (see ignoredNonTestScopedDependencies below). -->
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-core</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
-        <!-- Compile scope although no main class names it: it is the implementation behind
-             @Retry(name = "spotify") on SpotifyPlaybackService, reached only through annotations and AOP at
-             runtime. Test scope would drop it from the packaged app and silently stop the retries. -->
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-retry</artifactId>
-            <version>${resilience4j.version}</version>
-        </dependency>
         <dependency>
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit</artifactId>
             <version>${archunit.version}</version>
             <scope>test</scope>
         </dependency>
-
 
         <!-- Pact consumer tests: what liminal sends to and reads from home-control's hue-service and sonos-service -->
         <dependency>
@@ -578,8 +512,6 @@
                                 <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-quartz</ignoredUnusedDeclaredDependency>
                                 <!-- starter: serves /actuator/health at runtime -->
                                 <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-actuator</ignoredUnusedDeclaredDependency>
-                                <!-- starter: AspectJ runtime for the Resilience4j annotations -->
-                                <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-aop</ignoredUnusedDeclaredDependency>
                                 <!-- test starter: brings the test runtime (JUnit engine, JSONassert, JsonPath, Hamcrest) -->
                                 <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-test</ignoredUnusedDeclaredDependency>
                                 <!-- runtime half of the JJWT API the code compiles against -->
@@ -594,15 +526,7 @@
                                 <ignoredUnusedDeclaredDependency>org.bouncycastle:bcprov-jdk18on</ignoredUnusedDeclaredDependency>
                                 <!-- needed by javac to typecheck PushService.send(), no bytecode reference (see the Web Push comment) -->
                                 <ignoredUnusedDeclaredDependency>org.bitbucket.b_c:jose4j</ignoredUnusedDeclaredDependency>
-                                <!-- auto-configuration for the Resilience4j beans -->
-                                <ignoredUnusedDeclaredDependency>io.github.resilience4j:resilience4j-spring-boot3</ignoredUnusedDeclaredDependency>
                             </ignoredUnusedDeclaredDependencies>
-                            <ignoredNonTestScopedDependencies>
-                                <!-- javac needs it to typecheck circuit breaker calls; only tests name its classes -->
-                                <ignoredNonTestScopedDependency>io.github.resilience4j:resilience4j-core</ignoredNonTestScopedDependency>
-                                <!-- the @Retry implementation, used at runtime through annotations and AOP only -->
-                                <ignoredNonTestScopedDependency>io.github.resilience4j:resilience4j-retry</ignoredNonTestScopedDependency>
-                            </ignoredNonTestScopedDependencies>
                         </configuration>
                     </execution>
                 </executions>
@@ -685,14 +609,9 @@
                                 <exclude>org/gregochr/liminal/LiminalApplication.class</exclude>
                                 <exclude>org/gregochr/liminal/model/*.class</exclude>
                                 <exclude>org/gregochr/liminal/repository/*.class</exclude>
-                                <exclude>org/gregochr/liminal/service/PlaybackSource.class</exclude>
-                                <exclude>org/gregochr/liminal/service/PlaybackSource$*.class</exclude>
-                                <exclude>org/gregochr/liminal/service/PlaybackService.class</exclude>
                                 <exclude>org/gregochr/liminal/controller/*.class</exclude>
                                 <exclude>org/gregochr/liminal/config/SecurityConfig.class</exclude>
-                                <exclude>org/gregochr/liminal/config/RestTemplateConfig.class</exclude>
                                 <exclude>org/gregochr/liminal/properties/VapidProperties.class</exclude>
-                                <exclude>org/gregochr/liminal/properties/SpotifyProperties.class</exclude>
                             </excludes>
                             <rules>
                                 <rule>

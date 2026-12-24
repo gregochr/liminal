@@ -39,8 +39,8 @@ public class SecurityConfig {
     }
 
     /**
-     * Builds the security filter chain: stateless sessions, public login and callback endpoints, and a JWT user role
-     * everywhere else under {@code /api}.
+     * Builds the security filter chain: stateless sessions, public login and registration endpoints, and a JWT user
+     * role everywhere else under {@code /api}.
      */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -52,11 +52,6 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/login",
-                                "/api/auth/spotify/login",
-                                "/api/auth/spotify/callback",
-                                "/api/auth/sonos/login",
-                                "/api/auth/sonos/callback",
-                                "/api/sonos/events",
                                 "/actuator/health"
                         ).permitAll()
                         // The H2 console is dev-only. It was permitAll unconditionally, with

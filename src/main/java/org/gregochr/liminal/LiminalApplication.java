@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-/** Entry point of the Liminal application: sleep and wake scheduling for Sonos, Spotify and Philips Hue. */
+/** Entry point of the Liminal application: sleep and wake scheduling over home-control's services. */
 @SpringBootApplication
 @EnableScheduling
 public class LiminalApplication {
