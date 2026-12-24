@@ -21,7 +21,7 @@ public class AlarmJob extends QuartzJobBean {
     protected void executeInternal(JobExecutionContext context) {
         JobDataMap data = context.getMergedJobDataMap();
         firing.run(new AlarmFiring.Due(data.getLong(Jobs.ALARM_ID), data.getLong(Jobs.USER_ID), due(context),
-            data.getBoolean(Jobs.SNOOZE)));
+            data.getBoolean(Jobs.SNOOZE), data.getString(Jobs.FINGERPRINT)));
     }
 
     /** A recovered firing runs on a trigger of Quartz's own, which carries the time the first one was due. */

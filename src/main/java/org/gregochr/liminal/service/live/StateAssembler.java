@@ -7,34 +7,57 @@ import org.gregochr.liminal.service.alarm.AlarmSchedule;
 import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.EngineSession;
 import org.gregochr.liminal.service.settings.SettingsService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * Builds a user's whole picture afresh. A part that cannot be read keeps what was last sent of it, so that a database
- * that is down never hides an alarm that is ringing.
+ * Builds a user's whole picture afresh. The sessions are in memory and are read last; what comes from the database is
+ * given a second, and if it fails or is not there by then, what was last sent of it is sent again. So a database that
+ * is down or hanging never hides, or holds back, an alarm that is ringing.
  */
 @Component
 @Slf4j
 public class StateAssembler {
+
+    /** How long the database is waited for before the sessions are sent without its news. */
+    static final Duration PATIENCE = Duration.ofSeconds(1);
 
     private final Engine engine;
     private final AlarmRepository alarms;
     private final AlarmSchedule schedule;
     private final SettingsService settings;
     private final Banners banners;
+    private final Executor executor;
+    private final Duration patience;
+    private final Map<Long, CompletableFuture<Stored>> reading = new ConcurrentHashMap<>();
 
     /** Makes it. */
+    @Autowired
     public StateAssembler(Engine engine, AlarmRepository alarms, AlarmSchedule schedule, SettingsService settings,
-            Banners banners) {
+            Banners banners, Executor backgroundExecutor) {
+        this(engine, alarms, schedule, settings, banners, backgroundExecutor, PATIENCE);
+    }
+
+    StateAssembler(Engine engine, AlarmRepository alarms, AlarmSchedule schedule, SettingsService settings,
+            Banners banners, Executor executor, Duration patience) {
+        this.executor = executor;
+        this.patience = patience;
         this.engine = engine;
         this.alarms = alarms;
         this.schedule = schedule;
@@ -50,9 +73,40 @@ public class StateAssembler {
      */
     public LiveState build(long userId, LiveState previous) {
         LiveState last = previous == null ? new LiveState(null, List.of(), List.of(), List.of()) : previous;
+        Stored stored = stored(userId, last);
         List<EngineSession> sessions = engine.sessions(userId);
-        return new LiveState(sleep(sessions), wakes(sessions),
-            orLast(() -> snoozes(userId), last.snoozes(), "snoozes"),
+        return new LiveState(sleep(sessions), wakes(sessions), stored.snoozes(), stored.banners());
+    }
+
+    /** What is stored may have changed: a read that is on its way, or done and not yet used, is out of date. */
+    public void invalidate(long userId) {
+        reading.remove(userId);
+    }
+
+    private record Stored(List<LiveState.Snooze> snoozes, List<LiveState.Banner> banners) {
+    }
+
+    /** One read at a time for each user; one that is late is used by the next picture. */
+    private Stored stored(long userId, LiveState last) {
+        CompletableFuture<Stored> read = reading.computeIfAbsent(userId,
+            id -> CompletableFuture.supplyAsync(() -> read(id, last), executor));
+        try {
+            Stored stored = read.get(patience.toMillis(), TimeUnit.MILLISECONDS);
+            reading.remove(userId, read);
+            return stored;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (TimeoutException e) {
+            log.warn("The database is slow; the screens are sent what was last known — userId={}", userId);
+        } catch (ExecutionException e) {
+            reading.remove(userId, read);
+            log.warn("The screens' stored parts could not be read — userId={}", userId, e);
+        }
+        return new Stored(last.snoozes(), last.banners());
+    }
+
+    private Stored read(long userId, LiveState last) {
+        return new Stored(orLast(() -> snoozes(userId), last.snoozes(), "snoozes"),
             orLast(() -> banners(userId), last.banners(), "banners"));
     }
 

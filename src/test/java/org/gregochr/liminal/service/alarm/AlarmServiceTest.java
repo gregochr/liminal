@@ -8,6 +8,7 @@ import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.ConflictException;
 import org.gregochr.liminal.service.FieldsException;
+import org.gregochr.liminal.service.UnavailableException;
 import org.gregochr.liminal.service.engine.SessionPhase;
 import org.gregochr.liminal.session.StopOutcome;
 import org.gregochr.liminal.support.FakeEngine;
@@ -32,6 +33,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -50,6 +52,8 @@ class AlarmServiceTest {
     @Autowired private PlatformTransactionManager manager;
 
     private final FakeEngine engine = new FakeEngine();
+    private final FiringLedger ledger = new FiringLedger();
+    private final List<Long> told = new ArrayList<>();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private AlarmService service;
@@ -61,9 +65,9 @@ class AlarmServiceTest {
         quartz = RamQuartz.create();
         AlarmTimes times = AlarmTimesTest.times("UTC");
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        schedule = new AlarmSchedule(quartz, times);
+        schedule = new AlarmSchedule(quartz, times, manager);
         service = new AlarmService(alarms, users, schedule, new AlarmRules(times, clock), new AlarmLocks(), engine,
-            clock, manager);
+            ledger, told::add, clock, manager);
         sam = user("sam");
         alex = user("alex");
     }
@@ -283,6 +287,7 @@ class AlarmServiceTest {
 
         assertThat(schedule.snoozedUntil(id)).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake " + id);
+        assertThat(ledger.stoppedSince(id, NOW)).isTrue();
     }
 
     @Test
@@ -291,15 +296,46 @@ class AlarmServiceTest {
         quartz.shutdown();
 
         assertThatThrownBy(() -> service.stop(sam, id)).isInstanceOf(ScheduleException.class);
+        assertThat(engine.calls).hasSize(1);
         assertThatThrownBy(() -> service.delete(sam, id)).isInstanceOf(ScheduleException.class);
         assertThatThrownBy(() -> service.setEnabled(sam, id, false)).isInstanceOf(ScheduleException.class);
 
-        assertThat(engine.calls).containsExactly("stopWake " + id, "stopWake " + id, "stopWake " + id);
+        assertThat(engine.calls).hasSize(3).containsOnly("stopWake " + id);
         assertThat(alarms.findById(id).orElseThrow().getEnabled()).isTrue();
     }
 
     @Test
-    void locksAreOneForEachAlarm() {
+    void everyChangeIsToldToTheScreensAfterItIsCommitted() {
+        List<Long> seen = new ArrayList<>();
+        AlarmService telling = new AlarmService(alarms, users, schedule, new AlarmRules(AlarmTimesTest.times("UTC"),
+            Clock.fixed(NOW, ZoneOffset.UTC)), new AlarmLocks(), engine, ledger,
+            userId -> seen.add(alarms.count() == 0 ? 0 : userId), Clock.fixed(NOW, ZoneOffset.UTC), manager);
+        long id = telling.create(sam, weekly()).getId();
+        telling.update(sam, id, weekly());
+        telling.setEnabled(sam, id, false);
+        telling.setEnabled(sam, id, true);
+        engine.sessions.put(sam, List.of(FakeEngine.wake(id, SessionPhase.RUNNING)));
+        telling.snooze(sam, id);
+        telling.cancelSnooze(sam, id);
+        telling.stop(sam, id);
+
+        assertThat(seen).containsExactly(sam, sam, sam, sam, sam, sam, sam);
+        telling.delete(sam, id);
+        assertThat(seen).endsWith(0L).hasSize(8);
+    }
+
+    @Test
+    void whileStillStartingUpNothingCanBeSnoozedButStopIsPassedOn() {
+        long id = service.create(sam, weekly()).getId();
+        engine.loaded = false;
+
+        assertThatThrownBy(() -> service.snooze(sam, id)).isInstanceOf(UnavailableException.class);
+        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.QUIET);
+        assertThat(engine.calls).contains("stopWake " + id);
+    }
+
+    @Test
+    void locksAreSharedOutFromAFixedNumber() {
         AlarmLocks locks = new AlarmLocks();
 
         locks.run(1, () -> {
@@ -308,6 +344,7 @@ class AlarmServiceTest {
         });
 
         assertThat(locks.lock(1).isLocked()).isFalse();
-        assertThat(locks.lock(1)).isSameAs(locks.lock(1));
+        assertThat(locks.lock(1)).isSameAs(locks.lock(1 + AlarmLocks.STRIPES));
+        assertThat(locks.lock(-1)).isNotNull();
     }
 }

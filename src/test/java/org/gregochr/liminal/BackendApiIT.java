@@ -40,7 +40,8 @@ import static org.mockito.Mockito.when;
 /** The API as the screens call it, over HTTP, with the engine and the two services stood in for. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.datasource.url=jdbc:h2:mem:liminal-api;DB_CLOSE_DELAY=-1",
-    "home-control.sonos-url=http://127.0.0.1:1", "home-control.hue-url=http://127.0.0.1:1"})
+    "home-control.sonos-url=http://127.0.0.1:1", "home-control.hue-url=http://127.0.0.1:1",
+    "liminal.push.allowed-hosts=push.example.test"})
 @ActiveProfiles("test")
 @Import(FakeEngineConfig.class)
 class BackendApiIT {

@@ -11,9 +11,14 @@ import org.gregochr.liminal.support.FakeEngine;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -29,7 +34,8 @@ class StateAssemblerTest {
     private final AlarmSchedule schedule = mock(AlarmSchedule.class);
     private final SettingsService settings = mock(SettingsService.class);
     private final Banners banners = mock(Banners.class);
-    private final StateAssembler assembler = new StateAssembler(engine, alarms, schedule, settings, banners);
+    private final StateAssembler assembler = new StateAssembler(engine, alarms, schedule, settings, banners,
+        Runnable::run);
 
     private static EngineSession session(Long alarmId, Instant startedAt, SessionPhase phase, int volume) {
         return new EngineSession(alarmId, startedAt, phase, volume, alarmId == null ? null : 40, startedAt, null);
@@ -77,5 +83,57 @@ class StateAssemblerTest {
         assertThat(state.banners()).isEqualTo(previous.banners());
         assertThat(first.snoozes()).isEmpty();
         assertThat(first.banners()).isEmpty();
+    }
+
+    @Test
+    void aDatabaseThatHangsDoesNotHoldBackARingingAlarmAndItsAnswerIsUsedWhenItComes() throws Exception {
+        CountDownLatch answer = new CountDownLatch(1);
+        List<Thread> readers = new CopyOnWriteArrayList<>();
+        when(alarms.findByUserId(1L)).thenAnswer(call -> {
+            assertThat(answer.await(5, TimeUnit.SECONDS)).isTrue();
+            return List.of(Alarm.builder().id(5L).build());
+        });
+        when(schedule.snoozedUntil(5)).thenReturn(Optional.of(LATE));
+        StateAssembler waiting = new StateAssembler(engine, alarms, schedule, settings, banners, task -> {
+            Thread reader = Thread.ofPlatform().daemon().unstarted(task);
+            readers.add(reader);
+            reader.start();
+        }, Duration.ofMillis(50));
+        LiveState previous = new LiveState(null, List.of(), List.of(new LiveState.Snooze(8, EARLY)), List.of());
+        engine.sessions.put(1L, List.of(session(9L, LATE, SessionPhase.RUNNING, 4)));
+
+        LiveState first = waiting.build(1, previous);
+        LiveState second = waiting.build(1, first);
+
+        assertThat(first.wakes()).hasSize(1);
+        assertThat(first.snoozes()).isEqualTo(previous.snoozes());
+        assertThat(second.snoozes()).isEqualTo(previous.snoozes());
+        assertThat(readers).hasSize(1);
+        answer.countDown();
+        readers.getFirst().join(5000);
+        assertThat(waiting.build(1, second).snoozes()).containsExactly(new LiveState.Snooze(5, LATE));
+    }
+
+    @Test
+    void theSessionsAreReadAfterTheDatabaseAndAChangeThrowsAwayAnEarlierRead() throws Exception {
+        CountDownLatch answer = new CountDownLatch(1);
+        AtomicInteger reads = new AtomicInteger();
+        when(alarms.findByUserId(1L)).thenAnswer(call -> {
+            if (reads.incrementAndGet() == 1) {
+                assertThat(answer.await(5, TimeUnit.SECONDS)).isTrue();
+            }
+            engine.sessions.put(1L, List.of(session(9L, LATE, SessionPhase.RUNNING, 4)));
+            return List.of();
+        });
+        StateAssembler waiting = new StateAssembler(engine, alarms, schedule, settings, banners,
+            task -> Thread.ofPlatform().daemon().start(task), Duration.ofMillis(50));
+        waiting.build(1, null);
+
+        waiting.invalidate(1);
+        LiveState after = waiting.build(1, null);
+        answer.countDown();
+
+        assertThat(reads).hasValue(2);
+        assertThat(after.wakes()).hasSize(1);
     }
 }

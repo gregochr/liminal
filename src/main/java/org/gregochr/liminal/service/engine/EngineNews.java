@@ -1,10 +1,9 @@
 package org.gregochr.liminal.service.engine;
 
-/** Hears from the engine what the screens should know. No method blocks. */
-public interface EngineNews {
+import org.gregochr.liminal.service.UserNews;
 
-    /** Something about a user's sessions has changed. */
-    void changed(long userId);
+/** Hears from the engine what the screens should know. No method blocks. */
+public interface EngineNews extends UserNews {
 
     /** A sleep's music could not be started. */
     void sleepFailed(long userId, String reason);

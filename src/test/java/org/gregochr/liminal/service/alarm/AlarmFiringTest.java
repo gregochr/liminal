@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.support.FakeEngine;
 import org.gregochr.liminal.support.RamQuartz;
@@ -44,6 +45,7 @@ class AlarmFiringTest {
     private final NotificationService notifications = mock(NotificationService.class);
     private final FakeEngine engine = new FakeEngine();
     private final AlarmLocks locks = new AlarmLocks();
+    private final FiringLedger ledger = new FiringLedger();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private AlarmFiring firing;
@@ -52,9 +54,11 @@ class AlarmFiringTest {
     void setUp() {
         quartz = RamQuartz.create();
         AlarmTimes times = AlarmTimesTest.times("UTC");
-        schedule = new AlarmSchedule(quartz, times);
-        firing = new AlarmFiring(alarms, schedule, times, locks, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC), mock(PlatformTransactionManager.class));
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        schedule = new AlarmSchedule(quartz, times, manager);
+        OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager);
+        firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
+            Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @AfterEach
@@ -71,7 +75,85 @@ class AlarmFiringTest {
     }
 
     private static AlarmFiring.Due due(Instant at, boolean snooze) {
-        return new AlarmFiring.Due(1, 9, at, snooze);
+        return new AlarmFiring.Due(1, 9, at, snooze, snooze ? at.toString() : null);
+    }
+
+    /** A snooze that is stored, as one that fires is, and its firing. */
+    private AlarmFiring.Due snoozeDue() {
+        schedule.snooze(1, 4, TODAY);
+        return due(TODAY, true);
+    }
+
+    /** Starts a firing that has to wait for the alarm's lock, held by the caller. */
+    private CompletableFuture<Void> queued(AlarmFiring.Due due) {
+        CompletableFuture<Void> job = CompletableFuture.runAsync(() -> firing.run(due),
+            task -> Thread.ofPlatform().daemon().start(task));
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!locks.lock(1).hasQueuedThreads()) {
+            assertThat(System.nanoTime()).isLessThan(until);
+            Thread.onSpinWait();
+        }
+        return job;
+    }
+
+    @Test
+    void aSnoozeCancelledOrReplacedWhileItsFiringWaitedDoesNotRing()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        stored(AlarmType.RECURRING, true);
+        for (Runnable calledOff : List.<Runnable>of(() -> schedule.cancelSnooze(1),
+                () -> schedule.snooze(1, 4, NOW.plusSeconds(540)))) {
+            AlarmFiring.Due due = snoozeDue();
+            locks.lock(1).lock();
+            CompletableFuture<Void> job;
+            try {
+                job = queued(due);
+                calledOff.run();
+            } finally {
+                locks.lock(1).unlock();
+            }
+            job.get(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(engine.firings).isEmpty();
+    }
+
+    @Test
+    void anAlarmStoppedWhileItsFiringWaitedDoesNotRingAndItsOneOffGoesOff()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        stored(AlarmType.ONE_OFF, true);
+        locks.lock(1).lock();
+        CompletableFuture<Void> job;
+        try {
+            job = queued(due(TODAY, false));
+            ledger.stopped(1, NOW);
+        } finally {
+            locks.lock(1).unlock();
+        }
+        job.get(5, TimeUnit.SECONDS);
+
+        assertThat(engine.firings).isEmpty();
+        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF);
+    }
+
+    @Test
+    void anEarlierStopDoesNotSilenceALaterFiring() {
+        stored(AlarmType.RECURRING, true);
+        ledger.stopped(1, TODAY.minusSeconds(1));
+
+        firing.run(due(TODAY, false));
+
+        assertThat(engine.firings).hasSize(1);
+    }
+
+    @Test
+    void aOneOffThatCouldNotBeSwitchedOffIsRememberedAndAFiringIsNoLongerInFlight() {
+        stored(AlarmType.ONE_OFF, true);
+        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF)).thenThrow(new DataAccessResourceFailureException("x"));
+
+        firing.run(due(TODAY, false));
+
+        assertThat(ledger.owed(1)).contains(TODAY);
+        assertThat(ledger.inFlight(1)).isFalse();
     }
 
     @Test
@@ -114,7 +196,7 @@ class AlarmFiringTest {
 
         firing.run(due(TODAY, false));
         assertThat(engine.firings).isEmpty();
-        firing.run(due(TODAY, true));
+        firing.run(snoozeDue());
         assertThat(engine.firings).hasSize(1);
     }
 
@@ -123,7 +205,7 @@ class AlarmFiringTest {
         when(alarms.findById(1L)).thenReturn(Optional.empty());
 
         firing.run(due(TODAY, false));
-        firing.run(due(TODAY, true));
+        firing.run(snoozeDue());
 
         assertThat(engine.firings).isEmpty();
     }
@@ -149,13 +231,14 @@ class AlarmFiringTest {
     }
 
     @Test
-    void aScheduleThatCannotBeReadStillRings() throws SchedulerException {
+    void aScheduleThatCannotBeReadStillRingsAlarmAndSnooze() throws SchedulerException {
         stored(AlarmType.RECURRING, true);
         quartz.shutdown();
 
         firing.run(due(TODAY, false));
+        firing.run(due(TODAY, true));
 
-        assertThat(engine.firings).hasSize(1);
+        assertThat(engine.firings).hasSize(2);
     }
 
     @Test
@@ -210,9 +293,10 @@ class AlarmFiringTest {
             task -> Thread.ofPlatform().daemon().start(task));
         other.get(5, TimeUnit.SECONDS);
         assertThat(job).isNotDone();
+        assertThat(ledger.inFlight(1)).isTrue();
         verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF);
 
-        fired.settled().complete(null);
+        fired.settled().complete(FiringResult.SAVED);
         job.get(5, TimeUnit.SECONDS);
         verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF);
     }

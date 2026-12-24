@@ -10,6 +10,9 @@ spring:
     # connection fixes the credentials, so a non-empty value costs nothing and avoids an
     # empty-password default.
     password: ${DEV_DB_PASSWORD:liminal-dev}
+    hikari:
+      # A database that does not answer must not keep a person pressing Stop waiting.
+      connection-timeout: 3000
 
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
@@ -43,6 +46,9 @@ spring:
       org.quartz.jobStore.misfireThreshold: 60000
       # Fixed: recovery of a firing cut short looks for the jobs of this instance.
       org.quartz.scheduler.instanceId: liminal
+      # Quartz is woken as an alarm is written, before the transaction commits, and finds nothing: without this an
+      # alarm set a few seconds ahead waits out the default idle time of half a minute.
+      org.quartz.scheduler.idleWaitTime: 2000
       # A job waits until its wake is saved; it must not keep the process from ending.
       org.quartz.scheduler.makeSchedulerThreadDaemon: true
       org.quartz.threadPool.makeThreadsDaemons: true
@@ -53,6 +59,8 @@ spring:
 # Time. Do not rely on TZ for this — see SchedulingProperties.
 liminal:
   timezone: ${LIMINAL_TIMEZONE:Europe/London}
+  # liminal.push.allowed-hosts lists the push services alerts are sent to; by default those of the browsers
+  # (PushProperties).
 
 # The home-control services (sonos-service and hue-service). Use an IP address: their Host check refuses a name that
 # is not on their list.

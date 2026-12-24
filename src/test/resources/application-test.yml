@@ -30,6 +30,7 @@ spring:
     properties:
       org.quartz.jobStore.isClustered: false
       org.quartz.scheduler.instanceId: liminal
+      org.quartz.scheduler.idleWaitTime: 2000
       org.quartz.threadPool.makeThreadsDaemons: true
 
 jwt:

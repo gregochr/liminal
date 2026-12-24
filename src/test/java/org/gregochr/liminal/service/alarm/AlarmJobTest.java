@@ -27,7 +27,8 @@ class AlarmJobTest {
         when(context.getScheduler()).thenReturn(scheduler);
         when(context.getTrigger()).thenReturn(TriggerBuilder.newTrigger().build());
         when(context.getJobDetail()).thenReturn(Jobs.job(Jobs.alarmJob(3), 3, 4, true, ""));
-        JobDataMap data = new JobDataMap(Map.of("alarmId", 3L, "userId", 4L, "snooze", true));
+        JobDataMap data = new JobDataMap(Map.of("alarmId", 3L, "userId", 4L, "snooze", true,
+            "fingerprint", "mark"));
         data.putAll(extra);
         when(context.getMergedJobDataMap()).thenReturn(data);
     }
@@ -39,7 +40,7 @@ class AlarmJobTest {
 
         new AlarmJob(firing).execute(context);
 
-        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(5000), true));
+        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(5000), true, "mark"));
     }
 
     @Test
@@ -50,6 +51,6 @@ class AlarmJobTest {
 
         new AlarmJob(firing).execute(context);
 
-        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(7000), true));
+        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(7000), true, "mark"));
     }
 }

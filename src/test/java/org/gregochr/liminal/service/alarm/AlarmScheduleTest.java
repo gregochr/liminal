@@ -16,6 +16,7 @@ import org.quartz.TriggerBuilder;
 import org.quartz.TriggerKey;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.Date;
 import java.util.List;
@@ -24,6 +25,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,7 +34,8 @@ class AlarmScheduleTest {
 
     private final Scheduler quartz = mock(Scheduler.class);
     private final AlarmTimes times = AlarmTimesTest.times("UTC");
-    private final AlarmSchedule schedule = new AlarmSchedule(quartz, times);
+    private final AlarmSchedule schedule = new AlarmSchedule(quartz, times,
+        mock(org.springframework.transaction.PlatformTransactionManager.class));
 
     private static Alarm alarm() {
         return Alarm.builder().id(1L).user(User.builder().id(4L).build()).alarmType(AlarmType.RECURRING)
@@ -75,7 +78,7 @@ class AlarmScheduleTest {
         when(quartz.getTrigger(Jobs.snoozeTrigger(1))).thenReturn(trigger);
         when(quartz.getTriggerState(Jobs.snoozeTrigger(1))).thenReturn(Trigger.TriggerState.ERROR);
 
-        schedule.repairSnooze(1);
+        schedule.repairSnooze(alarm(), Instant.EPOCH);
 
         org.mockito.ArgumentCaptor<Set<Trigger>> triggers = captor();
         verify(quartz).scheduleJob(ArgumentMatchers.eq(job), triggers.capture(), ArgumentMatchers.eq(true));
@@ -89,6 +92,31 @@ class AlarmScheduleTest {
         when(quartz.getTriggerState(Jobs.snoozeTrigger(1))).thenReturn(Trigger.TriggerState.COMPLETE);
 
         assertThat(schedule.snoozedUntil(1)).isEmpty();
+    }
+
+    @Test
+    void aScheduleThatChangesAsItIsRemovedIsRemovedAtTheSecondTry() throws SchedulerException {
+        when(quartz.unscheduleJob(Jobs.snoozeTrigger(1))).thenThrow(new SchedulerException("gone")).thenReturn(false);
+
+        schedule.cancelSnooze(1);
+
+        verify(quartz).deleteJob(Jobs.snoozeJob(1));
+    }
+
+    @Test
+    void aTriggerThatCannotEvenBeLookedForIsNotTakenToBeUnreadable() throws SchedulerException {
+        when(quartz.getTrigger(Jobs.alarmTrigger(1))).thenThrow(new SchedulerException("down"));
+
+        assertThatThrownBy(() -> schedule.repair(alarm())).isInstanceOf(ScheduleException.class);
+
+        verify(quartz, never()).unscheduleJob(Jobs.alarmTrigger(1));
+    }
+
+    @Test
+    void aSnoozeThatCannotBeLookedUpRings() throws SchedulerException {
+        when(quartz.getJobDetail(Jobs.snoozeJob(1))).thenThrow(new SchedulerException("down"));
+
+        assertThat(schedule.snoozeStands(1, "mark")).isTrue();
     }
 
     @Test

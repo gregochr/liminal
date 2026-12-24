@@ -28,6 +28,7 @@ import java.util.concurrent.Executor;
 public class Startup {
 
     static final Duration CHECK_AGAIN = Duration.ofSeconds(15);
+    static final Duration CHECK_EVERY = Duration.ofMinutes(2);
 
     private final Engine engine;
     private final Followers followers;
@@ -40,6 +41,7 @@ public class Startup {
     private final Executor executor;
     private final ApplicationExit exit;
     private volatile boolean closing;
+    private volatile boolean failed;
 
     /** Makes it. */
     public Startup(Engine engine, Followers followers, ScheduleCheck check, Scheduler quartz,
@@ -75,16 +77,23 @@ public class Startup {
         }
     }
 
+    /** Checks now, and again later: soon after a failure, and every few minutes while all is well. */
     private void checkSchedules() {
         if (closing) {
             return;
         }
+        Duration wait = CHECK_EVERY;
         try {
             check.run();
+            failed = false;
         } catch (RuntimeException e) {
-            log.error("The alarm schedules could not be checked; it is tried again", e);
-            later.schedule(this::checkSchedules, clock.instant().plus(CHECK_AGAIN));
+            wait = CHECK_AGAIN;
+            if (!failed) {
+                log.error("The alarm schedules could not be checked; it is tried again", e);
+            }
+            failed = true;
         }
+        later.schedule(this::checkSchedules, clock.instant().plus(wait));
     }
 
     /**

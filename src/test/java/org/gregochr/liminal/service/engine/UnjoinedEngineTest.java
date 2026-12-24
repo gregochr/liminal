@@ -30,7 +30,7 @@ class UnjoinedEngineTest {
         engine.resume();
         engine.shutdown();
 
-        assertThat(engine.stopWake(1).join()).isEqualTo(StopOutcome.NO_SESSION);
+        assertThat(engine.stopWake(1, 1).join()).isEqualTo(StopOutcome.NO_SESSION);
         assertThat(engine.stopSleep(4).join()).isEqualTo(StopOutcome.NO_SESSION);
         assertThat(engine.sessions(4)).isEmpty();
         assertThatThrownBy(() -> engine.startSleep(new SleepOrder(4, List.of(), null, List.of(), 5, "linear")))

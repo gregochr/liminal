@@ -11,8 +11,10 @@ import org.springframework.stereotype.Service;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -43,15 +45,26 @@ public class CatalogueService {
         private final AtomicReference<T> last = new AtomicReference<>();
         private final AtomicBoolean stale = new AtomicBoolean(true);
         private final AtomicBoolean reading = new AtomicBoolean();
+        private final AtomicLong started = new AtomicLong();
+        private long stored;
 
         Cached(java.util.function.Supplier<Optional<T>> read) {
             this.read = read;
         }
 
         Optional<T> readNow() {
+            long number = started.incrementAndGet();
             Optional<T> answer = read.get();
-            answer.ifPresent(last::set);
+            answer.ifPresent(value -> store(number, value));
             return answer;
+        }
+
+        /** Keeps an answer unless a read that started later has already answered. */
+        private synchronized void store(long number, T value) {
+            if (number > stored) {
+                stored = number;
+                last.set(value);
+            }
         }
 
         void refreshIfStale(Executor executor) {
@@ -112,12 +125,13 @@ public class CatalogueService {
         return service == ServiceName.SONOS ? sonos : hue;
     }
 
-    /** The catalogues as the screens want them, read now. */
+    /** The catalogues as the screens want them, read now and side by side, so that two waits do not add up. */
     public CatalogueView view() {
+        CompletableFuture<Optional<HueCatalogue>> hueRead = CompletableFuture.supplyAsync(this::readHue, executor);
         return new CatalogueView(
             readSonos().map(CatalogueService::sonosView)
                 .orElseGet(() -> new CatalogueView.Sonos(false, List.of(), List.of())),
-            readHue().map(CatalogueService::hueView)
+            hueRead.join().map(CatalogueService::hueView)
                 .orElseGet(() -> new CatalogueView.Hue(false, List.of(), List.of())));
     }
 

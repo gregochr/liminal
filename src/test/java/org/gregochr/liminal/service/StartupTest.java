@@ -23,7 +23,6 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class StartupTest {
@@ -58,7 +57,8 @@ class StartupTest {
         order.verify(quartz).start();
         verify(sonos).state();
         verify(hue).state();
-        verifyNoInteractions(later);
+        verify(later).schedule(org.mockito.ArgumentMatchers.argThat(task -> task != null),
+            org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(120)));
         assertThat(exits).isEmpty();
     }
 
@@ -124,6 +124,20 @@ class StartupTest {
         retry.getValue().run();
 
         verify(check, times(1)).run();
+    }
+
+    @Test
+    void theSchedulesGoOnBeingCheckedEveryTwoMinutes() {
+        answering();
+        ArgumentCaptor<Runnable> next = ArgumentCaptor.forClass(Runnable.class);
+        startup.start();
+        verify(later).schedule(next.capture(), org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(120)));
+
+        next.getValue().run();
+
+        verify(check, times(2)).run();
+        verify(later, times(2)).schedule(next.capture(),
+            org.mockito.ArgumentMatchers.eq(clock.instant().plusSeconds(120)));
     }
 
     @Test

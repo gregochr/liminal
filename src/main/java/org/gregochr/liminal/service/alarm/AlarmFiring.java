@@ -2,13 +2,11 @@ package org.gregochr.liminal.service.alarm;
 
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
-import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.service.engine.Engine;
+import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -27,22 +25,24 @@ public class AlarmFiring {
     private final AlarmSchedule schedule;
     private final AlarmTimes times;
     private final AlarmLocks locks;
+    private final FiringLedger ledger;
+    private final OneOffs oneOffs;
     private final Engine engine;
     private final NotificationService notifications;
     private final Clock clock;
-    private final TransactionTemplate transactions;
 
     /** Makes it. */
     public AlarmFiring(AlarmRepository alarms, AlarmSchedule schedule, AlarmTimes times, AlarmLocks locks,
-            Engine engine, NotificationService notifications, Clock clock, PlatformTransactionManager manager) {
+            FiringLedger ledger, OneOffs oneOffs, Engine engine, NotificationService notifications, Clock clock) {
         this.alarms = alarms;
         this.schedule = schedule;
         this.times = times;
         this.locks = locks;
+        this.ledger = ledger;
+        this.oneOffs = oneOffs;
         this.engine = engine;
         this.notifications = notifications;
         this.clock = clock;
-        this.transactions = new TransactionTemplate(manager);
     }
 
     /**
@@ -52,8 +52,9 @@ public class AlarmFiring {
      * @param userId whose it was when it was scheduled, used if the alarm cannot be read
      * @param due when it was due
      * @param snooze whether it is a snooze, which rings whether or not the alarm is enabled
+     * @param mark for a snooze, which one it is
      */
-    public record Due(long alarmId, long userId, Instant due, boolean snooze) {
+    public record Due(long alarmId, long userId, Instant due, boolean snooze, String mark) {
     }
 
     /** Rings the alarm if it should still ring, and waits until that is settled. */
@@ -64,12 +65,19 @@ public class AlarmFiring {
             log.error("A wake could not be started — alarmId={}", firing.alarmId(), e);
             notifications.alert(firing.userId(), "Alarm failed", "liminal could not start your alarm.");
         }
-        if (!firing.snooze()) {
-            locks.run(firing.alarmId(), () -> retireOneOff(firing));
-        }
+        locks.run(firing.alarmId(), () -> {
+            if (!firing.snooze()) {
+                oneOffs.retire(firing.alarmId(), firing.due());
+            }
+            ledger.ended(firing.alarmId());
+        });
     }
 
-    private CompletableFuture<Void> begin(Due firing) {
+    private CompletableFuture<FiringResult> begin(Due firing) {
+        ledger.began(firing.alarmId());
+        if (cancelled(firing)) {
+            return CompletableFuture.completedFuture(FiringResult.CANCELLED);
+        }
         Optional<Alarm> alarm;
         try {
             alarm = alarms.findById(firing.alarmId());
@@ -79,9 +87,18 @@ public class AlarmFiring {
             return ring(firing, firing.userId());
         }
         if (alarm.isEmpty() || !firing.snooze() && !stillDue(alarm.get(), firing)) {
-            return CompletableFuture.completedFuture(null);
+            return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
         return ring(firing, alarm.get().getUser().getId());
+    }
+
+    /**
+     * Whether it was called off while it waited for the lock: a snooze whose job somebody deleted or replaced, or an
+     * alarm stopped at or after the time it fell due.
+     */
+    private boolean cancelled(Due firing) {
+        return firing.snooze() ? !schedule.snoozeStands(firing.alarmId(), firing.mark())
+            : ledger.stoppedSince(firing.alarmId(), firing.due());
     }
 
     /** An enabled alarm, and not one of several missed firings of which only the last counts. */
@@ -91,7 +108,7 @@ public class AlarmFiring {
             && times.nextAfter(alarm, firing.due()).filter(next -> !next.isAfter(now)).isEmpty();
     }
 
-    private CompletableFuture<Void> ring(Due firing, long userId) {
+    private CompletableFuture<FiringResult> ring(Due firing, long userId) {
         log.info("Alarm fired — alarmId={}, due={}, snooze={}", firing.alarmId(), firing.due(), firing.snooze());
         cancelWaitingSnooze(firing.alarmId());
         return engine.fire(firing.alarmId(), userId, firing.due());
@@ -105,19 +122,6 @@ public class AlarmFiring {
             }
         } catch (RuntimeException e) {
             log.warn("A pending snooze could not be cancelled — alarmId={}: {}", alarmId,
-                e.getClass().getSimpleName());
-        }
-    }
-
-    /** A one-off that has had its firing is over, also when it was stopped or given up before it was saved. */
-    private void retireOneOff(Due firing) {
-        try {
-            transactions.executeWithoutResult(status -> alarms.findById(firing.alarmId())
-                .filter(alarm -> alarm.getAlarmType() == AlarmType.ONE_OFF)
-                .filter(alarm -> !times.oneOffDue(alarm).isAfter(firing.due()))
-                .ifPresent(alarm -> alarms.disableIfOfType(alarm.getId(), AlarmType.ONE_OFF)));
-        } catch (RuntimeException e) {
-            log.warn("A one-off alarm could not be switched off — alarmId={}: {}", firing.alarmId(),
                 e.getClass().getSimpleName());
         }
     }

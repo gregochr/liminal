@@ -26,14 +26,19 @@ public class UnjoinedEngine implements Engine {
     }
 
     @Override
-    public CompletableFuture<Void> fire(long alarmId, long userId, Instant due) {
-        log.error("The session engine is not joined in: alarm {} did not ring", alarmId);
-        notifications.alert(userId, "Alarm failed", "liminal cannot play alarms in this build.");
-        return CompletableFuture.completedFuture(null);
+    public boolean loaded() {
+        return true;
     }
 
     @Override
-    public CompletableFuture<StopOutcome> stopWake(long alarmId) {
+    public CompletableFuture<FiringResult> fire(long alarmId, long userId, Instant due) {
+        log.error("The session engine is not joined in: alarm {} did not ring", alarmId);
+        notifications.alert(userId, "Alarm failed", "liminal cannot play alarms in this build.");
+        return CompletableFuture.completedFuture(FiringResult.GIVEN_UP);
+    }
+
+    @Override
+    public CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
         return CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
     }
 

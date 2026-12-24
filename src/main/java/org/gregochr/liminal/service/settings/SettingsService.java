@@ -7,6 +7,7 @@ import org.gregochr.liminal.repository.PlaybackConfigRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.FieldsException;
 import org.gregochr.liminal.service.UnavailableException;
+import org.gregochr.liminal.service.UserNews;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,13 +31,15 @@ public class SettingsService {
     private final UserRepository users;
     private final CatalogueService catalogues;
     private final TransactionTemplate transactions;
+    private final UserNews news;
 
     /** Makes it. */
     public SettingsService(PlaybackConfigRepository configs, UserRepository users, CatalogueService catalogues,
-            PlatformTransactionManager manager) {
+            UserNews news, PlatformTransactionManager manager) {
         this.configs = configs;
         this.users = users;
         this.catalogues = catalogues;
+        this.news = news;
         this.transactions = new TransactionTemplate(manager);
     }
 
@@ -66,6 +69,7 @@ public class SettingsService {
             throw new FieldsException(fields);
         }
         PlaybackConfig after = transactions.execute(status -> write(userId, request, sonos, groups));
+        news.changed(userId);
         log.info("Settings saved — userId={}", userId);
         return SettingsView.of(after);
     }

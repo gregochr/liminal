@@ -5,6 +5,8 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.ConflictException;
+import org.gregochr.liminal.service.UnavailableException;
+import org.gregochr.liminal.service.UserNews;
 import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.session.StopOutcome;
 import org.springframework.dao.DataAccessException;
@@ -36,18 +38,23 @@ public class AlarmService {
     private final AlarmRules rules;
     private final AlarmLocks locks;
     private final Engine engine;
+    private final FiringLedger ledger;
+    private final UserNews news;
     private final Clock clock;
     private final TransactionTemplate transactions;
 
     /** Makes it. */
     public AlarmService(AlarmRepository alarms, UserRepository users, AlarmSchedule schedule, AlarmRules rules,
-            AlarmLocks locks, Engine engine, Clock clock, PlatformTransactionManager manager) {
+            AlarmLocks locks, Engine engine, FiringLedger ledger, UserNews news, Clock clock,
+            PlatformTransactionManager manager) {
         this.alarms = alarms;
         this.users = users;
         this.schedule = schedule;
         this.rules = rules;
         this.locks = locks;
         this.engine = engine;
+        this.ledger = ledger;
+        this.news = news;
         this.clock = clock;
         this.transactions = new TransactionTemplate(manager);
     }
@@ -60,7 +67,7 @@ public class AlarmService {
     /** Creates and schedules an alarm. The owner is the caller, never anything in the request. */
     public Alarm create(long userId, Alarm wanted) {
         rules.check(wanted);
-        return transactions.execute(status -> {
+        Alarm created = transactions.execute(status -> {
             Alarm alarm = new Alarm();
             alarm.setUser(users.getReferenceById(userId));
             rules.apply(wanted, alarm);
@@ -69,6 +76,8 @@ public class AlarmService {
             log.info("Alarm created — alarmId={}, userId={}", saved.getId(), userId);
             return saved;
         });
+        news.changed(userId);
+        return created;
     }
 
     /** Changes an alarm. A wake that is running is left alone unless the change switches the alarm off. */
@@ -90,8 +99,9 @@ public class AlarmService {
                 });
             } finally {
                 if (off) {
-                    engine.stopWake(id);
+                    engine.stopWake(userId, id);
                 }
+                news.changed(userId);
             }
         });
     }
@@ -117,8 +127,9 @@ public class AlarmService {
                 });
             } finally {
                 if (!enabled) {
-                    engine.stopWake(id);
+                    engine.stopWake(userId, id);
                 }
+                news.changed(userId);
             }
         });
     }
@@ -135,32 +146,37 @@ public class AlarmService {
                 });
                 log.info("Alarm deleted — alarmId={}, userId={}", id, userId);
             } finally {
-                engine.stopWake(id);
+                engine.stopWake(userId, id);
+                news.changed(userId);
             }
         });
     }
 
     /** Snoozes a wake that is running or being started. The snooze is stored before the music is stopped. */
     public PendingSnooze snooze(long userId, long id) {
+        if (!engine.loaded()) {
+            throw new UnavailableException("liminal is still starting up. Try again in a moment.");
+        }
         return locks.with(id, () -> {
             owned(userId, id);
             if (schedule.snoozedUntil(id).isPresent()) {
                 throw new ConflictException("This alarm is already snoozed.");
             }
-            if (!live(userId, id)) {
+            if (!holds(userId, id, true)) {
                 throw new ConflictException("This alarm is not ringing, so there is nothing to snooze.");
             }
             Instant at = clock.instant().plus(SNOOZE);
             transactions.executeWithoutResult(status -> schedule.snooze(id, userId, at));
-            engine.stopWake(id);
+            engine.stopWake(userId, id);
+            news.changed(userId);
             log.info("Snoozed — alarmId={}, restartAt={}", id, at);
             return new PendingSnooze(id, at);
         });
     }
 
-    private boolean live(long userId, long id) {
-        return engine.sessions(userId).stream()
-            .anyMatch(session -> Long.valueOf(id).equals(session.alarmId()) && session.phase().live());
+    private boolean holds(long userId, long id, boolean onlyLive) {
+        return engine.sessions(userId).stream().anyMatch(
+            session -> Long.valueOf(id).equals(session.alarmId()) && (!onlyLive || session.phase().live()));
     }
 
     /** Cancels a pending snooze. */
@@ -168,39 +184,50 @@ public class AlarmService {
         locks.run(id, () -> {
             owned(userId, id);
             schedule.cancelSnooze(id);
+            news.changed(userId);
         });
     }
 
     /**
-     * Stops an alarm: cancels its snooze and stops its wake, and a failure of the one does not skip the other. When
-     * the database cannot be read, a wake the engine holds for this user is stopped all the same.
+     * Stops an alarm: its wake, and its snooze. An engine that holds the alarm for this user, or has yet to load what
+     * it holds, is told first, before any lock or the database, which may be slow or gone while the music plays. It is
+     * told again under the alarm's lock, for a firing that was on its way. When the database cannot be read, the
+     * answer is then the engine's.
      */
     public CompletableFuture<StopOutcome> stop(long userId, long id) {
-        return locks.with(id, () -> {
-            requireOwnedOrRinging(userId, id);
-            RuntimeException failed = null;
-            try {
-                schedule.cancelSnooze(id);
-            } catch (RuntimeException e) {
-                failed = e;
+        boolean held = holds(userId, id, false) || !engine.loaded();
+        CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
+            : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
+        if (held) {
+            ledger.stopped(id, clock.instant());
+        }
+        try {
+            return locks.with(id, () -> {
+                owned(userId, id);
+                ledger.stopped(id, clock.instant());
+                return first.thenCombine(cancelAndStop(userId, id),
+                    (before, after) -> after == StopOutcome.NO_SESSION ? before : after);
+            });
+        } catch (DataAccessException | TransactionException e) {
+            if (held) {
+                log.warn("The database failed while an alarm was stopped; its wake is stopped — alarmId={}", id);
+                return first;
             }
-            CompletableFuture<StopOutcome> outcome = engine.stopWake(id);
-            if (failed != null) {
-                throw failed;
-            }
-            return outcome;
-        });
+            throw e;
+        } finally {
+            news.changed(userId);
+        }
     }
 
-    private void requireOwnedOrRinging(long userId, long id) {
+    /** A failure to cancel the snooze does not keep the wake from being stopped again. */
+    private CompletableFuture<StopOutcome> cancelAndStop(long userId, long id) {
+        CompletableFuture<StopOutcome> outcome;
         try {
-            owned(userId, id);
-        } catch (DataAccessException | TransactionException e) {
-            if (engine.sessions(userId).stream().noneMatch(session -> Long.valueOf(id).equals(session.alarmId()))) {
-                throw e;
-            }
-            log.warn("An alarm could not be read; its wake is stopped all the same — alarmId={}", id);
+            schedule.cancelSnooze(id);
+        } finally {
+            outcome = engine.stopWake(userId, id);
         }
+        return outcome;
     }
 
     private Alarm owned(long userId, long id) {

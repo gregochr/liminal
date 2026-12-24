@@ -2,6 +2,7 @@ package org.gregochr.liminal.support;
 
 import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.EngineSession;
+import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.engine.SessionPhase;
 import org.gregochr.liminal.service.engine.SleepOrder;
 import org.gregochr.liminal.session.StopOutcome;
@@ -19,7 +20,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 public class FakeEngine implements Engine {
 
     /** One firing handed over. */
-    public record Firing(long alarmId, long userId, Instant due, CompletableFuture<Void> settled) {
+    public record Firing(long alarmId, long userId, Instant due, CompletableFuture<FiringResult> settled) {
     }
 
     public final LinkedBlockingQueue<Firing> firings = new LinkedBlockingQueue<>();
@@ -29,6 +30,12 @@ public class FakeEngine implements Engine {
     public volatile boolean settleAtOnce = true;
     public volatile CompletableFuture<StopOutcome> outcome = CompletableFuture.completedFuture(StopOutcome.QUIET);
     public volatile RuntimeException failure;
+    public volatile boolean loaded = true;
+
+    @Override
+    public boolean loaded() {
+        return loaded;
+    }
 
     public static EngineSession wake(long alarmId, SessionPhase phase) {
         return new EngineSession(alarmId, Instant.parse("2026-03-02T07:00:00Z"), phase, 10, 40, null, null);
@@ -39,9 +46,10 @@ public class FakeEngine implements Engine {
     }
 
     @Override
-    public CompletableFuture<Void> fire(long alarmId, long userId, Instant due) {
+    public CompletableFuture<FiringResult> fire(long alarmId, long userId, Instant due) {
         fail();
-        CompletableFuture<Void> settled = settleAtOnce ? CompletableFuture.completedFuture(null)
+        CompletableFuture<FiringResult> settled = settleAtOnce
+            ? CompletableFuture.completedFuture(FiringResult.SAVED)
             : new CompletableFuture<>();
         calls.add("fire " + alarmId);
         firings.add(new Firing(alarmId, userId, due, settled));
@@ -49,7 +57,7 @@ public class FakeEngine implements Engine {
     }
 
     @Override
-    public CompletableFuture<StopOutcome> stopWake(long alarmId) {
+    public CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
         calls.add("stopWake " + alarmId);
         return outcome;
     }

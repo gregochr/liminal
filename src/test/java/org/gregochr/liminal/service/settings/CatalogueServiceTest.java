@@ -2,6 +2,7 @@ package org.gregochr.liminal.service.settings;
 
 import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
+import org.gregochr.liminal.homecontrol.SonosCatalogue;
 import org.gregochr.liminal.service.ServiceName;
 import org.gregochr.liminal.support.Catalogues;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,10 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -37,7 +42,7 @@ class CatalogueServiceTest {
         when(sonos.catalogue()).thenReturn(Optional.of(Catalogues.sonos()));
         when(hue.catalogue()).thenReturn(Optional.of(Catalogues.hue()));
 
-        CatalogueView view = service.view();
+        CatalogueView view = new CatalogueService(sonos, hue, Runnable::run).view();
 
         assertThat(view.sonos().available()).isTrue();
         assertThat(view.sonos().rooms()).containsExactly(new CatalogueView.Room("atrium", "Atrium", 60, true),
@@ -55,7 +60,7 @@ class CatalogueServiceTest {
         when(sonos.catalogue()).thenReturn(Optional.empty());
         when(hue.catalogue()).thenReturn(Optional.empty());
 
-        CatalogueView view = service.view();
+        CatalogueView view = new CatalogueService(sonos, hue, Runnable::run).view();
 
         assertThat(view.sonos()).isEqualTo(new CatalogueView.Sonos(false, List.of(), List.of()));
         assertThat(view.hue()).isEqualTo(new CatalogueView.Hue(false, List.of(), List.of()));
@@ -112,5 +117,52 @@ class CatalogueServiceTest {
         runQueued();
 
         verify(hue, times(2)).catalogue();
+    }
+
+    @Test
+    void aReadThatStartedEarlierDoesNotOverwriteALaterAnswer() throws Exception {
+        CountDownLatch slowStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        SonosCatalogue old = Catalogues.sonos();
+        SonosCatalogue fresh = new SonosCatalogue(List.of(), List.of());
+        AtomicInteger reads = new AtomicInteger();
+        when(sonos.catalogue()).thenAnswer(call -> {
+            if (reads.incrementAndGet() > 1) {
+                return Optional.of(fresh);
+            }
+            slowStarted.countDown();
+            assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            return Optional.of(old);
+        });
+        CompletableFuture<Void> slow = CompletableFuture.runAsync(() -> {
+            service.changed(ServiceName.SONOS);
+            runQueued();
+        }, task -> Thread.ofPlatform().daemon().start(task));
+        assertThat(slowStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(service.readSonos()).contains(fresh);
+
+        release.countDown();
+        slow.get(5, TimeUnit.SECONDS);
+
+        assertThat(service.lastSonos()).contains(fresh);
+    }
+
+    @Test
+    void theTwoServicesAreAskedSideBySide() {
+        CountDownLatch both = new CountDownLatch(2);
+        when(sonos.catalogue()).thenAnswer(call -> met(both, Optional.of(Catalogues.sonos())));
+        when(hue.catalogue()).thenAnswer(call -> met(both, Optional.of(Catalogues.hue())));
+
+        CatalogueView view = new CatalogueService(sonos, hue, task -> Thread.ofPlatform().daemon().start(task))
+            .view();
+
+        assertThat(view.sonos().available()).isTrue();
+        assertThat(view.hue().available()).isTrue();
+    }
+
+    private static <T> T met(CountDownLatch both, T answer) throws InterruptedException {
+        both.countDown();
+        assertThat(both.await(5, TimeUnit.SECONDS)).isTrue();
+        return answer;
     }
 }

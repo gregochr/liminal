@@ -4,16 +4,21 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.support.MutableClock;
 import org.gregochr.liminal.support.RamQuartz;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
 import org.quartz.TriggerKey;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -27,9 +32,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ScheduleCheckTest {
 
     private final AlarmRepository alarms = mock(AlarmRepository.class);
+    private final FiringLedger ledger = new FiringLedger();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private ScheduleCheck check;
@@ -37,8 +44,11 @@ class ScheduleCheckTest {
     @BeforeEach
     void setUp() {
         quartz = RamQuartz.create();
-        schedule = new AlarmSchedule(quartz, AlarmTimesTest.times("UTC"));
-        check = new ScheduleCheck(alarms, schedule, new AlarmLocks());
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        AlarmTimes times = AlarmTimesTest.times("UTC");
+        schedule = new AlarmSchedule(quartz, times, manager);
+        check = new ScheduleCheck(alarms, schedule, new AlarmLocks(), ledger,
+            new OneOffs(alarms, times, ledger, manager), new MutableClock());
     }
 
     @AfterEach
@@ -143,6 +153,53 @@ class ScheduleCheckTest {
         check.run();
 
         assertThat(quartz.checkExists(job.getKey())).isFalse();
+    }
+
+    @Test
+    void anAlarmBeingGotGoingIsLeftAlone() throws SchedulerException {
+        stored(alarm(1, true));
+        ledger.began(1);
+
+        check.run();
+        assertThat(trigger(1)).isNull();
+        ledger.ended(1);
+        check.run();
+
+        assertThat(trigger(1)).isNotNull();
+    }
+
+    @Test
+    void aOneOffThatHasRungButCouldNotBeSwitchedOffIsSwitchedOffNotRungAgain() throws SchedulerException {
+        Alarm once = alarm(1, true);
+        once.setAlarmType(AlarmType.ONE_OFF);
+        once.setDate(java.time.LocalDate.of(2020, 1, 1));
+        stored(once);
+        ledger.owe(1, Instant.parse("2020-01-01T07:00:00Z"));
+        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF)).thenThrow(new IllegalStateException())
+            .thenAnswer(call -> {
+                once.setEnabled(false);
+                return 1;
+            });
+
+        check.run();
+        assertThat(trigger(1)).isNull();
+        assertThat(ledger.owed(1)).isPresent();
+        check.run();
+
+        assertThat(ledger.owed(1)).isEmpty();
+        assertThat(trigger(1)).isNull();
+    }
+
+    @Test
+    void anAlarmThatGoesOnFailingIsLoggedOnce(CapturedOutput output) {
+        Alarm broken = alarm(1, true);
+        broken.setWakeTime(null);
+        stored(broken);
+
+        assertThatThrownBy(() -> check.run()).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> check.run()).isInstanceOf(IllegalStateException.class);
+
+        assertThat(output.getAll().split("schedule could not be checked — alarmId=1", -1)).hasSize(2);
     }
 
     @Test

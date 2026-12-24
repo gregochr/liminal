@@ -47,9 +47,12 @@ class SettingsServiceTest {
     private SettingsService service;
     private long userId;
 
+    private final java.util.List<Long> told = new java.util.ArrayList<>();
+
     @BeforeEach
     void setUp() {
-        service = new SettingsService(configs, users, new CatalogueService(sonos, hue, Runnable::run), manager);
+        service = new SettingsService(configs, users, new CatalogueService(sonos, hue, Runnable::run), told::add,
+            manager);
         userId = users.save(User.builder().username("sam").displayName("Sam").passwordHash("x").role(Role.USER)
             .build()).getId();
     }
@@ -88,6 +91,14 @@ class SettingsServiceTest {
 
         assertThat(view).isEqualTo(new SettingsView(true, List.of(), null, null, 35, "logarithmic", false, List.of()));
         verifyNoInteractions(sonos, hue);
+    }
+
+    @Test
+    void aSaveIsToldToTheUsersScreens() {
+        service.save(userId, new SettingsRequest(false, java.util.List.of(), null, null, 45, "linear", false,
+            java.util.List.of()));
+
+        assertThat(told).containsExactly(userId);
     }
 
     @Test
