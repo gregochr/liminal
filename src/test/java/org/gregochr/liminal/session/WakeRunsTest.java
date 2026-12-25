@@ -146,4 +146,105 @@ class WakeRunsTest extends EngineFixture {
         assertThat(applied("play")).hasSize(1);
         assertThat(alerts).doesNotContain("Wake-up failed");
     }
+
+    private final AtomicInteger reads = new AtomicInteger();
+
+    private WakeRuns counting(int failures) {
+        return runsReading((alarmId, firedAt) -> {
+            if (reads.getAndIncrement() < failures) {
+                throw new IllegalStateException("database down");
+            }
+            return Optional.of(wakes.get(alarmId));
+        });
+    }
+
+    @Test
+    void aFiringStillBeingReadIsNotBegunAgain() {
+        WakeRuns slow = counting(100);
+        slow.fire(ALARM, USER, NOW);
+        seconds(1);
+
+        slow.fire(ALARM, USER, NOW);
+        seconds(1);
+
+        assertThat(reads).hasValue(1);
+        slow.stop(ALARM);
+    }
+
+    @Test
+    void aLaterFiringTakesTheEarliersPlaceWhileItIsBeingRead() {
+        WakeRuns slow = counting(1);
+        slow.fire(ALARM, USER, NOW);
+        seconds(1);
+        slow.fire(ALARM, USER, NOW.plusSeconds(1));
+        seconds(60);
+
+        assertThat(reads).hasValue(2);
+        assertThat(store.saved).hasSize(1);
+    }
+
+    @Test
+    void aFiringThatIsDoneWithIsForgotten() {
+        wakes.clear();
+        WakeRuns none = runsReading((alarmId, firedAt) -> {
+            reads.incrementAndGet();
+            return Optional.empty();
+        });
+
+        none.fire(ALARM, USER, NOW);
+        seconds(1);
+        none.fire(ALARM, USER, NOW);
+        seconds(1);
+
+        assertThat(reads).hasValue(2);
+    }
+
+    @Test
+    void aWakeThatWasStartedIsNotReadAgain() {
+        WakeRuns once = counting(0);
+        once.fire(ALARM, USER, NOW);
+        seconds(5);
+        once.fire(ALARM, USER, NOW);
+        seconds(5);
+
+        assertThat(reads).hasValue(1);
+    }
+
+    @Test
+    void stoppingAnAlarmThatNeverFiredSaysThereIsNoSession() {
+        assertThat(runs.stop(ALARM).join()).isEqualTo(StopOutcome.NO_SESSION);
+    }
+
+    @Test
+    void stoppingARunningWakeSaysItIsStopping() {
+        runs.fire(ALARM, USER, NOW);
+        seconds(5);
+
+        var outcome = runs.stop(ALARM);
+        seconds(20);
+
+        assertThat(outcome.join()).isEqualTo(StopOutcome.STOPPING);
+    }
+
+    @Test
+    void aMissedAlarmThatCannotBeLookedUpButIsSavedAlreadyIsNotPushedAgain() {
+        Instant due = NOW.minus(Duration.ofMinutes(10));
+        runs.fire(ALARM, USER, due);
+        seconds(5);
+        alerts.clear();
+        store.failures = 1;
+
+        wakeRuns().fire(ALARM, USER, due);
+        seconds(5);
+
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
+    void aWakeStartedOnTimeKeepsItsTenMinutes() {
+        runs.fire(ALARM, USER, NOW);
+        seconds(5);
+
+        assertThat(store.get(WAKE_KEY).getDeadline()).isEqualTo(NOW.plus(Duration.ofMinutes(10)));
+    }
 }
