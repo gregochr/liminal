@@ -349,6 +349,18 @@ class ContainedRunsTest extends EngineFixture {
     }
 
     @Test
+    void aStopOfLightsWithNoThreadNamesTheLights() {
+        startSleep(sleep(List.of(), List.of(LAMPS)));
+        minutes(1);
+        refuse(" stop ");
+
+        engine.stopSleep(USER);
+        seconds(10);
+
+        assertThat(bodies).singleElement().asString().contains("could not stop the lights in lamps");
+    }
+
+    @Test
     void aStopThatGaveUpLeavesNothingCounted() {
         startSleep(sleep(ONE, List.of(LAMPS)));
         minutes(1);
