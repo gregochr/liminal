@@ -399,4 +399,21 @@ class CalledOffTest {
         assertThat(ledger.rangSince(4, 1, FELL_DUE)).isFalse();
         assertThat(ledger.cancelsOwed()).containsOnlyKeys(new FiringLedger.Owner(4, 3));
     }
+
+    @Test
+    void aLaterCallOffMovesTheTimeOn() {
+        ledger.callOff(4, 1, NOW.minusSeconds(60));
+        ledger.callOff(4, 1, NOW);
+
+        assertThat(ledger.calledOff(4, 1, false, NOW)).isTrue();
+    }
+
+    @Test
+    void onlyAFiringDueSinceThenIsOneThatRangSince() {
+        ledger.rang(4, 1, NOW.minusSeconds(60));
+
+        assertThat(ledger.rangSince(4, 1, NOW)).isFalse();
+        assertThat(ledger.rangSince(4, 1, NOW.minusSeconds(61))).isTrue();
+        assertThat(ledger.rangSince(4, 2, NOW.minusSeconds(61))).isFalse();
+    }
 }

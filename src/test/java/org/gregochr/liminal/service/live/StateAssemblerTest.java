@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.live;
 
+import java.util.concurrent.Executor;
 import org.gregochr.liminal.service.settings.CatalogueService;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.model.Alarm;
@@ -312,5 +313,38 @@ class StateAssemblerTest {
         when(banners.of(1, view, false)).thenReturn(said);
 
         assertThat(assembler.build(1).banners()).isEqualTo(said);
+    }
+
+    @Test
+    void anOlderReadFinishingDoesNotKeepANewerOneFromBeingRemembered() throws Exception {
+        List<CountDownLatch> entered = List.of(new CountDownLatch(1), new CountDownLatch(1));
+        List<CountDownLatch> answer = List.of(new CountDownLatch(1), new CountDownLatch(1));
+        AtomicInteger reads = new AtomicInteger();
+        when(alarms.findByUserId(1L)).thenAnswer(call -> {
+            int read = reads.getAndIncrement();
+            if (read > 1) {
+                throw down();
+            }
+            entered.get(read).countDown();
+            assertThat(answer.get(read).await(5, TimeUnit.SECONDS)).isTrue();
+            return List.of(alarm(read == 0 ? 8 : 5));
+        });
+        when(schedule.snoozedUntil(8)).thenReturn(Optional.of(EARLY));
+        when(schedule.snoozedUntil(5)).thenReturn(Optional.of(LATE));
+        Executor threads = task -> Thread.ofPlatform().daemon().start(task);
+        StateAssembler waiting = new StateAssembler(engine, alarms, schedule, settings, banners, threads,
+            Duration.ofSeconds(5));
+        CompletableFuture<LiveState> older = CompletableFuture.supplyAsync(() -> waiting.build(1), threads);
+        assertThat(entered.get(0).await(5, TimeUnit.SECONDS)).isTrue();
+        waiting.invalidate(1);
+        CompletableFuture<LiveState> newer = CompletableFuture.supplyAsync(() -> waiting.build(1), threads);
+        assertThat(entered.get(1).await(5, TimeUnit.SECONDS)).isTrue();
+
+        answer.get(0).countDown();
+        older.get(5, TimeUnit.SECONDS);
+        answer.get(1).countDown();
+        newer.get(5, TimeUnit.SECONDS);
+
+        assertThat(waiting.build(1).snoozes()).containsExactly(new LiveState.Snooze(5, LATE));
     }
 }

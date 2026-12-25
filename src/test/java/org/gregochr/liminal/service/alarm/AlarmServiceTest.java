@@ -281,9 +281,14 @@ class AlarmServiceTest extends AlarmServiceFixture {
         long id = service.create(sam, weekly()).getId();
         schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
-        service.update(sam, id, weekly());
-        service.setEnabled(sam, id, true);
+        engine.sessions.put(sam, List.of(FakeEngine.wake(id, SessionPhase.RUNNING)));
 
+        service.update(sam, id, weekly());
+        assertThat(ledger.calledOff(sam, id, false, NOW)).isFalse();
+        service.setEnabled(sam, id, true);
+        assertThat(ledger.calledOff(sam, id, false, NOW)).isFalse();
+
+        assertThat(engine.calls).isEmpty();
         assertThat(schedule.snoozedUntil(id)).contains(NOW.plusSeconds(60));
     }
 

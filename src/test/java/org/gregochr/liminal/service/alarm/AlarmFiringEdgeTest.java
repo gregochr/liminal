@@ -131,4 +131,13 @@ class AlarmFiringEdgeTest extends AlarmFiringFixture {
     void cancellingASnoozeThatHasGoneDoesNothing() {
         assertThatCode(() -> schedule.cancelSnooze(1, TODAY.toString())).doesNotThrowAnyException();
     }
+
+    @Test
+    void cancellingTheSnoozeOfThatMarkRemovesIt() {
+        schedule.snooze(1, 4, NOW.plusSeconds(60), TODAY);
+
+        schedule.cancelSnooze(1, NOW.plusSeconds(60).toString());
+
+        assertThat(schedule.snoozedUntil(1)).isEmpty();
+    }
 }

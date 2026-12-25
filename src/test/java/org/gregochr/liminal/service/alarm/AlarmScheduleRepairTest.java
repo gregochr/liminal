@@ -1,5 +1,9 @@
 package org.gregochr.liminal.service.alarm;
 
+import org.quartz.JobPersistenceException;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.gregochr.liminal.support.RamQuartz;
 import java.time.Instant;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
@@ -17,6 +21,10 @@ import java.time.LocalTime;
 import java.util.Date;
 import java.util.List;
 
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -103,5 +111,30 @@ class AlarmScheduleRepairTest {
         verify(quartz).getTrigger(Jobs.snoozeTrigger(1));
         verify(quartz).getTriggerState(Jobs.snoozeTrigger(1));
         verifyNoMoreInteractions(quartz);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aSnoozeRebuiltForItsUnreadableTriggerKeepsWhenItWasFirstSet(boolean itsJobIsThere)
+            throws SchedulerException {
+        Scheduler real = RamQuartz.create();
+        try {
+            Scheduler broken = spy(real);
+            AlarmSchedule kept = new AlarmSchedule(broken, times, mock(PlatformTransactionManager.class));
+            Instant now = Instant.parse("2026-03-02T07:00:00Z");
+            Instant set = now.minusSeconds(300);
+            if (itsJobIsThere) {
+                kept.snooze(1, 4, now.plusSeconds(240), set);
+            }
+            doThrow(new JobPersistenceException("unreadable")).when(broken).getTrigger(Jobs.snoozeTrigger(1));
+            doReturn(true).when(broken).checkExists(Jobs.snoozeTrigger(1));
+
+            kept.repairSnooze(alarm, now);
+
+            assertThat(real.getJobDetail(Jobs.snoozeJob(1)).getJobDataMap().getString(Jobs.SET))
+                .isEqualTo((itsJobIsThere ? set : now).toString());
+        } finally {
+            real.shutdown();
+        }
     }
 }

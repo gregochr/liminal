@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.alarm;
 
+import org.quartz.JobKey;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -134,5 +135,26 @@ class AlarmServiceStopTest extends AlarmServiceFixture {
         service.stop(sam, id).join();
 
         assertThat(alarms.findById(id).orElseThrow().getStoppedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void aSnoozeSetSinceThePressDoesNotCountAsStopping() {
+        long id = service.create(sam, weekly()).getId();
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.plusSeconds(1));
+
+        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.QUIET);
+    }
+
+    @Test
+    void theJobOfASnoozeThatIsRingingIsNotOneWaiting() throws SchedulerException {
+        long id = service.create(sam, weekly()).getId();
+        schedule.snooze(id, sam, NOW, NOW.minusSeconds(540));
+        // As Quartz leaves it while the job runs: the trigger has gone and the job is still there.
+        JobKey job = Jobs.snoozeJob(id);
+        quartz.addJob(quartz.getJobDetail(job).getJobBuilder().storeDurably().build(), true, true);
+        quartz.unscheduleJob(Jobs.snoozeTrigger(id));
+        assertThat(quartz.checkExists(job)).isTrue();
+
+        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.QUIET);
     }
 }
