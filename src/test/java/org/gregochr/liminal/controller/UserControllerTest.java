@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.json.JsonCompareMode;
 
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,6 +39,6 @@ class UserControllerTest {
         Mvc.of(new UserController(userService)).perform(get("/api/users/me"))
             .andExpect(status().isOk())
             .andExpect(content().json("{\"id\":7,\"username\":\"alice\",\"displayName\":\"Alice\","
-                + "\"role\":\"ADMIN\"}", true));
+                + "\"role\":\"ADMIN\"}", JsonCompareMode.STRICT));
     }
 }
