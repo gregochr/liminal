@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -43,7 +42,8 @@ final class Fade {
 
     private static final int STRUGGLING = 5;
 
-    private static final Set<String> TAKEN = Set.of("replaced", "overridden", "deleted", "all-off");
+    /** How far a light may be from where its fade was last seen, and still be as the fade left it. */
+    static final int LEEWAY = 2;
 
     /** Where a fade stands. */
     enum Status {
@@ -207,15 +207,15 @@ final class Fade {
     }
 
     private Status posting(BooleanSupplier mayPost) {
-        if (install(mayPost)) {
+        Status status = install(mayPost);
+        if (status != Status.PENDING) {
             pendingSince = null;
-            return Status.RUNNING;
+            return status;
         }
         pendingSince = pendingSince == null ? calls.tick() : pendingSince;
-        return Status.PENDING;
+        return status;
     }
 
-    /** What there is to go by: past the fade's end the service is asked, as a follower's copy may be stuck. */
     private Function<String, Optional<ResourceState>> latest(FollowedState view) {
         if (member != null && calls.now().isAfter(member.endAt())) {
             look();
@@ -265,8 +265,7 @@ final class Fade {
             pausedBy = outcome.byCommandId();
             return Status.PAUSED;
         }
-        return TAKEN.contains(reason) || target.handled() && "external-change".equals(reason)
-            ? Status.TAKEN : Status.BROKEN;
+        return Gap.byOthers(reason, target.handled()) ? Status.TAKEN : Status.BROKEN;
     }
 
     private Optional<RampMember> ours(Optional<ResourceState> resource) {
@@ -279,7 +278,8 @@ final class Fade {
         commandId = ramp.commandId();
         forgottenSince = null;
         RampRequest asSeen = asSeen(ramp);
-        session.note(target.name(), note -> note.ramp(asSeen));
+        session.note(target.name(), note -> note.posted(asSeen, ramp.commandId(),
+            target.followed().get().epoch()));
         if (ramp.failures() >= STRUGGLING && !struggling) {
             struggling = true;
             session.alert("Fade struggling", "liminal is having trouble fading " + target.what() + ".");
@@ -290,23 +290,46 @@ final class Fade {
     }
 
     /** Follows it if a fresh state shows it running, and otherwise posts it. */
-    private boolean install(BooleanSupplier mayPost) {
+    /** Follows the ramp that runs, or posts one, unless what became of the last one says to leave it. */
+    private Status install(BooleanSupplier mayPost) {
         if (calls.tick().isBefore(nextTry)) {
-            return false;
+            return Status.PENDING;
         }
         nextTry = calls.tick().plus(RETRY);
         Optional<ServiceState> fresh = Calls.readable(target.reads(), List.of(target.resource()));
         if (fresh.isEmpty()) {
-            return false;
+            return Status.PENDING;
         }
         heard = calls.tick();
         String current = target.followed().get().epoch();
-        Optional<RampMember> running = ours(fresh.get().resource(target.resource()));
+        Optional<ResourceState> shown = fresh.get().resource(target.resource());
+        Optional<RampMember> running = ours(shown);
         if (running.isPresent()) {
-            seen(running.get(), fresh.get().resource(target.resource()).map(ResourceState::reported).orElse(null));
-            return installed(running.get().commandId(), current);
+            seen(running.get(), shown.map(ResourceState::reported).orElse(null));
+            installed(running.get().commandId(), current);
+            return Status.RUNNING;
         }
-        return mayPost.getAsBoolean() && post(current);
+        ServiceKind service = target.handled() ? ServiceKind.HUE : ServiceKind.SONOS;
+        Gap gap = Gap.of(session, target.name(), target.reads(), service);
+        if (gap == Gap.UNREAD) {
+            return Status.PENDING;
+        }
+        if (gap == Gap.OVER || target.handled() && moved(shown)) {
+            return Status.TAKEN;
+        }
+        // Nothing is sent for a light whose fade the service finished.
+        if (gap == Gap.DONE && target.handled()) {
+            return Status.SUCCEEDED;
+        }
+        return mayPost.getAsBoolean() && post(current) ? Status.RUNNING : Status.PENDING;
+    }
+
+    /** Whether a light that had a fade is no longer where that fade was last seen: somebody has acted. */
+    private boolean moved(Optional<ResourceState> shown) {
+        Note note = session.note(target.name());
+        Optional<Integer> level = Kept.level(shown);
+        return note.commandId() != null && note.level() != null
+            && level.filter(now -> Math.abs(now - note.level()) > LEEWAY).isPresent();
     }
 
     private boolean post(String current) {
@@ -329,7 +352,16 @@ final class Fade {
                 id = found.commandId();
             }
         }
-        return id != null && installed(id, current);
+        if (id == null) {
+            return false;
+        }
+        String posted = id;
+        // Kept at once: whatever interrupts, what became of it can be asked.
+        RampRequest asPosted = now.startAt() != null ? now : new RampRequest(now.rampKey(), now.curve(), now.from(),
+            now.to(), now.mirekFrom(), now.mirekTo(), now.durationMs(), calls.now(), now.thenOff());
+        session.note(target.name(), note -> note.posted(asPosted, posted, current));
+        installed(id, current);
+        return true;
     }
 
     private static RampRequest asSeen(RampMember ramp) {
@@ -367,11 +399,10 @@ final class Fade {
             request.mirekTo(), left, null, request.thenOff()));
     }
 
-    private boolean installed(String id, String current) {
+    private void installed(String id, String current) {
         commandId = id;
         epoch = current;
         installed = true;
         forgottenSince = null;
-        return true;
     }
 }

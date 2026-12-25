@@ -22,6 +22,8 @@ final class SleepMusic {
 
     private static final Duration UNPOSTED = Duration.ofSeconds(60);
 
+    private static final Duration STATE_LAG = Duration.ofSeconds(2);
+
     private final Session session;
     private final Calls calls;
     private final SleepPlan plan;
@@ -58,7 +60,8 @@ final class SleepMusic {
             return failed("no room is online");
         }
         use.forEach(room -> session.change(now -> now.playing(room)));
-        boolean already = fresh.filter(state -> playingThere(state, use)).isPresent();
+        // Just after an older session's pause the state may still show it playing.
+        boolean already = fresh.filter(state -> playingThere(state, use)).isPresent() && !justPaused();
         if (already) {
             // What is playing is what this sleep fades and pauses.
             String playing = Rooms.reported(fresh.orElseThrow(), use.get(0)).map(Reported::favourite).orElse(null);
@@ -69,6 +72,11 @@ final class SleepMusic {
         Instant now = calls.now();
         session.remember(record -> record.setMusicStartedAt(now));
         return true;
+    }
+
+    private boolean justPaused() {
+        return session.predecessors().stream().map(Session::pausedAt).anyMatch(
+            paused -> paused != null && Duration.between(paused, calls.now()).compareTo(STATE_LAG) < 0);
     }
 
     private boolean playingThere(ServiceState state, List<String> use) {

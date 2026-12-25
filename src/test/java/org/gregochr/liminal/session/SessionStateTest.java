@@ -6,6 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -121,10 +122,13 @@ class SessionStateTest {
 
     @Test
     void aStopAskedForWhileOneIsWorkingIsTriedOnceMore() {
-        SessionState first = started().stopAsked(LOUNGE);
-        SessionState second = first.stopTrying(LOUNGE).stopAsked(LOUNGE);
+        Map<String, Stops.Reason> lounge = Map.of(LOUNGE, new Stops.Reason(Stopping.Mode.LIVE, null));
+        SessionState first = started().ask(lounge);
+        SessionState second = first.with(first.stops().trying(LOUNGE)).ask(lounge);
 
-        assertThat(second.stopDone(LOUNGE).stopping()).contains(LOUNGE);
-        assertThat(second.stopTrying(LOUNGE).stopDone(LOUNGE).stopping()).isEmpty();
+        // One thread is counted for it, however often it is asked.
+        assertThat(second.parts()).isEqualTo(first.parts());
+        assertThat(second.stops().done(LOUNGE).working()).containsKey(LOUNGE);
+        assertThat(second.stops().trying(LOUNGE).done(LOUNGE).working()).isEmpty();
     }
 }

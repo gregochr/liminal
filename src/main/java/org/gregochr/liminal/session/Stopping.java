@@ -4,10 +4,12 @@ import org.gregochr.liminal.homecontrol.CommandResult;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.ResourceState;
 import org.gregochr.liminal.homecontrol.ServiceState;
+import org.gregochr.liminal.model.SavedSession;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -42,80 +44,89 @@ final class Stopping {
 
     private final Session session;
     private final Calls calls;
-    private final Session newer;
 
     Stopping(Session session) {
-        this(session, null);
-    }
-
-    /** For the rooms a newer session left behind, which are waited for as long as that one is starting. */
-    Stopping(Session session, Session newer) {
         this.session = session;
         this.calls = new Calls(session);
-        this.newer = newer;
     }
 
-    /** Sends the calls for one room, telling what the first of them comes to. */
-    void music(String room, Mode mode, Consumer<StopOutcome> heard) {
-        String name = SessionState.music(room);
-        if (session.change(now -> now.stopAsked(name)).stopping().contains(name)) {
-            heard.accept(StopOutcome.STOPPING);
-            return;
-        }
-        spawn(name, () -> heard.accept(pause(room, mode, heard)));
-    }
-
-    /** Sends the calls for one Hue group: a sleep's lights go off, a wake's stay as they are and stop rising. */
+    /** Quietens a light that no thread is yet on; one that has a thread is asked for once more. */
     void light(HueGroup group) {
         String name = SessionState.light(group.path());
-        if (!session.change(now -> now.stopAsked(name)).stopping().contains(name)) {
-            spawn(name, () -> darken(group));
+        if (session.ask(Map.of(name, new Stops.Reason(Mode.LIVE, null))).contains(name)) {
+            work(name, ignored -> { });
         }
     }
 
-    /** A stop still working is a part of its session: it is not over until the calls are. */
-    private void spawn(String name, Runnable work) {
-        session.change(now -> now.enlist(1));
+    /** Starts the thread for a target that has been counted. */
+    void work(String name, Consumer<StopOutcome> heard) {
         session.ports().spawner().spawn(session.id().musicKey() + " stop " + name, () -> {
             try {
                 do {
-                    session.change(now -> now.stopTrying(name));
-                    work.run();
-                } while (session.change(now -> now.stopDone(name)).again().contains(name));
+                    session.change(now -> now.with(now.stops().trying(name)));
+                    StopOutcome outcome = name.startsWith("sonos:")
+                        ? pause(name.substring("sonos:".length()), heard)
+                        : darken(HueGroup.parse(name.substring("hue:".length())));
+                    record(name, outcome);
+                    heard.accept(outcome);
+                } while (session.change(now -> now.with(now.stops().done(name))).stops().again().contains(name));
             } finally {
                 session.partEnded();
             }
         });
     }
 
-    private StopOutcome pause(String room, Mode mode, Consumer<StopOutcome> heard) {
+    /** Keeps what has been dealt with, so that a restart sends only what has not. */
+    private void record(String name, StopOutcome outcome) {
+        if (session.quiet().stopped()) {
+            return;
+        }
+        Stops.Reason reason = session.state().stops().working().get(name);
+        if (reason.mode() == Mode.LEFTOVER) {
+            session.saved(record -> Records.list(record.getLeftOver())).stream()
+                .filter(entry -> entry.startsWith(name + "="))
+                .forEach(entry -> session.keep(SavedSession::getLeftOver, SavedSession::setLeftOver, entry, false));
+        } else if (session.state().stopped() && outcome != StopOutcome.COULD_NOT_STOP) {
+            session.keep(SavedSession::getLanded, SavedSession::setLanded, name, true);
+        }
+    }
+
+    private StopOutcome pause(String room, Consumer<StopOutcome> heard) {
         String name = SessionState.music(room);
-        Instant pressed = session.saved(record -> record.getStoppedAt());
         Instant asked = calls.now();
         Instant since = calls.tick();
         CommandResult result = null;
+        Verdict last = null;
         while (!session.quiet().stopped() && session.state().owns(name)) {
+            Stops.Reason why = session.state().stops().working().get(name);
+            Mode mode = why.mode();
             Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), List.of(Rooms.path(room)));
             Verdict verdict = verdict(fresh, room, mode);
             Optional<StopOutcome> over = over(fresh, room, mode, verdict, result);
-            if (over.isPresent()) {
+            // The state changes after a command's end: a room that was sent a play is quiet when it is seen so twice.
+            boolean settled = verdict != Verdict.QUIET || last == Verdict.QUIET
+                || result instanceof CommandResult.Done || !session.state().played().contains(room);
+            last = verdict;
+            if (over.isPresent() && settled) {
                 return over.get();
             }
             if (verdict == Verdict.SOUNDING || mode == Mode.LIVE && verdict == Verdict.UNREAD) {
                 // A pause that was not applied, and a stop taken up after a restart, look for a person's wish first.
-                if (chosenSince(fresh, room, result instanceof CommandResult.NotApplied ? asked : pressed)) {
+                Instant press = session.saved(record -> record.getStoppedAt());
+                if (chosenSince(fresh, room, result instanceof CommandResult.NotApplied ? asked : press)) {
                     return StopOutcome.OTHER_MUSIC;
                 }
                 Optional<CommandResult> answer = calls.stopping(name, () -> calls.ports().sonos().pause(room));
                 if (answer.isEmpty()) {
                     break;
                 }
+                session.paused();
                 result = answer.get();
                 heard.accept(StopOutcome.STOPPING);
             }
-            since = starting() ? calls.tick() : since;
+            since = starting(why.newer()) ? calls.tick() : since;
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop("the music");
+                session.couldNotStop(mode.name(), "the music");
                 return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
@@ -123,7 +134,6 @@ final class Stopping {
         return StopOutcome.STOPPING;
     }
 
-    /** A call of this session's still on the wire may yet start it. */
     private Verdict verdict(Optional<ServiceState> fresh, String room, Mode mode) {
         return !session.state().calls(SessionState.music(room)).isEmpty() ? Verdict.SOUNDING
             : fresh.map(state -> judge(state, room, mode)).orElse(Verdict.UNREAD);
@@ -143,9 +153,10 @@ final class Stopping {
             .filter(state -> Persons.since(calls.ports().sonos(), state, List.of(room), since)).isPresent();
     }
 
-    private boolean starting() {
-        return newer != null && newer.musicStartedAt() == null && newer.state().endedAt() == null
-            && !newer.halt().stopped();
+    /** Whether the session that left a room behind is still getting its music going. */
+    private static boolean starting(Session newer) {
+        return newer != null && newer.musicStartedAt() == null && !newer.settled("music")
+            && newer.state().endedAt() == null && !newer.halt().stopped();
     }
 
     private static StopOutcome drop(Verdict verdict, Mode mode, boolean sent) {
@@ -200,36 +211,39 @@ final class Stopping {
         return resource.ramp() != null && key.equals(resource.ramp().rampKey());
     }
 
-    private void darken(HueGroup group) {
+    private StopOutcome darken(HueGroup group) {
         String key = session.id().lightsKey();
         String name = SessionState.light(group.path());
+        boolean off = session.id().kind() == SessionKind.SLEEP;
         Instant since = calls.tick();
         while (!session.quiet().stopped() && session.state().owns(name)) {
-            Optional<Integer> level = calls.ports().hue().state()
-                .flatMap(state -> Kept.level(state.resource(group.path())));
-            if (setSince(name, level)) {
-                return;
+            Optional<ResourceState> shown = calls.ports().hue().state()
+                .flatMap(state -> state.resource(group.path()));
+            Optional<Integer> level = Kept.level(shown);
+            // Only an off can undo what a person has since set, and only once our own fade has left the light.
+            if (off && setSince(name, level) && !shown.filter(now -> ramping(now, key)).isPresent()) {
+                break;
             }
-            Optional<CommandResult> result = calls.stopping(name, () -> session.id().kind() == SessionKind.SLEEP
-                ? calls.ports().hue().off(group) : calls.ports().hue().deleteRamp(group, key));
+            Optional<CommandResult> result = calls.stopping(name,
+                () -> off ? calls.ports().hue().off(group) : calls.ports().hue().deleteRamp(group, key));
             if (result.isEmpty() || session.quiet().stopped()) {
-                return;
+                break;
             }
             if (result.get() instanceof CommandResult.NotApplied) {
                 level.ifPresent(seen -> session.unapplied().put(name, seen));
             }
             if (result.get() instanceof CommandResult.Done && still(group, key)) {
-                return;
+                break;
             }
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop("the lights in " + group.key());
-                return;
+                session.couldNotStop(Mode.LIVE.name(), "the lights in " + group.key());
+                return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
         }
+        return StopOutcome.STOPPING;
     }
 
-    /** A light brighter than when an off was not applied to it has been set by somebody since. */
     private boolean setSince(String name, Optional<Integer> level) {
         Integer refused = session.unapplied().get(name);
         return refused != null && level.filter(now -> now > refused).isPresent();

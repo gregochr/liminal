@@ -3,7 +3,10 @@ package org.gregochr.liminal.session;
 import org.gregochr.liminal.homecontrol.HueGroup;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -14,28 +17,48 @@ final class StopRequest {
     private final AtomicInteger waiting = new AtomicInteger();
     private volatile StopOutcome dropped = StopOutcome.QUIET;
 
-    /** Sends the calls for a session: every room it sent a play to, and its lights while it has work to do. */
-    void send(Session session, Stopping.Mode mode, boolean lights) {
+    /**
+     * Quietens what a session holds: every room it sent a play to, and its lights while it has work to do.
+     *
+     * @param session whose
+     * @param mode how it is asked
+     * @param lights whether its lights too
+     * @param done what a stop saved before a restart has already landed, which is left alone
+     */
+    void send(Session session, Stopping.Mode mode, boolean lights, Set<String> done) {
         SessionState state = session.state();
         List<String> rooms = new ArrayList<>(state.rooms());
         if (!state.played().isEmpty()) {
             rooms.retainAll(state.played());
         }
-        Stopping stopping = new Stopping(session);
-        rooms.forEach(room -> {
-            waiting.incrementAndGet();
-            stopping.music(room, mode, once());
-        });
+        Stops.Reason why = new Stops.Reason(mode, null);
+        Map<String, Stops.Reason> targets = new LinkedHashMap<>();
+        rooms.stream().map(SessionState::music).filter(name -> !done.contains(name))
+            .forEach(name -> targets.put(name, why));
+        int music = targets.size();
         if (lights) {
-            session.plan().hueGroups().stream().map(HueGroup::path)
-                .filter(path -> state.lights().contains(path)).map(HueGroup::parse).forEach(group -> {
-                    outcome.complete(StopOutcome.STOPPING);
-                    stopping.light(group);
-                });
+            session.plan().hueGroups().stream().map(HueGroup::path).filter(state.lights()::contains)
+                .map(SessionState::light).filter(name -> !done.contains(name))
+                .forEach(name -> targets.put(name, why));
         }
+        // All are counted before the first thread starts: none can answer for the others.
+        waiting.addAndGet(music);
+        Set<String> fresh = session.stop(targets);
+        Stopping stopping = new Stopping(session);
+        targets.keySet().forEach(name -> {
+            if (!name.startsWith("sonos:")) {
+                outcome.complete(StopOutcome.STOPPING);
+                if (fresh.contains(name)) {
+                    stopping.work(name, ignored -> { });
+                }
+            } else if (fresh.contains(name)) {
+                stopping.work(name, once());
+            } else {
+                once().accept(StopOutcome.STOPPING);
+            }
+        });
     }
 
-    /** Takes the first word from one room's calls. */
     private java.util.function.Consumer<StopOutcome> once() {
         AtomicInteger heard = new AtomicInteger();
         return result -> {

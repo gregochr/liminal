@@ -19,6 +19,12 @@ final class WakeKeep {
 
     private static final Duration UNPOSTED = Duration.ofSeconds(60);
 
+    /** How often the time the music last sounded is kept. */
+    private static final Duration KEPT_EVERY = Duration.ofSeconds(10);
+
+    /** The speaker's event, which the state waits for, comes after the command's end: asked from this much before. */
+    static final Duration EVENT_LAG = Duration.ofSeconds(10);
+
     /** How watching came to an end. */
     enum Result {
         /** Its time is up: the last volume is due. */
@@ -38,7 +44,7 @@ final class WakeKeep {
     private boolean faded;
     private Instant heard;
     private Instant silentSince;
-    private Instant unnamedSince;
+    private Instant strangeSince;
     private Instant regroupedSince;
     private Instant sounded;
     private boolean ready;
@@ -50,14 +56,17 @@ final class WakeKeep {
         this.silence = new Silence(session, "the music");
         this.faded = !plan.levels().rises();
         this.heard = calls.tick();
-        this.sounded = session.musicStartedAt();
+        Instant last = session.saved(record -> record.getSoundedAt());
+        this.sounded = last == null ? session.musicStartedAt() : last;
     }
 
     Result until(Instant started, Instant end) {
         Instant fadeEnd = started.plus(Duration.ofMinutes(plan.levels().rampMinutes()));
         while (true) {
-            List<String> mine = session.roomsHeld();
-            if (mine.isEmpty() || !session.state().mayAct(SessionState.music(mine.get(0)))) {
+            // The rooms and the permission to act on them are read at once.
+            SessionState now = session.state();
+            List<String> mine = now.rooms();
+            if (mine.isEmpty() || !now.mayAct(SessionState.music(mine.get(0)))) {
                 return Result.LEFT;
             }
             Result result = look(mine);
@@ -106,25 +115,40 @@ final class WakeKeep {
             return Result.LEFT;
         }
         boolean sounding = doing.contains(Rooms.Doing.OURS);
-        // Other music was chosen by somebody: only silence is a loss.
-        unnamedSince = since(unnamedSince, !sounding && doing.contains(Rooms.Doing.UNNAMED));
-        if (doing.contains(Rooms.Doing.OTHER) || lasted(unnamedSince)) {
+        // Sound with no name says nothing while the service lists no favourites to name it by.
+        boolean unnamed = !sounding && doing.contains(Rooms.Doing.UNNAMED);
+        boolean other = !sounding && doing.contains(Rooms.Doing.OTHER);
+        strangeSince = since(strangeSince, other || unnamed && Rooms.tellsNames(calls.ports().sonos()));
+        if (lasted(strangeSince)) {
+            if (!other) {
+                session.alert("Wake-up left alone", "Something else is playing, and has been left alone.");
+            }
             return Result.LEFT;
         }
         ready = sounding && !regrouped;
         if (sounding) {
-            sounded = calls.now();
+            hear(state, online);
         }
-        silentSince = since(silentSince, !sounding && !doing.contains(Rooms.Doing.UNNAMED));
+        silentSince = since(silentSince, !sounding && !other && !unnamed);
         return lasted(silentSince) ? silenced(state, mine) : null;
     }
 
-    /** A silence another client asked for is a person's; one nobody asked for is a loss. */
-    private Result silenced(ServiceState state, List<String> mine) {
-        return Persons.since(calls.ports().sonos(), state, mine, sounded) ? Result.LEFT : Result.LOST;
+    /** Keeps when the music sounded, and at what volume each room had it. */
+    private void hear(ServiceState state, List<String> online) {
+        sounded = calls.now();
+        Instant last = session.saved(record -> record.getSoundedAt());
+        if (last == null || Duration.between(last, sounded).compareTo(KEPT_EVERY) >= 0) {
+            Instant now = sounded;
+            session.remember(record -> record.setSoundedAt(now));
+        }
+        online.stream().filter(room -> Rooms.doing(state, room, plan.favourite()) == Rooms.Doing.OURS).forEach(
+            room -> session.note(SessionState.music(room), note -> note.heard(Rooms.volume(state, room))));
     }
 
-    /** Keeps the fade on a room that is online. */
+    private Result silenced(ServiceState state, List<String> mine) {
+        return Persons.since(calls.ports().sonos(), state, mine, sounded.minus(EVENT_LAG)) ? Result.LEFT : Result.LOST;
+    }
+
     private void follow(Optional<ServiceState> fresh, List<String> online, List<String> mine) {
         if (!online.isEmpty() && !online.contains(lead)) {
             String running = Rooms.lead(fresh, mine, session.id().musicKey());
@@ -155,11 +179,20 @@ final class WakeKeep {
             if (fade.pausedBy() != null) {
                 return Result.LEFT;
             }
-            Optional<ServiceState> state = calls.ports().sonos().state();
-            return state.map(now -> silenced(now, mine)).orElse(Result.LOST);
+            // Nobody is named: not yet a loss. What sounds now decides, and the fade is looked for again.
+            fade = null;
+            return null;
         }
-        // Somebody has set the volume: what they set stays.
-        return status == Fade.Status.TAKEN ? Result.LEFT : null;
+        if (status == Fade.Status.TAKEN) {
+            if (session.state().owns(SessionState.music(lead))) {
+                // Somebody has set the volume: what they set stays.
+                return Result.LEFT;
+            }
+            // A newer session has the first room: the wake goes on in those that are left.
+            fade = null;
+            lead = null;
+        }
+        return null;
     }
 
     private void show() {

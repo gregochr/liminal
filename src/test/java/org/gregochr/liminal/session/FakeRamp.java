@@ -26,6 +26,8 @@ final class FakeRamp {
     BigDecimal measured;
     /** The level the ramp last wrote, or null before its first write. */
     BigDecimal written;
+    /** What played when it was first seen playing, so that a change from outside is noticed. */
+    String source;
 
     static FakeRamp of(String commandId, JsonNode body, Instant now) {
         FakeRamp ramp = new FakeRamp();

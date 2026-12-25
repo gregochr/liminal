@@ -18,8 +18,6 @@ final class Lights {
     private static final int WARM_TO = 500;
 
     /** How far a brightness may be from where it was last seen: a fade goes on between two readings. */
-    private static final int LEEWAY = 2;
-
     private final Session session;
     private final Calls calls;
     private final HueGroup group;
@@ -72,10 +70,6 @@ final class Lights {
     private void follow(Fade fade, Instant deadline, Instant end) {
         Silence silence = new Silence(session, "the lights");
         while (session.state().mayAct(name)) {
-            // A light that is off where the fade had it on was switched off: it is not faded again.
-            if (!fade.installed() && calls.now().isBefore(end) && switchedOff()) {
-                return;
-            }
             Fade.Status status = fade.tick(() -> calls.now().isBefore(end));
             if (status.settled()) {
                 return;
@@ -98,13 +92,6 @@ final class Lights {
         }
     }
 
-    private boolean switchedOff() {
-        Integer had = session.note(name).level();
-        return had != null && had != Note.OFF && calls.ports().hue().state()
-            .flatMap(state -> Kept.level(state.resource(group.path()))).filter(level -> level == Note.OFF).isPresent();
-    }
-
-    /** The music's fade is what the screens show; the lights' only where there is no music. */
     private void show(Fade fade) {
         if (session.plan().rooms().isEmpty() && fade.member() != null) {
             session.show(view -> new SessionView(view.id(), view.userId(), view.volume(), fade.member().startAt(),
@@ -152,12 +139,18 @@ final class Lights {
         Instant since = calls.tick();
         Duration limit = session.plan() instanceof SleepPlan ? EndActions.SLEEP_LIMIT : EndActions.WAKE_LIMIT;
         while (session.state().mayAct(name)) {
-            Optional<Integer> level = calls.ports().hue().state()
-                .flatMap(state -> Kept.level(state.resource(group.path())));
-            if (level.isPresent() && !asLeft(level.get())) {
+            Gap gap = Gap.of(session, name, calls.ports().hue(), ServiceKind.HUE);
+            // Somebody has ended it, or the service ran it to its end: nothing is sent.
+            if (gap == Gap.OVER || gap == Gap.DONE) {
                 return;
             }
-            Reply reply = level.isEmpty() && session.note(name).level() != null ? Reply.UNSURE : send(call);
+            Optional<Integer> level = calls.ports().hue().state()
+                .flatMap(state -> Kept.level(state.resource(group.path())));
+            Integer had = session.note(name).level();
+            if (had != null && level.filter(now -> Math.abs(now - had) > Fade.LEEWAY).isPresent()) {
+                return;
+            }
+            Reply reply = gap == Gap.UNREAD || level.isEmpty() && had != null ? Reply.UNSURE : send(call);
             if (reply.settlesAnEnd() || reply.outcome() == Reply.Outcome.ENDED) {
                 return;
             }
@@ -168,23 +161,6 @@ final class Lights {
             }
             calls.rest(Fade.RETRY);
         }
-    }
-
-    /**
-     * Whether a light is as its fade left it: still on, and no brighter than last seen for a sleep, or between what
-     * was last seen and the target for a wake. One never seen is taken to be.
-     */
-    private boolean asLeft(int level) {
-        Integer had = session.note(name).level();
-        if (had == null) {
-            return true;
-        }
-        if (level == Note.OFF) {
-            return false;
-        }
-        int most = session.plan() instanceof WakePlan wake ? wake.levels().target() : had;
-        int least = session.plan() instanceof WakePlan ? had : 0;
-        return level >= least - LEEWAY && level <= most + LEEWAY;
     }
 
     private Reply send(Supplier<org.gregochr.liminal.homecontrol.CommandResult> call) {

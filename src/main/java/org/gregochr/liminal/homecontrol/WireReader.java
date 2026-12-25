@@ -135,7 +135,8 @@ final class WireReader {
             Instant at = instant(entry, "finishedAt");
             Instant accepted = at == null ? instant(entry, "enqueuedAt") : at;
             if (accepted != null) {
-                listed.add(new ListedCommand(text(entry, "command"), text(entry, "clientId"), accepted));
+                listed.add(new ListedCommand(text(entry, "command"), text(entry, "clientId"), text(entry, "status"),
+                    accepted));
             }
         }
         return listed;

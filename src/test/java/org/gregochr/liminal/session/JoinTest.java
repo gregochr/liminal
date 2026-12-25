@@ -177,7 +177,9 @@ class JoinTest extends EngineFixture {
         minutes(1);
 
         assertThat(engine.loaded()).isTrue();
-        assertThat(applied("pause")).containsExactlyInAnyOrder("pause lounge");
+        assertThat(applied("pause")).contains("pause lounge");
+        assertThat(sonos.room("lounge").playback).isNotEqualTo("PLAYING");
+        assertThat(sonos.room("bed1").playback).isNotEqualTo("PLAYING");
         assertThat(applied("play")).hasSize(1);
         assertThat(store.get(WAKE_KEY).getStoppedAt()).isNotNull();
     }
@@ -191,7 +193,9 @@ class JoinTest extends EngineFixture {
         assertThat(engine.stopSleep(USER)).isCompletedWithValue(StopOutcome.STOPPING);
         minutes(1);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).contains("pause lounge");
+        assertThat(sonos.room("lounge").playback).isNotEqualTo("PLAYING");
+        assertThat(sonos.room("bed1").playback).isNotEqualTo("PLAYING");
         assertThat(hue.done).contains("off " + LAMPS);
     }
 

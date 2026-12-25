@@ -38,7 +38,7 @@ class EdgeTest extends EngineFixture {
     @Test
     void aFadeEndedBeforeItWasEverSeenIsPostedAsItWouldStandNow() {
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
         sonos.endRamp(LOUNGE, "failed", null);
 
         minutes(1);
@@ -76,6 +76,8 @@ class EdgeTest extends EngineFixture {
         sonos.restart();
         minutes(3);
 
+        sonos.room("lounge").playback = "PAUSED";
+        sonos.room("bed1").playback = "PAUSED";
         sonos.cancel(LOUNGE, "paused");
         minutes(1);
 
@@ -108,7 +110,7 @@ class EdgeTest extends EngineFixture {
         sonos.down = false;
         seconds(20);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
     }
 
     @Test

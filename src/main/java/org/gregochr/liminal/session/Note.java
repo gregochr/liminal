@@ -3,6 +3,8 @@ package org.gregochr.liminal.session;
 import org.gregochr.liminal.homecontrol.RampRequest;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -10,27 +12,53 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * What is kept of a fade on one room or light, so that a restart can post it as it stood and can tell whether
- * somebody has acted since.
+ * What is kept of a fade on one room or light, so that nothing about it has to be guessed after a gap.
  *
- * @param level the volume or brightness last seen; {@link #OFF} for a light that was off, or null if none was seen
- * @param ramp the ramp as it was last seen, or null
+ * @param level the volume or brightness the fade was last seen at; {@link #OFF} for a light that was off, or null
+ * @param heard the volume the room was last heard at while it sounded, which a person may have changed, or null
+ * @param ramp the ramp as it was last seen or posted, or null
+ * @param commandId the command that posted it, or null if there is none whose outcome says anything
+ * @param epoch the service's epoch then, or null
  */
-record Note(Integer level, RampRequest ramp) {
+record Note(Integer level, Integer heard, RampRequest ramp, String commandId, String epoch) {
 
     static final int OFF = -1;
 
-    static final Note NONE = new Note(null, null);
+    static final Note NONE = new Note(null, null, null, null, null);
 
     Note level(Integer seen) {
-        return new Note(seen, ramp);
+        return new Note(seen, heard, ramp, commandId, epoch);
     }
 
-    Note ramp(RampRequest seen) {
-        return new Note(level, seen);
+    Note heard(Integer volume) {
+        return new Note(level, volume, ramp, commandId, epoch);
     }
 
-    /** One line for each room or light; no name, curve or key holds a semicolon. */
+    Note posted(RampRequest seen, String id, String current) {
+        return new Note(level, heard, seen, id, current);
+    }
+
+    /** Without its command, once liminal has itself done what ends it: that says nothing about a person. */
+    Note unposted() {
+        return new Note(level, heard, ramp, null, null);
+    }
+
+    /** Whether the ramp's end has passed. */
+    boolean ranOut(Instant now) {
+        return ramp != null && ramp.startAt() != null && !now.isBefore(ramp.startAt().plusMillis(ramp.durationMs()));
+    }
+
+    /** The volume the ramp has reached by now, taken as a straight line, or null when it is not running. */
+    Integer reached(Instant now) {
+        if (ramp == null || ramp.from() == null || ramp.startAt() == null || ranOut(now)) {
+            return null;
+        }
+        long gone = Math.max(0, Duration.between(ramp.startAt(), now).toMillis());
+        return ramp.from().add(ramp.to().subtract(ramp.from()).multiply(BigDecimal.valueOf(gone))
+            .divide(BigDecimal.valueOf(ramp.durationMs()), 0, RoundingMode.HALF_UP)).intValue();
+    }
+
+    /** One line for each room or light; no name, curve, key or epoch holds a semicolon. */
     static String write(Map<String, Note> notes) {
         return notes.entrySet().stream().map(entry -> entry.getKey() + ';' + entry.getValue().line())
             .collect(Collectors.joining("\n"));
@@ -48,7 +76,7 @@ record Note(Integer level, RampRequest ramp) {
     }
 
     private String line() {
-        String seen = text(level);
+        String seen = String.join(";", text(level), text(heard), text(commandId), text(epoch));
         if (ramp == null) {
             return seen;
         }
@@ -62,13 +90,12 @@ record Note(Integer level, RampRequest ramp) {
     }
 
     private static Note parse(String[] parts) {
-        Integer level = value(parts[1], Integer::valueOf);
-        if (parts.length == 2) {
-            return new Note(level, null);
-        }
-        return new Note(level, new RampRequest(parts[2], parts[3], value(parts[4], BigDecimal::new),
-            value(parts[5], BigDecimal::new), value(parts[6], Integer::valueOf), value(parts[7], Integer::valueOf),
-            Long.parseLong(parts[8]), value(parts[9], Instant::parse), Boolean.parseBoolean(parts[10])));
+        RampRequest ramp = parts.length == 5 ? null : new RampRequest(parts[5], parts[6],
+            value(parts[7], BigDecimal::new), value(parts[8], BigDecimal::new), value(parts[9], Integer::valueOf),
+            value(parts[10], Integer::valueOf), Long.parseLong(parts[11]), value(parts[12], Instant::parse),
+            Boolean.parseBoolean(parts[13]));
+        return new Note(value(parts[1], Integer::valueOf), value(parts[2], Integer::valueOf), ramp,
+            value(parts[3], Function.identity()), value(parts[4], Function.identity()));
     }
 
     private static <T> T value(String text, Function<String, T> read) {

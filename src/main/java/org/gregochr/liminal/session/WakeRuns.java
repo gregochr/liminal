@@ -52,6 +52,10 @@ public final class WakeRuns {
     public record Waking(long alarmId, Instant firedAt) {
     }
 
+    /** What a read of an alarm's settings found, kept apart from a read that failed. */
+    private record Read(Optional<WakePlan> plan) {
+    }
+
     private record Firing(long alarmId, long userId, Instant firedAt, StopSignal cancelled,
             CompletableFuture<Fired> result) {
 
@@ -155,13 +159,13 @@ public final class WakeRuns {
         Instant since = context.ports().tick();
         boolean told = false;
         while (!firing.cancelled().stopped()) {
-            Optional<WakePlan> plan = Contained.call(() -> plans.wake(firing.alarmId(), firing.firedAt()), LOG,
+            Read read = Contained.call(() -> new Read(plans.wake(firing.alarmId(), firing.firedAt())), LOG,
                 "An alarm's settings could not be read; it is tried again");
-            if (plan != null) {
-                if (plan.isEmpty()) {
+            if (read != null) {
+                if (read.plan().isEmpty()) {
                     give(firing, "Your alarm has nothing set up to play or light.");
                 }
-                return plan;
+                return read.plan();
             }
             if (!context.ports().now().isBefore(firing.deadline())) {
                 give(firing, "liminal could not read your alarm's settings.");

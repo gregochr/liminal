@@ -264,6 +264,8 @@ class BoundaryTest extends EngineFixture {
         startWake(wake(List.of("lounge"), List.of(), 10, 40, 20));
         minutes(2);
 
+        sonos.room("lounge").playback = "PAUSED";
+        sonos.room("bed1").playback = "PAUSED";
         sonos.cancel(LOUNGE, "paused");
         minutes(1);
 

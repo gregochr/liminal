@@ -1,10 +1,7 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
 import java.util.LinkedHashSet;
@@ -12,10 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -24,8 +22,6 @@ import java.util.function.UnaryOperator;
 /** One sleep or one wake: its plan, its one changing state, what is saved of it and what it tells. */
 final class Session {
 
-    private static final Logger LOG = LoggerFactory.getLogger(Session.class);
-
     private final SessionId id;
     private final SessionPlan plan;
     private final SessionContext context;
@@ -33,18 +29,20 @@ final class Session {
     private final SavedSession saved;
     private final AtomicReference<SessionView> view;
     private final Outbox news;
-    private final Outbox saves;
+    private final Saver saver;
     private final StopSignal halt = new StopSignal();
     private final CompletableFuture<Fired> kept = new CompletableFuture<>();
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
     private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
+    private final Set<String> told = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> unapplied = new ConcurrentHashMap<>();
     private final Map<String, Note> notes = new ConcurrentHashMap<>();
     private volatile StopSignal saving;
     private volatile boolean abandoned;
     private volatile boolean persisted;
+    private volatile Instant pausedAt;
 
     Session(SessionId id, SessionPlan plan, SavedSession saved, SessionContext context) {
         this.id = id;
@@ -55,7 +53,7 @@ final class Session {
             plan.hueGroups().stream().map(group -> group.path()).toList()));
         this.view = new AtomicReference<>(new SessionView(id, plan.userId(), null, null, null, 0));
         this.news = new Outbox(context.ports().spawner(), id.key() + " news");
-        this.saves = new Outbox(context.ports().spawner(), id.key() + " saves");
+        this.saver = new Saver(context.ports(), id.key() + " saves", this::write);
         this.notes.putAll(Note.read(saved.getFades()));
     }
 
@@ -110,17 +108,74 @@ final class Session {
     }
 
     /** A person has stopped it: nothing of its own waits any longer, its first save included. */
-    void stop() {
+    /** Keeps when a person pressed Stop, before anything is sent: whoever sends it counts from then. */
+    void pressed(Instant when) {
         unapplied.clear();
-        change(SessionState::stop);
         if (!persisted) {
             kept.complete(Fired.CANCELLED);
         }
+        notStopped.clear();
+        synchronized (saved) {
+            saved.setStoppedAt(when);
+            saved.setLanded("");
+        }
+    }
+
+    /** Ends what the parts are doing, and counts the threads that will quieten these, in one change. */
+    Set<String> stop(Map<String, Stops.Reason> targets) {
+        SessionState before = change(now -> now.stop().ask(targets));
+        unland(targets.keySet());
         halt.stop();
         StopSignal waiting = saving;
         if (waiting != null) {
             waiting.stop();
         }
+        return fresh(before, targets);
+    }
+
+    /** Counts the threads that will quieten these, and says which have none yet. */
+    Set<String> ask(Map<String, Stops.Reason> targets) {
+        unland(targets.keySet());
+        return fresh(change(now -> now.ask(targets)), targets);
+    }
+
+    /** What is asked to be quiet again is not known to be so. */
+    private void unland(Set<String> targets) {
+        if (saved(record -> Records.list(record.getLanded())).stream().anyMatch(targets::contains)) {
+            remember(record -> {
+                Set<String> landed = new LinkedHashSet<>(Records.list(record.getLanded()));
+                landed.removeAll(targets);
+                record.setLanded(String.join(",", landed));
+            });
+        }
+    }
+
+    private static Set<String> fresh(SessionState before, Map<String, Stops.Reason> targets) {
+        return targets.keySet().stream().filter(target -> !before.stops().working().containsKey(target))
+            .collect(Collectors.toSet());
+    }
+
+    /** Adds to one of the lists that are saved, or takes from it, and saves. */
+    void keep(Function<SavedSession, String> list, BiConsumer<SavedSession, String> set, String entry,
+            boolean wanted) {
+        remember(record -> {
+            Set<String> entries = new LinkedHashSet<>(Records.list(list.apply(record)));
+            if (wanted) {
+                entries.add(entry);
+            } else {
+                entries.remove(entry);
+            }
+            set.accept(record, String.join(",", entries));
+        });
+    }
+
+    /** Keeps when the old session's pause came back: the state may not show it yet. */
+    void paused() {
+        pausedAt = ports().now();
+    }
+
+    Instant pausedAt() {
+        return pausedAt;
     }
 
     Note note(String what) {
@@ -144,11 +199,7 @@ final class Session {
 
     /** A part has ended for good: a restart does not start it again. */
     void settle(String part) {
-        remember(record -> {
-            Set<String> over = new LinkedHashSet<>(Records.list(record.getOver()));
-            over.add(part);
-            record.setOver(String.join(",", over));
-        });
+        keep(SavedSession::getOver, SavedSession::setOver, part, true);
     }
 
     boolean abandoned() {
@@ -158,6 +209,7 @@ final class Session {
     /** For a shutdown: nothing is sent and nothing more is saved, so that it is all found again. */
     void abandon() {
         abandoned = true;
+        saver.close();
         drop();
     }
 
@@ -184,10 +236,18 @@ final class Session {
     }
 
     /** Tells the user, once, that something could not be stopped, however many find that. */
-    void couldNotStop(String what) {
-        if (notStopped.add(what)) {
+    /** Says that something could not be quietened, once for each press and each reason. */
+    void couldNotStop(String reason, String what) {
+        if (notStopped.add(reason + what)) {
             context.alert(plan.userId(), "Could not stop",
                 "liminal could not stop " + what + ". Please check it.");
+        }
+    }
+
+    /** An alert that several parts would raise: the user hears it once. */
+    void alertOnce(String title, String body) {
+        if (told.add(title)) {
+            alert(title, body);
         }
     }
 
@@ -223,14 +283,13 @@ final class Session {
 
     /** Changes what the screens show, telling them only if it did change. */
     void show(UnaryOperator<SessionView> change) {
-        SessionView before = view.getAndUpdate(change);
-        SessionView after = view.get();
+        SessionView before = view.get();
+        SessionView after = view.updateAndGet(change);
         if (!after.equals(before)) {
             tell(screens -> screens.progress(after));
         }
     }
 
-    /** A part is over; the last one to be so ends the session. */
     void partEnded() {
         Instant now = ports().now();
         SessionState before = change(current -> current.partEnded(now));
@@ -264,12 +323,10 @@ final class Session {
 
     void save() {
         if (!abandoned) {
-            saves.add(() -> Contained.call(Executors.callable(this::write, Boolean.TRUE), LOG,
-                "A session could not be saved"));
+            saver.save();
         }
     }
 
-    /** Whether it has been saved at least once. */
     boolean stored() {
         return persisted;
     }
@@ -304,40 +361,10 @@ final class Session {
      * @return signalled once it has been saved or given up on
      */
     StopSignal saveNew(Instant deadline, boolean insist) {
-        StopSignal done = new StopSignal();
-        saving = done;
-        saves.add(() -> {
-            boolean written = attempt();
-            if (!written && !insist) {
-                done.stop();
-            }
-            while (!written && ports().now().isBefore(deadline) && pause()) {
-                written = attempt();
-            }
-            if (!written && !quiet.stopped()) {
-                kept.complete(Fired.UNSAVED);
-            }
-            done.stop();
-        });
-        return done;
+        saving = saver.first(deadline, insist, () -> kept.complete(Fired.UNSAVED));
+        return saving;
     }
 
-    private boolean attempt() {
-        return Boolean.TRUE.equals(Contained.call(Executors.callable(this::write, Boolean.TRUE), LOG,
-            "A session could not be saved; it is tried again"));
-    }
-
-    private boolean pause() {
-        try {
-            ports().pause().await(quiet, Fade.RETRY);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-        return !quiet.stopped();
-    }
-
-    /** The rooms still this session's, the coordinator first. */
     List<String> roomsHeld() {
         return state.get().rooms();
     }

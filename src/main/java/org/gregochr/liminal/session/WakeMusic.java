@@ -31,7 +31,7 @@ final class WakeMusic {
                 return;
             }
             started = started();
-        } else if (session.saved(record -> record.isSeeking()) && !again()) {
+        } else if (session.saved(record -> record.getLostAt()) != null && !again()) {
             return;
         }
         keep(started);
@@ -64,7 +64,7 @@ final class WakeMusic {
             int losses = session.saved(record -> record.getLosses()) + 1;
             session.remember(record -> {
                 record.setLosses(losses);
-                record.setSeeking(losses == 1);
+                record.setLostAt(losses == 1 ? calls.now() : null);
             });
             if (losses > 1) {
                 session.alert("Wake-up music stopped", "The wake-up music stopped again, and was left stopped.");
@@ -79,12 +79,16 @@ final class WakeMusic {
 
     /** Gets lost music back, and looks after it for as long again. */
     private boolean again() {
-        if (!new WakeSeek(session, calls, goal, calls.now()).until(calls.now().plus(AT_LEAST))) {
+        // What was asked since the music last sounded is somebody's wish, also if liminal was away then.
+        Instant sounded = session.saved(record -> record.getSoundedAt() == null
+            ? record.getLostAt() : record.getSoundedAt());
+        if (!new WakeSeek(session, calls, goal, sounded.minus(WakeKeep.EVENT_LAG))
+                .until(calls.now().plus(AT_LEAST))) {
             return false;
         }
         Instant least = calls.now().plus(AT_LEAST);
         session.remember(record -> {
-            record.setSeeking(false);
+            record.setLostAt(null);
             record.setEndsAt(record.getEndsAt().isAfter(least) ? record.getEndsAt() : least);
         });
         return true;

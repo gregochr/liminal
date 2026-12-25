@@ -90,8 +90,22 @@ public class SavedSession {
     /** For a wake, how often its music has been lost. */
     private int losses;
 
-    /** For a wake, whether it is getting lost music back. */
-    private boolean seeking;
+    /** When the wake's music was last heard sounding, so that what was asked since is found after a gap. */
+    private Instant soundedAt;
+
+    /** When the wake's music was lost, while it is being sought again. */
+    private Instant lostAt;
+
+    /** The targets of the stop whose calls have landed. */
+    @Column(length = 1000)
+    private String landed;
+
+    /** Whether the stop was for the lights too. */
+    private boolean stopLights;
+
+    /** The rooms a newer session left behind that are not yet quiet, each with that session's key. */
+    @Column(length = 1000)
+    private String leftOver;
 
     /** For each room and light a fade was seen on, the level last seen and the ramp as it stood. */
     @Column(length = 4000)

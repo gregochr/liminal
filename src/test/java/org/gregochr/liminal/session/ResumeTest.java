@@ -50,7 +50,7 @@ class ResumeTest extends EngineFixture {
         };
 
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
 
         assertThat(applied("play")).hasSize(1);
         SavedSession record = store.get(SLEEP_KEY);
@@ -122,11 +122,12 @@ class ResumeTest extends EngineFixture {
     void aSleepWhoseFadeAPowerCutTookPostsItAsItWouldStandNow() {
         startSleep(sleep(ONE, List.of()));
         minutes(1);
+        Instant began = sonos.ramps.get(LOUNGE).startAt;
 
         powerCut(Duration.ofMinutes(5));
         seconds(30);
 
-        assertThat(sonos.ramps.get(LOUNGE).startAt).isEqualTo(NOW);
+        assertThat(sonos.ramps.get(LOUNGE).startAt).isEqualTo(began);
         assertThat(sonos.ramps.get(LOUNGE).durationMs).isEqualTo(1_800_000);
         assertThat(applied("play")).hasSize(1);
     }

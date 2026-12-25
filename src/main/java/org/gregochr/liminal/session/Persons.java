@@ -31,6 +31,6 @@ final class Persons {
 
     private static boolean person(ListedCommand command, Instant since) {
         return !HomeControlSonos.CLIENT.equals(command.clientId()) && STOPS.contains(command.command())
-            && command.at().isAfter(since);
+            && "succeeded".equals(command.status()) && command.at().isAfter(since);
     }
 }
