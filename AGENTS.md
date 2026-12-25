@@ -2,13 +2,14 @@
 
 Context for an external AI reviewer (OpenAI Codex, or any agent honouring this
 convention). `CLAUDE.md` is the project's design document; this file is about
-*reviewing* the code, and where the two disagree, **this file is the accurate
-one** — see "Where CLAUDE.md is aspirational" below.
+*reviewing* the code. Neither is evidence that a defect is not real: check the
+source.
 
 ## What this app is, and why severity is not ordinary here
 
 Liminal is a scheduled wake-up and sleep app. It plays music on Sonos and
-Philips Hue lights, ramping volume up in the morning and down at night. It was
+fades Philips Hue lights, up in the morning and down at night, by asking
+home-control's `sonos-service` and `hue-service` to do it. It was
 built for a family member with specific health needs, runs unattended in a
 Docker container on a Mac Mini, and is expected to work every single morning
 with zero daily interaction.
@@ -28,21 +29,28 @@ Not a monorepo despite appearances — `pom.xml` is at the root:
 pom.xml                     Spring Boot 3.5.x, Java 25
 src/main/java/org/gregochr/liminal/
   controller/               REST layer
-  service/                  business logic, Quartz jobs, external integrations
+  service/                  alarms and Quartz, settings, live events, push, the engine's adapter
+  session/                  the sleep and wake engine
+  homecontrol/              clients and event followers of the home-control services
   model/  repository/       JPA entities and Spring Data interfaces
-  config/                   security, JWT filter, RestTemplate, properties
+  config/  properties/      security, JWT filter, wiring; typed configuration
 src/main/resources/
   application.yml           default profile (H2, in-memory)
-  application-prod.yml      Postgres; selected only by the Dockerfile ENTRYPOINT
+  application-prod.yml      Postgres; selected by the Dockerfile ENTRYPOINT and compose
   static/                   Vite build output, served by Spring Boot (generated)
 frontend/                   React 19 + Vite PWA
-local-repo/                 committed JARs for two first-party client libraries
+pacts/external/             what liminal expects of home-control, written by the pact tests
 ```
 
-`local-repo/` is deliberate: `sonos-java-client` and `hue-java-client` are the
-author's own libraries, served from a `file://` Maven repository declared in
-`pom.xml` rather than published to Central. They are excluded from Dependabot
-(it cannot see versions there) but *are* scanned by OWASP Dependency-Check.
+The specification is `docs/STEP-9G.md` in the public repository `gregochr/home-control`.
+
+## Threat model
+
+The app is on the public internet with open registration, so an account is free:
+anything "any signed-in user" can do is public, and "they would need a login" is no
+mitigation. Every id from a request must be looked up together with its owner, and
+another user's alarm is a 404, never a 403, which would confirm that it exists.
+Somebody silently switching off a wake-up is worse than a data leak.
 
 ## What CI already enforces — don't spend findings here
 
@@ -67,78 +75,37 @@ useful findings. Logic, security, concurrency, and reliability are.
   `docker-compose.yml`. There is no AppCDS or AOT cache; one would have to be created with the same flag or the JVM ignores it.
   CI's Docker job checks the flag on the built image.
 
-- **`local-repo/` committed JARs** — see above.
+- **No circuit breaker, and no retry library.** A breaker that opens at alarm time is a
+  silent failure. The engine tries again itself, within limits, after settling what
+  the last call came to.
 - **CSRF disabled** (`SecurityConfig`) — correct for a stateless bearer-token
-  API: the token is in localStorage and sent in the `Authorization` header, there is no cookie or session
-  authentication, and the OAuth callbacks are protected by `state`. Two scanners flag it, both with the owner's
+  API: the token is in localStorage and sent in the `Authorization` header, and there is no cookie or session
+  authentication. Two scanners flag it, both with the owner's
   approval of 2026-12-15: CodeQL (`java/spring-disabled-csrf-protection`), accepted in
   `.github/codeql-accepted.json`, and SpotBugs (`SPRING_CSRF_PROTECTION_DISABLED`), excluded in
   `build-config/spotbugs-exclude.xml`. `StatelessAuthIT` guards the premise (no `Set-Cookie`, no `HttpSession`, no
   unauthenticated write); if it fails, turn CSRF back on and remove both entries.
-- **`upload: false` on CodeQL** — GitHub code scanning needs Advanced Security
-  on a private repo, which this repo does not have. The analysis runs in full
-  and the workflow gates on the SARIF directly. See the comment in
-  `.github/workflows/codeql.yml`.
-- **`SleepService.executeWithBoundedRetry` is hand-rolled** rather than
-  Resilience4j `@Retry` — it bounds total retry time to a fraction of the step
-  interval, which R4j cannot express.
-- **Dusk fade steps swallow errors** — a failed Hue step must never block the
-  music ramp.
+- **`upload: false` on CodeQL** — set up while the repository was private, where code
+  scanning needs Advanced Security. The analysis runs in full and the workflow gates
+  on the SARIF directly. See the comment in `.github/workflows/codeql.yml`.
+- **A stream ticket can be used more than once** within its 60 seconds: `EventSource`
+  reconnects with the same URL. It opens the event stream and nothing else.
+- **The login throttle counts per address, never per username alone**, so nobody can
+  lock somebody else out of their own alarms.
+- **A failed light never stops the music, and the reverse.** They are separate on purpose.
+- **An alarm that cannot be read still fires**, with the user id kept in its Quartz job.
 
-## Where CLAUDE.md is aspirational, not descriptive
+## Known gaps
 
-Verified against the source as of 2026-08-27. Do **not** treat these as
-implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
-
-- **"On startup … register Quartz CronTrigger jobs"** — no such code exists.
-  There is no `ApplicationRunner`/`@PostConstruct` that reschedules alarms, and
-  Quartz has no JDBC job store configured, so it uses the in-memory RAMJobStore.
-  Alarms exist only in the running JVM's scheduler.
-- **"Integration tests — `@SpringBootTest` against Postgres via Testcontainers"**
-  — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres; Testcontainers
-  is not a dependency (it was unused and removed).
-  Measured 2026-12-15: 573 unit tests, 34 integration tests, 62 frontend tests.
-- **Coverage.** The JaCoCo gate is a bundle rule (80% lines and branches) plus a per-class
-  floor (0.21 / 0.00), with all controllers and more excluded; the bundle measures 83.7% / 80.1%,
-  and 30 of 71 classes are below the per-class standard (95% lines / 90% branches). PIT scores
-  70% on `service.*` (829 mutations) with a threshold of 70; `homecontrol.*` has its own threshold of 85.
-  These gates are being ratcheted up to the standard; do not report them as broken, and never suggest lowering them.
-- **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
-  version of this file listed it as open.
-- **"Push notification on alarm failure"** — `NotificationService`'s failure
-  methods have no callers; `AlarmJob` has a `// TODO` where the call belongs.
-- **Retry with "exponential backoff and jitter"** — `application.yml` sets the
-  multiplier and jitter factor but not `enable-exponential-backoff` /
-  `enable-randomized-wait`, so Resilience4j ignores them and retries at a flat
-  500ms.
-
-## Known architectural defects (to fix, not accepted)
-
-These are not accepted debt. The owner's rule (2026-12-08) is that behaviour is never a
-nit, so each one is work to fix. Reporting one again is fine if you add a concrete failure
-scenario; a fix PR is expected to remove its entry:
-
-- **Wake and sleep are two divergent ramp implementations.** `AlarmJob` blocks a
-  Quartz worker thread with integer steps, no retry, no verification and no
-  failure alerting; `SleepService` has its own executor, curve-based scheduling,
-  bounded retry, verification polling and notifications. The safety-critical
-  path (wake) is the less resilient of the two.
-- **JPA entities are used as the wire format.** `@RequestBody Alarm` and the
-  whole-config PUT are the direct cause of several defects, including
-  mass-assignment and lost-update races.
-- **Runtime state lives in `ConcurrentHashMap`s** (`activeAlarms`,
-  `pendingSnoozes`, `activeSleepSessions`) coordinated by `containsKey` checks
-  with unguarded `put`s between them, and lost entirely on restart.
-- **Client libraries swallow failures.** `hue-java-client` catches everything and
-  returns `false`; `sonos-java-client` returns `0`/`false` on read errors. So the
-  Resilience4j circuit breakers above them frequently record success on failure.
-- **HTTP timeouts are configured for Spotify only.** The Sonos and Hue clients
-  build their own HTTP clients with no timeouts.
+They are listed in `CLAUDE.md`, "Known gaps", with what the move to home-control closed
+and why. They are not accepted debt: reporting one again is fine if you add a concrete
+failure scenario, and a fix removes its row. The coverage and PIT gates are being ratcheted
+up to the standard; do not report them as broken, and never suggest lowering them.
 
 ## Merge rules and standards
 
 The bar is home-control's (see `CLAUDE.md`, "Engineering standards"). A PR merges only
-with CI green, SonarCloud at zero open issues (once the project exists), Codex 👍 on the
+with CI green, SonarCloud at zero open issues, Codex 👍 on the
 exact head commit and no unresolved threads. Never lower a threshold or add a suppression
 or exclusion without the owner's say-so. Behaviour is never a nit: a finding that could
 change what the user sees, or whether an alarm fires, is fixed in its PR. Pure style and
