@@ -141,7 +141,11 @@ class JpaSessionStoreTest {
         SavedSession kept = record("wake-1-1", SessionKind.WAKE, 1);
         kept.setOver("music,hue:rooms/lamps");
         kept.setLosses(2);
-        kept.setSeeking(true);
+        kept.setSoundedAt(STARTED);
+        kept.setLostAt(STARTED.plusSeconds(1));
+        kept.setLanded("sonos:lounge");
+        kept.setStopLights(true);
+        kept.setLeftOver("sonos:bed1=sleep-4-1");
         kept.setFades("sonos:lounge;12");
 
         store.add(kept);
@@ -149,7 +153,11 @@ class JpaSessionStoreTest {
         assertThat(store.openOrEndedSince(STARTED)).singleElement().satisfies(read -> {
             assertThat(read.getOver()).isEqualTo("music,hue:rooms/lamps");
             assertThat(read.getLosses()).isEqualTo(2);
-            assertThat(read.isSeeking()).isTrue();
+            assertThat(read.getSoundedAt()).isEqualTo(STARTED);
+            assertThat(read.getLostAt()).isEqualTo(STARTED.plusSeconds(1));
+            assertThat(read.getLanded()).isEqualTo("sonos:lounge");
+            assertThat(read.isStopLights()).isTrue();
+            assertThat(read.getLeftOver()).isEqualTo("sonos:bed1=sleep-4-1");
             assertThat(read.getFades()).isEqualTo("sonos:lounge;12");
         });
     }

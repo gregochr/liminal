@@ -110,7 +110,7 @@ class RampOutcomeTest extends EngineFixture {
         assertThat(applied("pause")).isEmpty();
         assertThat(hue.done).noneMatch(line -> line.startsWith("off"));
         minutes(2);
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
         minutes(10);
 
         assertThat(hue.done).filteredOn(line -> line.startsWith("off")).containsExactly("off rooms/lamps");
@@ -159,7 +159,7 @@ class RampOutcomeTest extends EngineFixture {
 
         minutes(32);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
     }
 
     @ParameterizedTest

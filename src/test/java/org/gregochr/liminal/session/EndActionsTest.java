@@ -28,7 +28,7 @@ class EndActionsTest extends EngineFixture {
     @Test
     void aVolumeSomebodyHasChangedSinceMeansNoPause() {
         brokenSleep();
-        sonos.room("lounge").volume = 12;
+        sonos.room("lounge").volume = 90;
 
         minutes(40);
 

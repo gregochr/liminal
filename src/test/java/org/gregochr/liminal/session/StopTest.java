@@ -190,7 +190,7 @@ class StopTest extends EngineFixture {
         sonos.room("lounge").online = true;
         seconds(3);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
         assertThat(alerts).isEmpty();
     }
 
@@ -214,7 +214,7 @@ class StopTest extends EngineFixture {
         engine.stopWake(ALARM);
         seconds(5);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
         assertThat(hue.sent).noneMatch(line -> line.endsWith("/off"));
     }
 

@@ -10,6 +10,8 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 
@@ -103,9 +105,11 @@ public final class SessionEngine {
             older.drop();
         } else if (taken.rooms() && left.running()
                 && (older.id().kind() == SessionKind.SLEEP || left.stopped())) {
-            Stopping stopping = new Stopping(older, newer);
-            left.rooms().stream().filter(left.played()::contains)
-                .forEach(room -> stopping.music(room, Stopping.Mode.LEFTOVER, ignored -> { }));
+            left.rooms().stream().filter(left.played()::contains).forEach(room -> {
+                older.keep(SavedSession::getLeftOver, SavedSession::setLeftOver,
+                    SessionState.music(room) + "=" + newer.id().key(), true);
+                leftOver(older, SessionState.music(room), newer);
+            });
         }
         older.save();
     }
@@ -116,6 +120,12 @@ public final class SessionEngine {
      * @param userId the user
      * @return what it came to
      */
+    private static void leftOver(Session older, String target, Session newer) {
+        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
+            new Stopping(older).work(target, ignored -> { });
+        }
+    }
+
     public synchronized CompletableFuture<StopOutcome> stopSleep(long userId) {
         return stop(registry.of(SessionKind.SLEEP, userId));
     }
@@ -133,10 +143,10 @@ public final class SessionEngine {
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
             boolean running = session.state().running();
-            session.stop();
-            // The calls go out before the stop is saved, so that a slow database does not delay them.
-            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, running);
-            session.remember(record -> record.setStoppedAt(now));
+            // In memory before anything is sent, and saved after, so that a slow database delays no call.
+            session.pressed(now);
+            session.remember(record -> record.setStopLights(running));
+            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, running, Set.of());
         }
         return request.outcome(!found.isEmpty());
     }
@@ -192,22 +202,29 @@ public final class SessionEngine {
             if (!ended) {
                 end(session);
             }
-        } else if (record.getStoppedAt() != null) {
+            return;
+        }
+        resumeLeftOver(session, record);
+        if (record.getStoppedAt() != null) {
             finishStopping(session, record);
         } else if (!ended) {
             resumeOrEnd(session, record);
         }
     }
 
-    /** A stop was saved: its calls are sent again if it is recent and they were not known to be over. */
+    /** Goes on waiting for the rooms a newer session had left behind. */
+    private void resumeLeftOver(Session session, SavedSession record) {
+        Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
+            .filter(entry -> session.state().owns(entry[0])).forEach(entry -> leftOver(session, entry[0],
+                registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)));
+    }
+
     private void finishStopping(Session session, SavedSession record) {
-        Instant stopped = record.getStoppedAt();
         boolean ended = record.getEndedAt() != null;
-        session.stop();
-        // One that ended after its stop has had its calls.
-        if (context.ports().now().isBefore(stopped.plus(Registry.STILL_STOPPABLE))
-                && (!ended || !record.getEndedAt().isAfter(stopped))) {
-            new StopRequest().send(session, Stopping.Mode.LATE, true);
+        session.stop(Map.of());
+        if (context.ports().now().isBefore(record.getStoppedAt().plus(Registry.STILL_STOPPABLE))) {
+            new StopRequest().send(session, Stopping.Mode.LATE, record.isStopLights(),
+                Set.copyOf(Records.list(record.getLanded())));
         }
         if (!ended && !session.state().running()) {
             end(session);
@@ -222,7 +239,7 @@ public final class SessionEngine {
         end(session);
         if (session.id().kind() == SessionKind.SLEEP) {
             session.alert("Sleep timer ended", "liminal was not running when your sleep timer ended.");
-        } else if (record.getMusicStartedAt() != null) {
+        } else if (record.getMusicStartedAt() != null || session.settled("music")) {
             session.alert("Wake-up ended", "Your alarm rang, and its wake-up ended while liminal was not running.");
         } else {
             session.alert("Alarm missed", "liminal was not running when your alarm was due.");
@@ -252,7 +269,9 @@ public final class SessionEngine {
         if (SessionKind.SLEEP.name().equals(record.getKind())) {
             return now.isAfter(record.getEndsAt().plus(Registry.STILL_STOPPABLE));
         }
-        if (record.getRooms().isEmpty() || record.getMusicStartedAt() != null) {
+        // A wake whose music is over was not missed: its lights go on.
+        if (record.getRooms().isEmpty() || record.getMusicStartedAt() != null
+                || Records.list(record.getOver()).contains("music")) {
             return !now.isBefore(record.getEndsAt().plus(WakeMusic.AT_LEAST));
         }
         return !now.isBefore(record.getDeadline());

@@ -40,6 +40,9 @@ final class FakeSonos extends FakeApi {
     /** A transport change shows in the state only with the speaker's event, after the command has ended. */
     private static final Duration EVENT = Duration.ofSeconds(1);
 
+    /** How long after a command's end the state still shows what was there before. */
+    Duration eventLag = EVENT;
+
     /** How long after a restart the favourites are away: the read at start-up may fail (FavouritesCache). */
     Duration favouritesLate = FAVOURITES_LATE;
 
@@ -108,7 +111,7 @@ final class FakeSonos extends FakeApi {
     Reported reported(String resource) {
         Room room = rooms.get(resource.substring("rooms/".length()));
         Room lead = rooms.get(room.coordinator);
-        boolean stale = sim.clock.instant().isBefore(lead.changed.plus(EVENT));
+        boolean stale = sim.clock.instant().isBefore(lead.changed.plus(eventLag));
         String favourite = favouritesAway() ? null : stale ? lead.wasFavourite : lead.favourite;
         return new Reported(room.online, false, stale ? lead.wasPlayback : lead.playback, room.members, room.coordinator, favourite,
             room.volume, room.muted, false, null, null, null);
@@ -126,7 +129,7 @@ final class FakeSonos extends FakeApi {
 
     /** A command changes what a room plays; the state shows it a moment later. */
     private void changing(Room room) {
-        if (!sim.clock.instant().isBefore(room.changed.plus(EVENT))) {
+        if (!sim.clock.instant().isBefore(room.changed.plus(eventLag))) {
             room.wasPlayback = room.playback;
             room.wasFavourite = room.favourite;
         }

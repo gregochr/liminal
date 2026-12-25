@@ -29,7 +29,7 @@ final class Calls {
     static final Duration SETTLE_LIMIT = Duration.ofSeconds(90);
 
     /** How long a newer session waits for an older one's call to a room it took. */
-    static final Duration HANDOVER = Duration.ofSeconds(15);
+    static final Duration HANDOVER_WAIT = Duration.ofSeconds(15);
 
     private final Session session;
 
@@ -141,7 +141,7 @@ final class Calls {
             for (String what : whats) {
                 for (StopSignal returns : older.state().calls(what)) {
                     // One that has had the whole handover is not waited for again.
-                    if (!session.overdue().contains(returns) && await(returns, HANDOVER) && !returns.stopped()) {
+                    if (!session.overdue().contains(returns) && await(returns, HANDOVER_WAIT) && !returns.stopped()) {
                         session.overdue().add(returns);
                     }
                 }

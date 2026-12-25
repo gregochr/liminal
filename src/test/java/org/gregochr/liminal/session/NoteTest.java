@@ -16,13 +16,13 @@ class NoteTest {
     @Test
     void aFadeIsReadBackAsItWasKept() {
         Map<String, Note> notes = new LinkedHashMap<>();
-        notes.put("sonos:lounge", new Note(12, new RampRequest("sleep-3-1", "logarithmic", new BigDecimal("30"),
-            BigDecimal.ZERO, null, null, 1_800_000, Instant.parse("2026-12-14T22:00:00.123Z"), true)));
-        notes.put("hue:rooms/lamps", new Note(Note.OFF, new RampRequest("dusk-3-1", "cubic",
-            new BigDecimal("40.5"), BigDecimal.ZERO, 222, 500, 2_400_000, null, false)));
-        notes.put("sonos:bed1", new Note(7, null));
-        notes.put("sonos:study", new Note(null, new RampRequest("wake-7-1", "wake", null, BigDecimal.TEN, null, null,
-            60_000, null, false)));
+        notes.put("sonos:lounge", new Note(12, 9, new RampRequest("sleep-3-1", "logarithmic", new BigDecimal("30"),
+            BigDecimal.ZERO, null, null, 1_800_000, Instant.parse("2026-12-14T22:00:00.123Z"), true), "command-1", "epoch-1"));
+        notes.put("hue:rooms/lamps", new Note(Note.OFF, null, new RampRequest("dusk-3-1", "cubic",
+            new BigDecimal("40.5"), BigDecimal.ZERO, 222, 500, 2_400_000, null, false), null, null));
+        notes.put("sonos:bed1", new Note(7, null, null, null, null));
+        notes.put("sonos:study", new Note(null, null, new RampRequest("wake-7-1", "wake", null, BigDecimal.TEN, null, null,
+            60_000, null, false), "command-2", null));
 
         assertThat(Note.read(Note.write(notes))).isEqualTo(notes);
     }

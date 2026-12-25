@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.homecontrol.Reported;
 import org.gregochr.liminal.homecontrol.ResourceState;
 import org.gregochr.liminal.homecontrol.ServiceState;
@@ -74,6 +75,11 @@ final class Rooms {
             return Doing.OURS;
         }
         return named == null ? Doing.UNNAMED : Doing.OTHER;
+    }
+
+    /** Whether a room sounds with no favourite named although the service knows its favourites. */
+    static boolean tellsNames(HomeControlSonos sonos) {
+        return sonos.catalogue().filter(catalogue -> !catalogue.favourites().isEmpty()).isPresent();
     }
 
     static boolean sounding(ServiceState state, String room) {

@@ -60,9 +60,11 @@ class ThreadsTest extends EngineFixture {
 
     @BeforeEach
     void realThreads() {
+        // The simulated clock stands still here, so a change late by it would never be shown.
+        sonos.eventLag = Duration.ZERO;
         threads = new SessionPorts(new HomeControlSonos(sonos.http.url()), new HomeControlHue(hue.http.url()),
             ports.followed(), sim.clock, System::nanoTime, (signal, delay) -> {
-                if (delay.equals(Calls.HANDOVER)) {
+                if (delay.equals(Calls.HANDOVER_WAIT)) {
                     handingOver.countDown();
                 }
                 signal.await(delay);

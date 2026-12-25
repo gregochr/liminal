@@ -7,6 +7,7 @@ import org.gregochr.liminal.homecontrol.StopSignal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -28,19 +29,27 @@ final class WakeSeek {
 
     private static final Duration TRYING = Duration.ofSeconds(60);
 
+    private static final Duration CHOSEN = Duration.ofSeconds(30);
+
     private final Session session;
     private final Calls calls;
     private final WakePlan plan;
     private final WakeGoal goal;
     /** When the music was lost, or null when it has yet to sound: then nothing else playing holds it up. */
-    private final Instant lost;
+    private final Instant since;
+    private Instant strangeSince;
     private boolean toldMissing;
     private boolean ownPlay;
     private Instant playedAt;
     private Instant transitioningSince;
 
-    WakeSeek(Session session, Calls calls, WakeGoal goal, Instant lost) {
-        this.lost = lost;
+    /**
+     * Makes a search for a wake's music.
+     *
+     * @param since from when a command of somebody else's is theirs, or null if the music has not yet played
+     */
+    WakeSeek(Session session, Calls calls, WakeGoal goal, Instant since) {
+        this.since = since;
         this.session = session;
         this.calls = calls;
         this.plan = (WakePlan) session.plan();
@@ -79,31 +88,43 @@ final class WakeSeek {
             if (fresh.isPresent() && chosenSinceLost(fresh.get(), mine)) {
                 return false;
             }
-            if (fresh.isPresent() && round(fresh.get(), mine)) {
+            // Nothing is played over sound: it is waited for, to turn out to be ours.
+            if (strangeSince == null && fresh.isPresent() && round(fresh.get(), mine)) {
                 return going();
             }
             if (!calls.now().isBefore(deadline) && !waiting()) {
                 session.alert("Wake-up failed", "liminal could not play your wake-up music.");
                 return false;
             }
-            calls.rest(waiting() ? LOOK : ROUND);
+            calls.rest(waiting() || strangeSince != null ? LOOK : ROUND);
         }
         return false;
     }
 
-    /** Lost music is not got back over what somebody has chosen since. */
     private boolean chosenSinceLost(ServiceState state, List<String> mine) {
-        return lost != null && (mine.stream()
-            .anyMatch(room -> Rooms.doing(state, room, plan.favourite()) == Rooms.Doing.OTHER)
-            || Persons.since(calls.ports().sonos(), state, mine, lost));
+        if (since == null) {
+            return false;
+        }
+        Set<Rooms.Doing> doing = mine.stream().map(room -> Rooms.doing(state, room, plan.favourite()))
+            .collect(Collectors.toSet());
+        boolean other = doing.contains(Rooms.Doing.OTHER);
+        boolean strange = !doing.contains(Rooms.Doing.OURS)
+            && (other || doing.contains(Rooms.Doing.UNNAMED) && Rooms.tellsNames(calls.ports().sonos()));
+        strangeSince = strange ? Optional.ofNullable(strangeSince).orElse(calls.tick()) : null;
+        if (strange && calls.since(strangeSince).compareTo(CHOSEN) >= 0) {
+            if (!other) {
+                session.alert("Wake-up left alone", "Something else is playing, and has been left alone.");
+            }
+            return true;
+        }
+        return Persons.since(calls.ports().sonos(), state, mine, since);
     }
 
     private boolean going() {
-        List<String> mine = session.roomsHeld();
-        return !mine.isEmpty() && session.state().mayAct(SessionState.music(mine.get(0)));
+        SessionState now = session.state();
+        return !now.rooms().isEmpty() && now.mayAct(SessionState.music(now.rooms().get(0)));
     }
 
-    /** A play just answered, or music on its way, is given its time. */
     private boolean waiting() {
         return playedAt != null && calls.since(playedAt).compareTo(TO_PLAY) < 0
             || transitioningSince != null && calls.since(transitioningSince).compareTo(TO_TRANSITION) < 0;
@@ -138,9 +159,21 @@ final class WakeSeek {
     }
 
     /** How loud it is to be now: music got back after a loss is where the curve has got to. */
+    /**
+     * The volume the music comes back at: the saved fade's, as a person's nudge moved it, and after the fade what
+     * the room was last heard at if that is below the target.
+     */
     private int level() {
         Instant started = session.musicStartedAt();
-        return plan.levels().at(started == null ? Duration.ZERO : Duration.between(started, calls.now()));
+        int planned = plan.levels().at(started == null ? Duration.ZERO : Duration.between(started, calls.now()));
+        if (since == null) {
+            return planned;
+        }
+        List<Note> notes = session.roomsHeld().stream().map(room -> session.note(SessionState.music(room))).toList();
+        return notes.stream().map(note -> note.reached(calls.now())).filter(Objects::nonNull).findFirst()
+            .or(() -> notes.stream().map(Note::heard).filter(Objects::nonNull).findFirst()
+                .filter(heard -> heard < planned))
+            .orElse(planned);
     }
 
     private void unmuteThenPlay(ServiceState state, List<String> use, List<String> mine) {
@@ -152,6 +185,8 @@ final class WakeSeek {
         }
         String lead = use.get(0);
         use.forEach(room -> session.change(now -> now.playing(room)));
+        // A play of our own ends a fade: its command says nothing about a person after this.
+        use.forEach(room -> session.note(SessionState.music(room), Note::unposted));
         // Saved before the play, so that a restart knows every room that was sent one.
         session.save();
         Reply reply = stuck(state, lead, mine) ? playAsGrouped(use) : play(use);

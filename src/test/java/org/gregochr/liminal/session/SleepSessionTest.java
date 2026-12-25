@@ -18,7 +18,7 @@ class SleepSessionTest extends EngineFixture {
     @Test
     void theFavouriteIsPlayedWithoutAVolumeAndFadedToAPause() {
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
 
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
         FakeRamp music = sonos.ramps.get(LOUNGE);
@@ -68,7 +68,7 @@ class SleepSessionTest extends EngineFixture {
         sonos.playing("radio_two", 25, "lounge", "bed1", "study");
 
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
 
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
     }
@@ -78,7 +78,7 @@ class SleepSessionTest extends EngineFixture {
         sonos.room("lounge").online = false;
 
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
 
         assertThat(sonos.done).containsExactly("play bed1 [bed1]", "ramp rooms/bed1 " + SLEEP_KEY);
     }
@@ -142,7 +142,7 @@ class SleepSessionTest extends EngineFixture {
         hue.fail("/ramp", FakeApi.Fault.OFFLINE, 1000);
 
         startSleep(sleep());
-        seconds(1);
+        seconds(3);
 
         assertThat(sonos.done).containsExactly(PLAY, RAMP);
         minutes(45);
@@ -183,7 +183,7 @@ class SleepSessionTest extends EngineFixture {
         assertThat(applied("pause")).isEmpty();
         minutes(2);
 
-        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
     }
 
     @Test

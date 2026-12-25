@@ -66,6 +66,13 @@ final class EndActions {
         if (!session.state().mayAct(name)) {
             return true;
         }
+        // Somebody's act may have ended the fade while nobody looked.
+        for (String held : session.state().rooms()) {
+            Gap gap = Gap.of(session, SessionState.music(held), calls.ports().sonos(), ServiceKind.SONOS);
+            if (gap == Gap.OVER || gap == Gap.UNREAD) {
+                return gap == Gap.OVER;
+            }
+        }
         Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), List.of(Rooms.path(room)));
         if (fresh.isEmpty()) {
             return false;
@@ -93,7 +100,9 @@ final class EndActions {
         }
         Integer volume = Rooms.volume(state, room);
         Integer seen = session.note(SessionState.music(room)).level();
-        if (seen != null && Rooms.online(state, room) && !seen.equals(volume)) {
+        // A sleep's fade goes down: any step of it, seen or not, lies below the last level seen.
+        boolean own = seen != null && (seen.equals(volume) || target == null && volume != null && volume < seen);
+        if (seen != null && Rooms.online(state, room) && !own) {
             return true;
         }
         // A level belongs to a fade: with none seen there is none to send, and an offline room is left as it is.

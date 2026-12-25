@@ -95,7 +95,7 @@ final class SessionRunner {
             return false;
         }
         if (session.id().kind() == SessionKind.SLEEP && !session.stored()) {
-            session.alert("Sleep timer failed", "liminal could not save your sleep timer, and did not start it.");
+            session.alertOnce("Sleep timer failed", "liminal could not save your sleep timer, and did not start it.");
             return false;
         }
         return true;
@@ -109,7 +109,7 @@ final class SessionRunner {
         spawn(session.ports().spawner(), session.id().musicKey() + " " + name, () -> {
             Object finished = Contained.call(Executors.callable(body, Boolean.TRUE), LOG, "A session's part failed");
             if (finished == null) {
-                session.alert("Something went wrong", "liminal failed while running your session.");
+                session.alertOnce("Something went wrong", "liminal failed while running your session.");
             } else if (!session.abandoned()) {
                 session.settle(name);
             }
@@ -125,7 +125,7 @@ final class SessionRunner {
         if (name.startsWith("hue:")) {
             new Stopping(session).light(HueGroup.parse(name.substring("hue:".length())));
         } else {
-            new StopRequest().send(session, Stopping.Mode.LIVE, false);
+            new StopRequest().send(session, Stopping.Mode.LIVE, false, Set.of());
         }
     }
 }
