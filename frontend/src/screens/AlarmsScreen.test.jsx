@@ -126,40 +126,34 @@ describe('AlarmsScreen: saving an alarm', () => {
     expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it.each([
-    ['', '07:00', 'Date: Choose a date.'],
-    ['2026-12-23', '07:00', 'Date: That time has already passed.'],
-    ['2026-12-24', '11:59', 'Date: That time has already passed.'],
-    ['2026-12-24', '12:00', 'Date: That time has already passed.'],
-  ])('refuses a one-off on "%s" at %s before sending', async (date, time, message) => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date('2026-12-24T12:00:00'))
+  it('refuses a one-off without a date before sending', async () => {
     show()
 
     await press('Add alarm')
     await press('One-off')
-    set('Date', date)
-    set('Time', time)
     await press('Save')
 
-    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByRole('alert')).toHaveTextContent('Date: Choose a date.')
     expect(alarmsApi.create).not.toHaveBeenCalled()
   })
 
-  it('sends a one-off that is still to come', async () => {
+  // 07:00 in the server's zone may still be to come when this device's clock is past it, as from Tokyo.
+  it("sends a one-off that looks past by this device's clock, and shows what the server says", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-24T12:00:00'))
-    alarmsApi.create.mockResolvedValue({})
+    alarmsApi.create.mockRejectedValue(
+      httpError(400, 'Please check what you entered.', { fields: { date: 'That time has already passed.' } }))
     show()
 
     await press('Add alarm')
     await press('One-off')
     set('Date', '2026-12-24')
-    set('Time', '12:01')
+    set('Time', '07:00')
     await press('Save')
 
     await waitFor(() => expect(alarmsApi.create).toHaveBeenCalledTimes(1))
     expect(alarmsApi.create.mock.calls[0][0]).toMatchObject({ alarmType: 'ONE_OFF', days: [], date: '2026-12-24' })
+    expect(await screen.findByText('Date: That time has already passed.')).toBeInTheDocument()
   })
 
   it('refuses an empty time', async () => {
