@@ -5,6 +5,7 @@ import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.MutableClock;
+import org.gregochr.liminal.homecontrol.FollowedState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -24,6 +25,9 @@ abstract class EngineFixture {
     static final long USER = 3;
 
     static final long ALARM = 7;
+
+    /** How long after a restart it is before a follower has its first snapshot. */
+    private static final Duration FIRST_SNAPSHOT = Duration.ofSeconds(3);
 
     static final Instant NOW = MutableClock.START;
 
@@ -74,9 +78,18 @@ abstract class EngineFixture {
         engine = engine();
     }
 
-    /** A new engine over the same services, as after a restart of liminal. */
+    /**
+     * A new engine over the same services, as after a restart of liminal. As in the app, the followers of any but the
+     * first have heard nothing for a moment.
+     */
     SessionEngine engine() {
-        return new SessionEngine(ports, (userId, title, body) -> {
+        Instant listening = engine == null ? Instant.MIN : sim.clock.instant().plus(FIRST_SNAPSHOT);
+        var followed = ports.followed();
+        SessionPorts restarted = new SessionPorts(ports.sonos(), ports.hue(),
+            service -> sim.clock.instant().isBefore(listening)
+                ? new FollowedState(null, Map.of()) : followed.apply(service),
+            ports.clock(), ports.nanos(), ports.pause(), ports.spawner());
+        return new SessionEngine(restarted, (userId, title, body) -> {
             alerts.add(title);
             bodies.add(userId + " " + body);
         }, new SessionObserver() {

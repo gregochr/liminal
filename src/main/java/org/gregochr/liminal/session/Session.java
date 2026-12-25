@@ -4,9 +4,11 @@ import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
@@ -174,6 +176,13 @@ final class Session {
 
     Note note(String what) {
         return notes.getOrDefault(what, Note.NONE);
+    }
+
+    /** What is kept of the room whose saved fade is the newest: a nudge, or a move to another room, starts it anew. */
+    Optional<Note> musicFade() {
+        return plan.rooms().stream().map(room -> note(SessionState.music(room)))
+            .filter(note -> note.ramp() != null && note.ramp().startAt() != null)
+            .max(Comparator.comparing(note -> note.ramp().startAt()));
     }
 
     /** Keeps what was seen of a fade on a room or light, saving it if it is new. */
