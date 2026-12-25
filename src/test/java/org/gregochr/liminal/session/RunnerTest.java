@@ -136,4 +136,45 @@ class RunnerTest extends Bench {
         assertThat(applied("pause")).isNotEmpty();
         assertThat(session.state().running()).isFalse();
     }
+
+    @Test
+    void aWakeThatCannotBeSavedIsNotSaidToBeASleepStillTrying() {
+        hangingSave(Duration.ofMinutes(5));
+
+        start(waker(wake()), true);
+        seconds(90);
+
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
+    void aSleepSavedPromptlyOrSilencedIsNotSaidToBeStillTrying() {
+        start(sleeper(), true);
+        seconds(90);
+
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
+    void aWakeHaltedBeforeItsSaveReturnsStartsNothing() {
+        hangingSave(Duration.ofSeconds(5));
+        Session session = start(waker(wake()), true);
+        sim.runNow();
+
+        session.halt().stop();
+        seconds(30);
+
+        assertThat(sonos.sent).isEmpty();
+    }
+
+    @Test
+    void aPartOfAnAbandonedSessionIsNotRecordedAsOverSoThatARestartRunsIt() {
+        Session session = start(sleeper(), false);
+        seconds(5);
+
+        session.abandon();
+        minutes(1);
+
+        assertThat(session.settled("music")).isFalse();
+    }
 }

@@ -216,6 +216,18 @@ class UnitsTest extends Bench {
             .isEqualTo(person);
     }
 
+    @Test
+    void aPersonsPauseOfTheCoordinatorCountsForARoomThatFollowsIt() {
+        sonos.playing("radio_one", 10, "bed1", "lounge");
+        seconds(5);
+        var asked = sim.clock.instant();
+        sonos.other("rooms/bed1", "pause", FakeApi.JSON.createObjectNode());
+        seconds(1);
+        ServiceState state = ports.sonos().state().orElseThrow();
+
+        assertThat(Persons.since(ports.sonos(), state, List.of("lounge"), asked.minusSeconds(1))).isTrue();
+    }
+
     // Calls
 
     private Calls calls(Session session) {

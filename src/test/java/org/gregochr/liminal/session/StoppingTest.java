@@ -9,6 +9,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -217,7 +218,6 @@ class StoppingTest extends Bench {
         sonos.room("lounge").online = false;
 
         stop(session, Stopping.Mode.LIVE);
-        seconds(5);
 
         assertThat(heard).containsExactly(StopOutcome.QUIET);
     }
@@ -358,5 +358,134 @@ class StoppingTest extends Bench {
         sim.runNow();
 
         assertThat(hue.done).containsExactly("off " + LAMPS);
+    }
+
+    @Test
+    void aStopThatPausesARoomForgetsThatItWasLeftOver() {
+        Session session = sounding();
+        session.keep(SavedSession::getLeftOver, SavedSession::setLeftOver, ROOM + "=x", true);
+
+        stop(session, Stopping.Mode.LIVE);
+        seconds(10);
+
+        assertThat(session.saved(SavedSession::getLeftOver)).isEmpty();
+    }
+
+    @Test
+    void aLeftOverRoomThatIsPausedOnAStoppedSessionIsNotSaidToHaveLanded() {
+        Session session = sounding();
+
+        stop(session, ROOM, Stopping.Mode.LEFTOVER, null);
+        seconds(10);
+
+        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(landed(session)).isEmpty();
+    }
+
+    @Test
+    void aQuietingOfASessionNobodyStoppedIsNotRecorded() {
+        Session session = sounding();
+        session.ask(Map.of(ROOM, new Stops.Reason(Stopping.Mode.LIVE, null)));
+        new Stopping(session).work(ROOM, heard::add);
+        seconds(10);
+
+        assertThat(applied("pause")).containsExactly("pause lounge");
+        assertThat(landed(session)).isNullOrEmpty();
+    }
+
+    @Test
+    void aSilentRoomNeverSentAPlayIsQuietAtOnceEvenWithACommandStillToRun() {
+        Session session = session(SessionId.sleep(USER, NOW), sleep(List.of("lounge"), List.of()));
+        sonos.slow("/favourites/radio_one", 30);
+        sim.spawn("another", () -> ports.sonos().playFavourite("lounge", "radio_one", null, null));
+        sim.runNow();
+
+        stop(session, Stopping.Mode.LIVE);
+
+        assertThat(heard).containsExactly(StopOutcome.QUIET);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LIVE, true", "LATE, false"})
+    void soundWithNoNameIsLeftWhereNamesAreListedOrTheSessionIsOver(Stopping.Mode mode, boolean listsNames) {
+        Session session = sounding();
+        sonos.room("lounge").favourite = null;
+        if (!listsNames) {
+            sonos.favouritesFrom = Instant.MAX;
+        }
+
+        stop(session, mode);
+        seconds(10);
+
+        assertThat(sonos.sent).isEmpty();
+        session.quiet().stop();
+    }
+
+    @Test
+    void anotherSessionsFadeOnARoomDoesNotMakeItsSoundOurs() {
+        Session session = sounding();
+        sonos.room("lounge").favourite = null;
+        ports.sonos().startRamp("lounge", new org.gregochr.liminal.homecontrol.RampRequest(WAKE_KEY, "linear",
+            null, BigDecimal.ZERO, null, null, 600_000, null, true));
+        seconds(2);
+
+        stop(session, Stopping.Mode.LATE);
+        seconds(10);
+
+        assertThat(applied("pause")).isEmpty();
+        session.quiet().stop();
+    }
+
+    @Test
+    void aPersonsEarlierPauseDoesNotSpareALeftOverRoomThatNobodyPressedStopFor() {
+        Session session = sounding();
+        sonos.other(LOUNGE, "pause", FakeApi.JSON.createObjectNode());
+        seconds(1);
+        sonos.playing("radio_one", 20, "lounge");
+        session.stop(Map.of(ROOM, new Stops.Reason(Stopping.Mode.LEFTOVER, null)));
+        new Stopping(session).work(ROOM, heard::add);
+        seconds(10);
+
+        assertThat(applied("pause")).contains("pause lounge");
+        assertThat(heard).doesNotContain(StopOutcome.OTHER_MUSIC);
+    }
+
+    @Test
+    void aPausedRoomWithACommandStillToRunIsNotSaidToHaveBeenQuietAlready() {
+        sonos.playing("radio_one", 20, "lounge");
+        // Never sent a play, so a command still to run there does not make its silence uncertain.
+        Session session = session(SessionId.sleep(USER, NOW), sleep(List.of("lounge"), List.of()));
+
+        stop(session, Stopping.Mode.LIVE);
+        sonos.slow("/volume", 30);
+        sim.spawn("another", () -> ports.sonos().setVolume("lounge", 20));
+        seconds(60);
+
+        assertThat(heard).isNotEmpty().doesNotContain(StopOutcome.QUIET);
+        assertThat(sim.alive()).isEmpty();
+    }
+
+    @Test
+    void anOffThatFailedIsSentAgainThoughTheLightHasSinceBeenTurnedUp() {
+        Session session = session(List.of("lounge"));
+        hue.groups.get(LAMPS).brightness = BigDecimal.valueOf(30);
+        hue.fail("/off", FakeApi.Fault.FAILS, 1);
+
+        darken(session);
+        hue.groups.get(LAMPS).brightness = BigDecimal.valueOf(80);
+        seconds(20);
+
+        assertThat(hue.done).containsExactly("off " + LAMPS);
+    }
+
+    @Test
+    void aDroppedSessionSendsNoStopOfItsOwn() {
+        Session session = sounding();
+        session.change(SessionState::drop);
+
+        stop(session, Stopping.Mode.LIVE);
+        seconds(5);
+
+        assertThat(sonos.sent).isEmpty();
     }
 }

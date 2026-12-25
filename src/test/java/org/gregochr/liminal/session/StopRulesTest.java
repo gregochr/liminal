@@ -242,4 +242,40 @@ class StopRulesTest extends EngineFixture {
         assertThat(applied("pause")).containsExactly("pause lounge");
         assertThat(alerts).isEmpty();
     }
+
+    @Test
+    void aSecondPressWhileTheFirstIsStillTryingIsToldItIsStopping() {
+        startSleep(sleep(ONE, List.of()));
+        minutes(1);
+        sonos.fail("/pause", FakeApi.Fault.OFFLINE, 1000);
+        engine.stopSleep(USER);
+        seconds(5);
+
+        assertThat(stopSleep()).isEqualTo(StopOutcome.STOPPING);
+    }
+
+    @Test
+    void aStopLeavesARoomItNeverSentAPlayAlone() {
+        sonos.room("bed1").online = false;
+        startWake(wake(List.of("lounge", "bed1"), List.of(), 10, 40, 20));
+        minutes(1);
+        sonos.room("bed1").online = true;
+        sonos.playing("radio_one", 20, "bed1");
+        engine.stopWake(ALARM);
+        seconds(10);
+
+        assertThat(applied("pause")).containsExactly("pause lounge");
+    }
+
+    @Test
+    void aRegroupedRoomIsWhatIsSaidThoughAnotherIsOnlyQuiet() {
+        startWake(wake(List.of("lounge", "bed1"), List.of(), 10, 40, 20));
+        minutes(30);
+        sonos.group("lounge", "study");
+        sonos.room("lounge").playback = "PLAYING";
+        sonos.group("bed1");
+        sonos.room("bed1").playback = "PAUSED";
+
+        assertThat(stopWake(10)).isEqualTo(StopOutcome.REGROUPED);
+    }
 }

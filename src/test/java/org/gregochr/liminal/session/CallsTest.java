@@ -130,4 +130,45 @@ class CallsTest extends Bench {
 
         assertThat(done).containsExactly("sent");
     }
+
+    @Test
+    void aCallThatMayNotBeMadeLeavesNothingMarkedAsOut() {
+        session.change(SessionState::drop);
+
+        sim.spawn("stop", () -> new Calls(session).stopping(LOUNGE_MUSIC, () -> new CommandResult.Done("c")));
+        sim.runNow();
+
+        assertThat(session.state().calls(LOUNGE_MUSIC)).isEmpty();
+    }
+
+    @Test
+    void anOlderCallThatHasHadTheWholeHandoverIsNotWaitedForAgain() {
+        Session older = sleeper();
+        older.change(now -> now.calling(Set.of(LOUNGE_MUSIC), new StopSignal()));
+        session.predecessors().add(older);
+        List<Long> took = new ArrayList<>();
+        sim.spawn("hand over", () -> {
+            for (int time = 0; time < 2; time++) {
+                var before = sim.clock.instant();
+                new Calls(session).handOver(Set.of(LOUNGE_MUSIC));
+                took.add(Duration.between(before, sim.clock.instant()).toSeconds());
+            }
+        });
+        sim.run(Duration.ofMinutes(5));
+
+        assertThat(took.get(0)).isPositive();
+        assertThat(took.get(1)).isZero();
+    }
+
+    @Test
+    void theLatestSessionThatLeftARoomBehindIsTheOneWaitedFor() {
+        Session first = sleeper();
+        Session second = sleeper();
+
+        Stops stops = Stops.NONE
+            .asked(java.util.Map.of("sonos:lounge", new Stops.Reason(Stopping.Mode.LEFTOVER, first)))
+            .asked(java.util.Map.of("sonos:lounge", new Stops.Reason(Stopping.Mode.LEFTOVER, second)));
+
+        assertThat(stops.working().get("sonos:lounge").newer()).isSameAs(second);
+    }
 }
