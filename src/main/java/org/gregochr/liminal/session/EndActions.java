@@ -51,7 +51,7 @@ final class EndActions {
                 return;
             }
             if (calls.since(since).compareTo(limit) >= 0) {
-                session.alert("Fade did not finish", "liminal could not finish the fade of the music.");
+                session.alertMusic("Fade did not finish", "liminal could not finish the fade of the music.");
                 return;
             }
             if (!calls.rest(Fade.RETRY)) {

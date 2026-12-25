@@ -103,8 +103,16 @@ public final class WakeRuns {
     private synchronized void failed(Firing firing) {
         // Out of the way first: whatever becomes of the telling, the alarm can be fired again.
         done(firing);
+        tell(firing, "Alarm failed", "liminal could not start your alarm.");
+    }
+
+    /**
+     * The one way a firing tells its user anything. It holds the lock a stop takes, so nothing is sent once a stop,
+     * snooze or newer firing has cancelled this one, however long was waited before.
+     */
+    private synchronized void tell(Firing firing, String title, String body) {
         if (!firing.cancelled().stopped()) {
-            context.alert(firing.userId(), "Alarm failed", "liminal could not start your alarm.");
+            context.alert(firing.userId(), title, body);
         }
     }
 
@@ -129,7 +137,7 @@ public final class WakeRuns {
         Boolean added = ask("missed " + firing.alarmId(), () -> context.store().add(record),
             "A missed alarm could not be saved").within(context.ports().pause());
         if (!Boolean.FALSE.equals(added)) {
-            context.alert(firing.userId(), "Alarm missed", "Your alarm was missed.");
+            tell(firing, "Alarm missed", "Your alarm was missed.");
         }
         done(firing);
     }
@@ -193,7 +201,7 @@ public final class WakeRuns {
     private boolean stillTrying(Firing firing, Instant since) {
         boolean due = Duration.between(since, context.ports().tick()).compareTo(TRYING) >= 0;
         if (due) {
-            context.alert(firing.userId(), "Wake-up still trying", "liminal cannot read your alarm yet.");
+            tell(firing, "Wake-up still trying", "liminal cannot read your alarm yet.");
         }
         return due;
     }
@@ -216,7 +224,7 @@ public final class WakeRuns {
     }
 
     private synchronized void give(Firing firing, String why) {
-        context.alert(firing.userId(), "Alarm failed", why);
+        tell(firing, "Alarm failed", why);
         done(firing);
     }
 

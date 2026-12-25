@@ -242,6 +242,23 @@ final class Session {
         }
     }
 
+    /**
+     * An alert about the music, after a wait: a newer session may meanwhile have taken every room, leaving this one
+     * only its lights, and then there is nothing of its music to tell of.
+     */
+    void alertMusic(String title, String body) {
+        if (!roomsHeld().isEmpty()) {
+            alert(title, body);
+        }
+    }
+
+    /** An alert about one room or light, after a wait: none if a newer session has taken it meanwhile. */
+    void alertAbout(String name, String title, String body) {
+        if (state.get().owns(name)) {
+            alert(title, body);
+        }
+    }
+
     /** Tells the user, once, that something could not be stopped, however many find that. */
     /** Says that something could not be quietened, once for each press and each reason. */
     void couldNotStop(String reason, String what) {
