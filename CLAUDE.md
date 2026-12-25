@@ -260,7 +260,7 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
   (`EndToEndIT`), and the Quartz store over a restart, on H2 (`SchedulingRestartIT`) and on the PostgreSQL that compose
   runs (`PostgresSchedulingIT`, which needs Docker).
 - **Consumer pacts** (`HueServicePactTest`, `SonosServicePactTest`) write `pacts/external`, which home-control verifies.
-- Measured 2026-12-25, all passing: 2243 unit, 70 integration and 378 frontend tests (Vitest).
+- Measured 2026-12-25, all passing: 1803 unit, 71 integration and 379 frontend tests (Vitest).
 - **Coverage gate**: see "Coverage thresholds" below. **Raise the gates, never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly: `org.gregochr.liminal.service`
   with the default mutators and a **mutation threshold of 70**, and `org.gregochr.liminal.homecontrol` and each part
@@ -323,8 +323,8 @@ Two rules run in `verify` (`pom.xml`, the `check` execution):
 
 The per-class rule was added on 2026-12-15, **frozen at the lowest class of that day**, which has since been deleted.
 The standard is **95% lines / 90% branches per class**; the floor is ratcheted up towards it and is never lowered.
-Measured 2026-12-25 without the excluded classes: 99.0% lines, 95.1% branches, and
-13 of 198 classes below the standard. Re-measure with `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
+Measured 2026-12-25 without the excluded classes: 99.2% lines, 97.6% branches, and
+10 of 202 classes below the standard. Re-measure with `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
 
 `pom.xml` lists what is excluded: the main class, `model`, `repository`, and also every controller, `SecurityConfig` and
 `VapidProperties`. That second group predates the uplift: it is to be removed, with tests, and never added to.
