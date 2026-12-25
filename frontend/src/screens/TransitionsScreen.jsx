@@ -24,6 +24,8 @@ export default function TransitionsScreen({ live, config, alarmList, actions }) 
   const { busy } = actions;
   const { state, down } = live;
   const wakes = state?.wakes ?? [];
+  // A wake can outlive its alarm, deleted while ringing, and the list may not have loaded: ask for both.
+  const stoppable = [...new Set([...alarmList.map(a => a.id), ...wakes.map(wake => wake.alarmId)])];
   const snoozes = state?.snoozes ?? [];
 
   const nameOf = (id) => {
@@ -52,7 +54,7 @@ export default function TransitionsScreen({ live, config, alarmList, actions }) 
             type="button"
             className="btn btn-danger btn-wide"
             disabled={busy.has('stop-all')}
-            onClick={() => actions.stopEverything(alarmList.map(a => a.id))}
+            onClick={() => actions.stopEverything(stoppable)}
           >Stop everything</button>
         </div>
       )}
