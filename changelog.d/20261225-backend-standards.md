@@ -8,3 +8,6 @@ Three bugs came out of it. An alarm whose start failed with an error, rather tha
 and was not cleaned up after. Registration with a missing or too long field answered 503 or an internal message; it now
 says what is wrong with each field, and a sign-in with a field missing answers like any other wrong sign-in. The H2
 console's path is refused under the prod profile instead of being let through to a console that is switched off.
+
+Creating and changing an alarm now read the request into `AlarmRequest`, which holds only what a person may choose,
+instead of into the stored entity. Requests are answered as before.
