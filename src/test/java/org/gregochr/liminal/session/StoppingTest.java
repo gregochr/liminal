@@ -170,6 +170,8 @@ class StoppingTest extends Bench {
         minutes(3);
 
         assertThat(alerts).hasSize(starting ? 0 : 1);
+        // No engine knows this session: nothing else would end its wait.
+        session.quiet().stop();
     }
 
     @ParameterizedTest
