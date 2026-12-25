@@ -7,7 +7,6 @@ import org.gregochr.liminal.service.UserNews;
 import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -87,7 +86,16 @@ public class AlarmFiring {
         } catch (RuntimeException e) {
             log.error("A wake could not be started — alarmId={}", firing.alarmId(), e);
             notifications.alert(firing.userId(), "Alarm failed", "liminal could not start your alarm.");
+        } finally {
+            settle(firing);
         }
+    }
+
+    /**
+     * Retires a one-off, and lets the firing go whatever fails: one left in flight would never be looked at by the
+     * schedule check again.
+     */
+    private void settle(Due firing) {
         try {
             locks.run(firing.alarmId(), () -> finished(firing));
         } catch (AlarmBusyException e) {
@@ -95,7 +103,10 @@ public class AlarmFiring {
             if (!firing.snooze()) {
                 ledger.owe(firing.alarmId(), firing.due());
             }
+        } finally {
             ledger.ended(firing.userId(), firing.alarmId());
+            // A one-off may be off now, and a snooze gone.
+            news.changed(firing.userId());
         }
     }
 
@@ -112,9 +123,6 @@ public class AlarmFiring {
         if (!firing.snooze()) {
             oneOffs.retire(firing.alarmId(), firing.due());
         }
-        ledger.ended(firing.userId(), firing.alarmId());
-        // A one-off may be off now, and a snooze gone.
-        news.changed(firing.userId());
     }
 
     private CompletableFuture<FiringResult> begin(Due firing) {
@@ -152,8 +160,9 @@ public class AlarmFiring {
     private boolean snoozeStands(Due firing) {
         try {
             return store.get(() -> schedule.snoozeStands(firing.alarmId(), firing.mark()));
-        } catch (QueryTimeoutException e) {
-            log.warn("A snooze could not be looked up as it fired; it rings — alarmId={}", firing.alarmId());
+        } catch (RuntimeException e) {
+            log.warn("A snooze could not be looked up as it fired; it rings — alarmId={}: {}", firing.alarmId(),
+                e.getClass().getSimpleName());
             return true;
         }
     }

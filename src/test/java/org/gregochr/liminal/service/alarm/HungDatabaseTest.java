@@ -14,6 +14,7 @@ import org.gregochr.liminal.support.FakeEngine;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.quartz.SchedulerException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -152,6 +153,16 @@ class HungDatabaseTest {
         rangForItsOwner();
         // It is the snooze ringing: there is none waiting for it to replace.
         verify(schedule, never()).cancelSnoozeSetBy(1, 4, NOW);
+    }
+
+    @Test
+    void aSnoozeWhoseLookupFailsRings() throws Exception {
+        when(schedule.snoozeStands(1, "mark")).thenThrow(new ScheduleException(new SchedulerException("down")));
+        when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
+
+        finishes(() -> firing.run(due(true)));
+
+        rangForItsOwner();
     }
 
     @Test

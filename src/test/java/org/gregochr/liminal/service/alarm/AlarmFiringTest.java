@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.support.FakeEngine;
@@ -31,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -280,6 +283,25 @@ class AlarmFiringTest {
         firing.run(due(TODAY, false));
 
         verify(notifications).alert(9L, "Alarm failed", "liminal could not start your alarm.");
+    }
+
+    @Test
+    void aFiringIsLetGoThoughEvenItsFailureCannotBeTold() {
+        // Unreadable, so it rings for the user the job carries.
+        when(alarms.findById(1L)).thenThrow(new IllegalStateException("down"));
+        Engine broken = mock(Engine.class);
+        when(broken.fire(1, 9, NOW)).thenThrow(new IllegalStateException("no engine"));
+        doThrow(new IllegalStateException("no push")).when(notifications)
+            .alert(9, "Alarm failed", "liminal could not start your alarm.");
+        AlarmTimes times = AlarmTimesTest.times("UTC");
+        AlarmFiring failing = new AlarmFiring(alarms, schedule, times, locks, ledger,
+            new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class), bound), broken, notifications,
+            Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
+
+        assertThatThrownBy(() -> failing.run(new AlarmFiring.Due(1, 9, NOW, false, null)))
+            .hasMessage("no push");
+
+        assertThat(ledger.inFlight(1)).isFalse();
     }
 
     @Test

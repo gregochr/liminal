@@ -41,6 +41,7 @@ class ScheduleCheckTest {
     private static final LocalTime DISABLED_AT = LocalTime.of(7, 0);
     private final AlarmRepository alarms = mock(AlarmRepository.class);
     private final FiringLedger ledger = new FiringLedger();
+    private final java.util.List<Long> told = new java.util.ArrayList<>();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private ScheduleCheck check;
@@ -53,7 +54,7 @@ class ScheduleCheckTest {
         schedule = new AlarmSchedule(quartz, times, manager);
         check = new ScheduleCheck(alarms, schedule, new AlarmLocks(), ledger,
             new OneOffs(alarms, times, ledger, manager, TestBounds.generous()), new MutableClock(),
-            TestBounds.generous(), userId -> { });
+            TestBounds.generous(), told::add);
     }
 
     @AfterEach
@@ -189,12 +190,15 @@ class ScheduleCheckTest {
             });
 
         check.run();
+        // Still on, so there is nothing new to show.
+        assertThat(told).isEmpty();
         assertThat(trigger(1)).isNull();
         assertThat(ledger.owed(1)).isPresent();
         check.run();
 
         assertThat(ledger.owed(1)).isEmpty();
         assertThat(trigger(1)).isNull();
+        assertThat(told).containsExactly(once.getUser().getId());
     }
 
     @Test

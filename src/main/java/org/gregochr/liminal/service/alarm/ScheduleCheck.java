@@ -7,6 +7,7 @@ import org.gregochr.liminal.service.UserNews;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -110,6 +111,17 @@ public class ScheduleCheck {
 
     /** A one-off that has rung and is still on is switched off, not scheduled and rung again. */
     private boolean settled(long id) {
-        return ledger.owed(id).map(due -> oneOffs.retire(id, due)).orElse(true);
+        return ledger.owed(id).map(due -> retired(id, due)).orElse(true);
+    }
+
+    /** As {@link #settled}, and the screens of its owner are told once it is off. */
+    private boolean retired(long id, Instant due) {
+        // Read first: once it is switched off the debt is paid, and this is not looked at again.
+        Optional<Alarm> before = store.get(() -> alarms.findById(id));
+        boolean off = oneOffs.retire(id, due);
+        if (off) {
+            before.ifPresent(alarm -> news.changed(alarm.getUser().getId()));
+        }
+        return off;
     }
 }
