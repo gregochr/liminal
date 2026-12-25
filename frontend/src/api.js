@@ -156,5 +156,5 @@ export const events = {
 
 // Health
 export const health = {
-  check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error').catch(() => 'error'),
+  check: () => fetch('/actuator/health').then(r => r.ok ? 'ok' : 'error'),
 };

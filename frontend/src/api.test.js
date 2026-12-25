@@ -244,10 +244,15 @@ describe('api answers', () => {
   it.each([
     [() => Promise.resolve({ ok: true }), 'ok'],
     [() => Promise.resolve({ ok: false }), 'error'],
-    [() => Promise.reject(new Error('down')), 'error'],
   ])('reports health (%#)', async (answer, expected) => {
     vi.stubGlobal('fetch', vi.fn(answer))
 
     await expect(health.check()).resolves.toBe(expected)
+  })
+
+  it('leaves a server that is not there to the caller', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    await expect(health.check()).rejects.toThrow('Failed to fetch')
   })
 })

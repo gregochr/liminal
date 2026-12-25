@@ -388,6 +388,13 @@ describe('SettingsScreen: saving', () => {
     expect(await screen.findByRole('button', { name: `Health Check (chris): ${words}` })).toBeInTheDocument()
   })
 
+  it('says not reachable when the server is not there', async () => {
+    health.check.mockRejectedValue(new TypeError('Failed to fetch'))
+    await show()
+
+    expect(await screen.findByRole('button', { name: 'Health Check (chris): not reachable' })).toBeInTheDocument()
+  })
+
   it('says in words that it is checking', async () => {
     health.check.mockReturnValue(new Promise(() => {}))
     await show()

@@ -17,10 +17,10 @@ function HealthPill({ username }) {
 
   useEffect(() => {
     let cancelled = false;
-    // check() resolves to 'error' rather than rejecting.
-    healthApi.check().then((result) => {
+    const show = (result) => {
       if (!cancelled) setStatus(result);
-    });
+    };
+    healthApi.check().then(show, () => show('error'));
     return () => { cancelled = true; };
   }, [attempt]);
 
