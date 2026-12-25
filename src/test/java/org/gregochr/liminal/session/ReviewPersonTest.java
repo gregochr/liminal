@@ -132,16 +132,18 @@ class ReviewPersonTest extends EngineFixture {
     }
 
     @Test
-    void musicLostAfterTheFadeComesBackAtTheTarget() {
+    void musicLostAfterTheFadeComesBackAsItWasLastHeard() {
         startWake(lounge(10, 40, 1));
         minutes(3);
         sonos.room("lounge").volume = 10;
+        minutes(1);
         sonos.room("lounge").playback = "STOPPED";
 
         minutes(2);
 
+        // What a person turned it down to is kept.
         assertThat(applied("play")).hasSize(2);
-        assertThat(sonos.room("lounge").volume).isEqualTo(40);
+        assertThat(sonos.room("lounge").volume).isEqualTo(10);
     }
 
     @Test

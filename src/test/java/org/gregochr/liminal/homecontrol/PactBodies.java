@@ -225,14 +225,15 @@ final class PactBodies {
                 .header("X-Client-Id", CLIENT))
             .willRespondWith(response -> response.status(200)
                 .header("Content-Type", new RegexpMatcher(JSON_CONTENT_TYPE, "application/json"))
-                .body(LambdaDsl.newJsonBody(body -> body.minArrayLike("commands", 1, command -> {
+                // One entry must be so: a client's name is optional, so not every command listed has one.
+                .body(LambdaDsl.newJsonBody(body -> body.arrayContaining("commands", array -> array.object(command -> {
                     command.stringMatcher("commandId", UUID_REGEX, COMMAND_ID);
                     command.stringValue("command", "pause");
                     command.stringValue("status", "succeeded");
                     command.stringValue("resource", resource);
                     command.stringType("clientId", "deck");
                     command.stringMatcher("finishedAt", "\\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z", FINISHED_AT);
-                })).build())));
+                }))).build())));
     }
 
     /**

@@ -86,7 +86,7 @@ final class Lights {
                 finish();
                 return;
             }
-            if (!calls.rest(Fade.TICK)) {
+            if (!calls.rest(Fade.EVERY)) {
                 return;
             }
         }
