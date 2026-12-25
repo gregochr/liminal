@@ -325,6 +325,27 @@ class CalledOffTest {
     }
 
     @Test
+    void aSnoozePressedOnceTheWakeIsThereSurvivesTheFiringThatMadeIt() {
+        stored();
+        // In the schedule by the time the firing looks, and set after the engine was handed the firing.
+        schedule.snooze(1, 4, TOMORROW, NOW.plusSeconds(1));
+
+        assertThat(rings(alarmDue(FELL_DUE))).isTrue();
+
+        assertThat(schedule.snoozedUntil(1)).contains(TOMORROW);
+    }
+
+    @Test
+    void aSnoozeStillWaitingAsTheAlarmFiresIsReplacedByIt() {
+        stored();
+        schedule.snooze(1, 4, TOMORROW, NOW.minusSeconds(1));
+
+        assertThat(rings(alarmDue(FELL_DUE))).isTrue();
+
+        assertThat(schedule.snoozedUntil(1)).isEmpty();
+    }
+
+    @Test
     void whatIsTooOldToMatterIsForgotten() {
         ledger.callOff(4, 1, NOW);
         ledger.rang(4, 1, NOW);

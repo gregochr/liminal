@@ -148,7 +148,7 @@ final class Fade {
     void tellIfUnposted(Duration limit, String body) {
         if (!toldUnposted && pendingSince != null && calls.since(pendingSince).compareTo(limit) >= 0) {
             toldUnposted = true;
-            session.alert("Fade did not start", body);
+            session.alertAbout(target.name(), "Fade did not start", body);
         }
     }
 
@@ -282,10 +282,11 @@ final class Fade {
             target.followed().get().epoch()));
         if (ramp.failures() >= TELL_AFTER && !struggling) {
             struggling = true;
-            session.alert("Fade struggling", "liminal is having trouble fading " + target.what() + ".");
+            session.alertAbout(target.name(), "Fade struggling",
+                "liminal is having trouble fading " + target.what() + ".");
         } else if (ramp.failures() == 0 && struggling) {
             struggling = false;
-            session.alert("Fade recovered", "liminal is fading " + target.what() + " again.");
+            session.alertAbout(target.name(), "Fade recovered", "liminal is fading " + target.what() + " again.");
         }
     }
 

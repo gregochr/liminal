@@ -192,23 +192,24 @@ public class AlarmFiring {
         // Before the hand-over: a stop that lands late then knows to leave this one be.
         ledger.rang(userId, firing.alarmId(), firing.due());
         log.info("Alarm fired — alarmId={}, due={}, snooze={}", firing.alarmId(), firing.due(), firing.snooze());
+        // Taken before the hand-over: what a person snoozes once the wake is there is not the snooze it replaces.
+        Instant handOver = clock.instant();
         CompletableFuture<FiringResult> fired = engine.fire(firing.alarmId(), userId, firing.due());
         if (calledOff(firing)) {
             engine.stopWake(userId, firing.alarmId());
         }
-        cancelWaitingSnooze(firing);
+        cancelWaitingSnooze(firing, userId, handOver);
         return fired;
     }
 
     /** A firing replaces a snooze still waiting. A snooze that is itself ringing is not waiting. */
-    private void cancelWaitingSnooze(Due firing) {
+    private void cancelWaitingSnooze(Due firing, long userId, Instant handOver) {
         if (firing.snooze()) {
             return;
         }
         long alarmId = firing.alarmId();
         try {
-            store.get(() -> schedule.snoozeMark(alarmId))
-                .ifPresent(mark -> store.run(() -> schedule.cancelSnooze(alarmId, mark)));
+            store.get(() -> schedule.cancelSnoozeSetBy(alarmId, userId, handOver));
         } catch (RuntimeException e) {
             log.warn("A pending snooze could not be cancelled — alarmId={}: {}", alarmId,
                 e.getClass().getSimpleName());

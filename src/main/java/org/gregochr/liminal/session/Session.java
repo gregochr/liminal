@@ -257,6 +257,27 @@ final class Session {
         }
     }
 
+    /**
+     * An alert about the music, after a wait: a newer session may meanwhile have taken every room, leaving this one
+     * only its lights, and then there is nothing of its music to tell of.
+     *
+     * @return whether it still had music to tell of
+     */
+    boolean alertMusic(String title, String body) {
+        boolean has = !roomsHeld().isEmpty();
+        if (has) {
+            alert(title, body);
+        }
+        return has;
+    }
+
+    /** An alert about one room or light, after a wait: none if a newer session has taken it meanwhile. */
+    void alertAbout(String name, String title, String body) {
+        if (state.get().owns(name)) {
+            alert(title, body);
+        }
+    }
+
     /** Says that something could not be quietened: to the screens, and once for each press and reason by push. */
     void couldNotStop(String reason, String what, String target) {
         if (unstopped.add(target)) {

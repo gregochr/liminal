@@ -389,7 +389,8 @@ abstract class SchedulingStoreContract {
             assertThat(firing.alarmId()).isEqualTo(id);
             assertThat(firing.userId()).isEqualTo(userId);
             assertThat(firing.due()).isEqualTo(lastDue);
-            second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1), lastDue);
+            second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1),
+                Instant.now());
             assertThat(nextFiring(second).due()).isEqualTo(lastDue.plusSeconds(1));
             assertThat(trigger(second, id).getNextFireTime()).isAfter(new Date());
         }

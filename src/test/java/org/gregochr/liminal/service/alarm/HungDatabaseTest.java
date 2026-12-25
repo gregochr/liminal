@@ -151,13 +151,13 @@ class HungDatabaseTest {
 
         rangForItsOwner();
         // It is the snooze ringing: there is none waiting for it to replace.
-        verify(schedule, never()).snoozeMark(1);
+        verify(schedule, never()).cancelSnoozeSetBy(1, 4, NOW);
     }
 
     @Test
     void theEngineIsHandedAFiringBeforeTheWaitingSnoozeIsLookedFor() throws Exception {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
-        when(schedule.snoozeMark(1)).thenAnswer(call -> held(Optional.empty()));
+        when(schedule.cancelSnoozeSetBy(1, 4, NOW)).thenAnswer(call -> held(false));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
 
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
@@ -171,11 +171,10 @@ class HungDatabaseTest {
     @Test
     void onlyTheSnoozeThatWasWaitingIsCancelled() {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
-        when(schedule.snoozeMark(1)).thenReturn(Optional.of("waiting"));
 
         firing.run(due(false));
 
-        verify(schedule).cancelSnooze(1, "waiting");
+        verify(schedule).cancelSnoozeSetBy(1, 4, NOW);
         verifyNoInteractions(notifications);
     }
 
