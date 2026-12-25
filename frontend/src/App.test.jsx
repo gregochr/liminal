@@ -245,7 +245,7 @@ describe('App: odd answers', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mon' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(4))
     expect(screen.getByText('No alarms yet. Tap + to add one.')).toBeInTheDocument()
   })
 
@@ -269,19 +269,19 @@ describe('App: a one-off that has rung', () => {
     alarms.list.mockResolvedValue([oneOff(true)])
     await connected()
     await nav(/Alarms/)
-    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(3))
     expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).toBeChecked()
 
     alarms.list.mockResolvedValue([oneOff(false)])
     emit('state', wakes(7))
 
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).not.toBeChecked())
-    expect(alarms.list).toHaveBeenCalledTimes(3)
+    expect(alarms.list).toHaveBeenCalledTimes(4)
     emit('state', wakes(7))
     emit('state', wakes(9, 7))
     emit('state', wakes(7, 9))
     emit('state', wakes())
-    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(5))
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(6))
   })
 })
 
@@ -563,5 +563,73 @@ describe('App: a stop that gave up', () => {
 
     expect(screen.getByText('Something needs your attention, so check Settings.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start sleep' })).toBeInTheDocument()
+  })
+})
+
+describe('App: the alarm list keeps up with what the server switches off', () => {
+  const rung = [fixtures.alarm({ enabled: false })]
+  const wake = (phase) => ({ alarmId: 7, ...fixtures.session({ phase, targetVolume: 60 }) })
+  const readAgain = () => waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(3))
+
+  async function settled() {
+    await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    alarms.list.mockResolvedValue(rung)
+  }
+
+  // A one-off retired late changes nothing in the state, so no event says so.
+  it('reads it when the alarms are opened, and shows the alarm switched off', async () => {
+    await settled()
+
+    await nav('Alarms')
+
+    await readAgain()
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked())
+  })
+
+  it('reads it when the page comes back into view', async () => {
+    await settled()
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+    await readAgain()
+  })
+
+  it('does not read it while the page is hidden', async () => {
+    await settled()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+
+    expect(alarms.list).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['a ringing alarm moves on', fixtures.liveState({ wakes: [wake('RUNNING')] }),
+      fixtures.liveState({ wakes: [wake('ENDED')] })],
+    ['a snooze goes', fixtures.liveState({ snoozes: [{ alarmId: 7, restartAt: '2026-12-25T07:09:00Z' }] }),
+      fixtures.liveState()],
+  ])('reads it when %s', async (_, before, after) => {
+    await connected(before)
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+
+    emit('state', after)
+
+    await readAgain()
+  })
+})
+
+describe('App: a lights-only session that a stop did not reach', () => {
+  const lights = fixtures.session({ phase: 'ENDED', volume: null, targetVolume: null })
+  const banners = [{ kind: 'STOP_FAILED', name: 'the Bedroom lights' }]
+
+  it.each([
+    ['sleep', { sleep: lights }, 'Stop sleep'],
+    ['wake', { wakes: [{ alarmId: 7, ...lights }] }, /Stop .*alarm/],
+  ])('is still listed with its Stop (%s)', async (_, over, name) => {
+    await connected(fixtures.liveState({ ...over, banners }))
+
+    expect(screen.getByRole('button', { name })).toBeEnabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Liminal could not stop the Bedroom lights.')
   })
 })

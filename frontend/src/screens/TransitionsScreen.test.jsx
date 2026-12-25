@@ -103,7 +103,7 @@ describe('TransitionsScreen: what is playing comes from state', () => {
     expect(screen.getByText('Sleep fade has finished', { selector: '.sleep-label' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '07:00 alarm' })).toHaveTextContent('Alarm fade has finished')
     expect(screen.getByRole('region', { name: '07:00 alarm' }))
-      .toHaveTextContent(`Fade ended at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if music is still playing`)
+      .toHaveTextContent(`Fade ended at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if anything is still on`)
     expect(screen.getByRole('button', { name: 'Start sleep' })).toBeEnabled()
   })
 

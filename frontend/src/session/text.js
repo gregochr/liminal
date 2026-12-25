@@ -39,7 +39,7 @@ function endText({ phase, endAt }) {
 
 /** Volume and end time of a session, leaving out what is not known yet. */
 export function sessionDetail(session) {
-  const stillPlaying = session.phase === 'ENDED' ? 'Stop is here if music is still playing' : null;
+  const stillPlaying = session.phase === 'ENDED' ? 'Stop is here if anything is still on' : null;
   return [volumeText(session), endText(session), stillPlaying].filter(Boolean).join(' \u00b7 ');
 }
 
