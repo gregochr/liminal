@@ -103,7 +103,7 @@ describe('TransitionsScreen: what is playing comes from state', () => {
     expect(screen.getByText('Sleep fade has finished', { selector: '.sleep-label' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '07:00 alarm' })).toHaveTextContent('Alarm fade has finished')
     expect(screen.getByRole('region', { name: '07:00 alarm' }))
-      .toHaveTextContent(`Fade finished at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if music is still playing`)
+      .toHaveTextContent(`Fade ended at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if music is still playing`)
     expect(screen.getByRole('button', { name: 'Start sleep' })).toBeEnabled()
   })
 
@@ -310,5 +310,21 @@ describe('TransitionsScreen: stop everything while live updates are off', () => 
     expect(alert).toHaveTextContent('Something may still be playing.')
     expect(within(alert).getByText("Couldn't stop everything")).toBeInTheDocument()
     expect(alarmsApi.stop).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('TransitionsScreen: a stop that gave up', () => {
+  const gaveUp = [{ kind: 'STOP_FAILED', name: 'Lounge' }]
+
+  it('keeps Stop on an ended session', () => {
+    show(liveState({ sleep: session({ phase: 'ENDED' }), banners: gaveUp }))
+
+    expect(screen.getByRole('button', { name: 'Stop sleep' })).toBeEnabled()
+  })
+
+  it('offers to stop everything when no card is left to press Stop on', () => {
+    show(liveState({ banners: gaveUp }))
+
+    expect(screen.getByRole('button', { name: 'Stop everything' })).toBeEnabled()
   })
 })

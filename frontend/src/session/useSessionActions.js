@@ -5,12 +5,15 @@ import { useNotify } from '../notify/useNotify.js';
 import { outcomeText, stopFailed } from './text.js';
 
 const NOTHING_FOUND = 'NO_SESSION';
+// A press alone does not clear the warning, so it needs an answer of its own.
+const SENT_AGAIN = 'Stop sent. The warning goes away when it works.';
 
 /**
  * The buttons of the Transitions screen. None of them changes what is shown as playing: that comes from
- * the live state. `notice` says what a stop did when the state will not.
+ * the live state. `notice` says what a stop did when the state will not. `stuck` is true while the server
+ * says a stop gave up.
  */
-export function useSessionActions() {
+export function useSessionActions(stuck = false) {
   const notify = useNotify();
   const { busy, run } = useBusy();
   const [notice, setNotice] = useState(null);
@@ -29,7 +32,7 @@ export function useSessionActions() {
     if (text && stopFailed(outcome)) {
       notify.actionFailed("Couldn't stop the music", new Error(outcome), { key: `${key}-outcome`, detail: text });
     } else {
-      setNotice(text);
+      setNotice(text ?? (stuck ? SENT_AGAIN : null));
     }
   };
 
@@ -58,12 +61,13 @@ export function useSessionActions() {
       return;
     }
     const found = outcomes.find(o => o !== NOTHING_FOUND) ?? NOTHING_FOUND;
-    setNotice(outcomeText(found) ?? 'Stopping.');
+    setNotice(outcomeText(found) ?? (stuck ? SENT_AGAIN : 'Stopping.'));
   });
 
   return {
     busy,
-    notice,
+    // Once the warning has gone, so has what was said about it.
+    notice: !stuck && notice === SENT_AGAIN ? null : notice,
     stopEverything,
     startSleep: () => act('sleep-start', sleepApi.start,
       "Couldn't start Sleep", 'Sleep has not started. The volume will not fade.'),

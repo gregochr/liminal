@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { alarms, catalogue, config, events, notifications, sleep } from './api.js'
 import { describeError } from './notify/describeError.js'
-import { sessionDetail } from './session/text.js'
+import { sessionDetail, stopGaveUp } from './session/text.js'
 import { clashOf, fieldName, hueChoices } from './settings/choices.js'
 
 // Every body and status here was copied from liminal's own backend, run on localhost against stand-ins
@@ -14,6 +14,11 @@ const CATALOGUE = '{"sonos":{"available":true,"rooms":[{"key":"bedroom","name":"
 const ALARM = '{"id":1,"alarmType":"RECURRING","days":["MONDAY","FRIDAY"],"date":null,"wakeTime":"07:00:00","startVolume":10,"targetVolume":50,"rampDurationMinutes":20,"enabled":true}'
 const REFUSED = '{"fields":{"sleepMinutes":"Choose between 5 and 90 minutes.","sleepCurve":"Choose linear or logarithmic."},"error":"Please check what you entered."}'
 const SLEEPING = '{"phase":"RUNNING","volume":10,"targetVolume":null,"startAt":"2026-12-25T04:16:06Z","endAt":"2026-12-25T04:21:06Z"}'
+
+// The stand-in for hue-service would not let its ramp go, so the stop gave up after a minute.
+const GAVE_UP = '{"sleep":{"phase":"ENDED","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:41:39.125696Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"Upstairs"}]}'
+// Stop pressed again: the planned end is back.
+const AGAIN = '{"sleep":{"phase":"STOPPING","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:45:32Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"Upstairs"}]}'
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
 const answers = (response) => fetch.mockResolvedValueOnce(response)
@@ -67,6 +72,13 @@ describe('what the backend really answers', () => {
     const error = await alarms.snooze(1).catch(e => e)
 
     expect(describeError(error)).toBe('This alarm is not ringing, so there is nothing to snooze.')
+  })
+
+  it('reads a stop that gave up, and one being tried again', () => {
+    const gaveUp = JSON.parse(GAVE_UP)
+    expect(stopGaveUp(gaveUp.banners)).toBe(true)
+    expect(sessionDetail(gaveUp.sleep)).toContain('Fade ended at')
+    expect(sessionDetail(JSON.parse(AGAIN).sleep)).toBe('Volume 20%')
   })
 
   it('words a running sleep from the state event', () => {

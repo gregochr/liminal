@@ -39,3 +39,22 @@ describe('Banners', () => {
     expect(screen.getByText('Your settings have changes that are not saved.')).toBeInTheDocument()
   })
 })
+
+describe('Banners: a stop that gave up', () => {
+  it.each([
+    ['Lounge', 'Lounge'],
+    ['lounge', 'lounge'],
+    [null, 'a room or light'],
+  ])('is an alert naming %s', (name, said) => {
+    render(<Banners banners={[{ kind: 'STOP_FAILED', name }]} down={false} unsaved={false} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      `Liminal could not stop ${said}. It may still be on. Press Stop again on the Transitions screen.`)
+  })
+
+  it('leaves other banners to wait their turn', () => {
+    render(<Banners banners={[{ kind: 'NO_ALERTS', name: null }]} down={false} unsaved={false} />)
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})

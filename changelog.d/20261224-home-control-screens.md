@@ -16,3 +16,6 @@ Forms and pickers are modal dialogs: the page behind cannot be used, and notices
 
 Sign-in says when the account is locked out or Liminal cannot be reached, instead of blaming the password. Keyboard
 focus shows on the switches and sliders.
+
+A stop that gave up is shown as a warning naming the room or light, with Stop still offered; pressing it again says
+the stop was sent.

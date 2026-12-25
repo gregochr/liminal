@@ -11,6 +11,7 @@ import { signOutAlerts } from './push/alerts.js';
 import { useAlerts } from './settings/useAlerts.js';
 import { useSaveSettings } from './settings/useSaveSettings.js';
 import { useSessionActions } from './session/useSessionActions.js';
+import { stopGaveUp } from './session/text.js';
 import { useAlarmActions } from './alarms/useAlarmActions.js';
 import { useNotify } from './notify/useNotify.js';
 
@@ -52,7 +53,7 @@ function SignedIn({ onLogout }) {
   // not forget it.
   const settings = useSaveSettings({ config: playbackConfig, draft, setDraft, onSaved: setPlaybackConfig });
   const { stamp } = settings;
-  const sessionActions = useSessionActions();
+  const sessionActions = useSessionActions(stopGaveUp(live.state?.banners ?? []));
   const alerts = useAlerts(screen === 'config', live.down);
 
   // Bumping loadAttempt re-runs the load effect: that is what "Try again" on the

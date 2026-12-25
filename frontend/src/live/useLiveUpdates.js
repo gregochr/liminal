@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { connectLiveUpdates } from '../sse.js';
 import { useNotify } from '../notify/useNotify.js';
-import { failureText } from '../session/text.js';
 
 /**
  * The live picture from the server: `state` is the last one received (null before the first), and `down`
@@ -24,14 +23,14 @@ export function useLiveUpdates() {
     onSleepFailed: ({ reason }) => {
       notify.actionFailed("Sleep couldn't play", new Error(reason), {
         key: 'sleep-failed',
-        detail: failureText(reason),
+        detail: reason,
         consequence: 'The lights may still be fading.',
       });
     },
     onWakeFailed: ({ alarmId, reason }) => {
       notify.actionFailed('A wake alarm has a problem', new Error(reason), {
         key: `wake-failed-${alarmId}`,
-        detail: failureText(reason),
+        detail: reason,
         consequence: 'The alarm may not be playing.',
       });
     },

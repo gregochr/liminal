@@ -3,7 +3,7 @@ import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App.jsx'
 import NotifyProvider from './notify/NotifyProvider.jsx'
-import { alarms, config, catalogue, users, events, health, notifications, getToken, setToken, setAuthErrorHandler, auth } from './api.js'
+import { alarms, config, catalogue, users, events, health, notifications, getToken, setToken, setAuthErrorHandler, auth, sleep } from './api.js'
 import { refreshAlerts, signOutAlerts, turnOnAlerts } from './push/alerts.js'
 import { FakeEventSource } from './test/fakeEventSource.js'
 import { httpError } from './test/renderWithNotify.jsx'
@@ -136,8 +136,8 @@ describe('App: live updates', () => {
   })
 
   it.each([
-    ['sleep:failed', { reason: 'The bedroom speaker did not answer' }, "Sleep couldn't play", 'lights may still be fading'],
-    ['wake:failed', { alarmId: 7, reason: 'The favourite is gone' }, 'A wake alarm has a problem', 'may not be playing'],
+    ['sleep:failed', { reason: 'The music system could not be reached.' }, "Sleep couldn't play", 'lights may still be fading'],
+    ['wake:failed', { alarmId: 7, reason: 'liminal could not play your wake-up music.' }, 'A wake alarm has a problem', 'may not be playing'],
   ])('shows the reason of %s', async (name, data, title, consequence) => {
     await connected()
 
@@ -147,15 +147,6 @@ describe('App: live updates', () => {
     expect(alert).toHaveTextContent(title)
     expect(alert).toHaveTextContent(data.reason)
     expect(alert).toHaveTextContent(consequence)
-  })
-
-  it('words a bare code from the server as a sentence', async () => {
-    await connected()
-
-    emit('sleep:failed', { reason: 'connection-refused' })
-
-    expect(await screen.findByRole('alert'))
-      .toHaveTextContent('The speakers or lights could not be used (connection-refused).')
   })
 
   it('notes an unreadable update', async () => {
@@ -545,5 +536,32 @@ describe('App: what was sent is not forgotten on changing screen', () => {
 
     expect(screen.getByRole('button', { name: /Turn on alerts/ })).toBeDisabled()
     expect(turnOnAlerts).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('App: a stop that gave up', () => {
+  const stuck = fixtures.liveState({
+    sleep: fixtures.session({ phase: 'ENDED' }), banners: [{ kind: 'STOP_FAILED', name: 'Lounge' }],
+  })
+  const again = 'Stop sent. The warning goes away when it works.'
+
+  it.each([['Stop sleep'], ['Stop everything']])('answers a press of %s, though the warning stays', async (name) => {
+    sleep.stop.mockResolvedValue({ outcome: 'STOPPING' })
+    alarms.stop.mockResolvedValue({ outcome: 'NO_SESSION' })
+    await connected(stuck)
+
+    await userEvent.click(screen.getByRole('button', { name }))
+
+    expect(screen.getByText(again)).toBeInTheDocument()
+    expect(screen.getByText(/could not stop Lounge/)).toBeInTheDocument()
+    emit('state', fixtures.liveState())
+    expect(screen.queryByText(again)).not.toBeInTheDocument()
+  })
+
+  it('does not break on a kind of banner it has never heard of', async () => {
+    await connected(fixtures.liveState({ banners: [{ kind: 'ROOF_ON_FIRE', name: 'Lounge' }] }))
+
+    expect(screen.getByText('Something needs your attention, so check Settings.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start sleep' })).toBeInTheDocument()
   })
 })

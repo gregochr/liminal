@@ -1,6 +1,6 @@
 import SleepCard from '../session/SleepCard.jsx';
 import { SnoozeCard, WakeCard } from '../session/WakeCards.jsx';
-import { sleepTitle, wakeTitle } from '../session/text.js';
+import { sleepTitle, stopGaveUp, wakeTitle } from '../session/text.js';
 
 function announcement(state) {
   if (!state) return '';
@@ -45,7 +45,8 @@ export default function TransitionsScreen({ live, config, alarmList, actions }) 
       <p className="sr-only" aria-live="polite">{announcement(state)}</p>
       <output className="stop-notice">{actions.notice}</output>
 
-      {down && (
+      {/* Also when a stop gave up: what it gave up on may have no card left to press Stop on. */}
+      {(down || stopGaveUp(state?.banners ?? [])) && (
         <div className="section">
           <button
             type="button"
