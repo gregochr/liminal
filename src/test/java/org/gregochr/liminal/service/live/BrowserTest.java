@@ -4,14 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -60,15 +58,20 @@ class BrowserTest {
 
     @Test
     void endingAWaitingWriterClosesTheStreamWithoutSendingAnythingMore()
-            throws InterruptedException, ExecutionException, TimeoutException {
+            throws InterruptedException {
         browser.send("sleep:failed", "{}");
-        CompletableFuture<Void> writer = CompletableFuture.runAsync(browser,
-            task -> Thread.ofPlatform().daemon().start(task));
+        Thread writer = Thread.ofPlatform().daemon().start(browser);
         assertThat(sink.first.await(5, TimeUnit.SECONDS)).isTrue();
+        // Ended only once it waits for more: ended sooner, it would leave without taking what wakes it.
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (writer.getState() != Thread.State.WAITING) {
+            assertThat(System.nanoTime()).isLessThan(until);
+            Thread.onSpinWait();
+        }
 
         browser.end();
 
-        writer.get(5, TimeUnit.SECONDS);
+        assertThat(writer.join(Duration.ofSeconds(5))).isTrue();
         assertThat(sink.closed.getCount()).isZero();
         assertThat(sink.got).containsExactly("sleep:failed");
     }

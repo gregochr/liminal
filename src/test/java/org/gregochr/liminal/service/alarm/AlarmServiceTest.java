@@ -293,6 +293,15 @@ class AlarmServiceTest extends AlarmServiceFixture {
     }
 
     @Test
+    void anAlarmThatIsNotThereIsSaidToBeMissingBeforeItsNewSettingsAreJudged() {
+        Alarm wrong = weekly();
+        wrong.setEnabled(false);
+        wrong.setDays(List.of());
+
+        assertThatThrownBy(() -> service.update(sam, 999, wrong)).isInstanceOf(AlarmNotFoundException.class);
+    }
+
+    @Test
     void anAlarmIsCreatedOnUnlessItSaysOff() {
         Alarm off = weekly();
         off.setEnabled(false);
