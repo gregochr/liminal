@@ -95,7 +95,7 @@ final class EndActions {
     }
 
     /** A sleep's fade goes down: any step of it, seen or not, lies below the last level seen. */
-    private static boolean own(Integer volume, Integer seen, Integer target) {
+    static boolean own(Integer volume, Integer seen, Integer target) {
         return seen.equals(volume) || target == null && volume != null && volume < seen;
     }
 
