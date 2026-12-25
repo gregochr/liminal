@@ -146,14 +146,47 @@ jobs:
           echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
           echo "This check reports success so branch protection is satisfied."
 
+  # ── Maven cache for the PIT jobs ────────────────────────────────────────────
+  # One job downloads what the mutation jobs need and saves it; they only restore it. See the action for why.
+  deps:
+    needs: changes
+    name: Maven dependencies (warm cache)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+    outputs:
+      key: ${{ steps.warm.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.DOCS_ONLY != 'true'
+
+      - name: Set up JDK 25
+        if: env.DOCS_ONLY != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - id: warm
+        name: Warm the Maven cache
+        if: env.DOCS_ONLY != 'true'
+        uses: ./.github/actions/maven-deps
+
+      - name: Documentation-only change — nothing to download
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Every changed path is documentation; no job needs a dependency."
+
   # ── Mutation testing ────────────────────────────────────────────────────────
   # PIT on every pull request, one job per scope so that no score hides another's. Each run fails below its own
   # threshold (pom.xml): the service layer at 70, the home-control clients and each part of the session engine at 85.
   # pitest.yml runs them all weekly.
   mutation:
-    needs: changes
+    # Never skipped because the warm job failed: a skipped required check reads as a pass.
+    needs: [changes, deps]
     name: PIT — ${{ matrix.scope }}
-    if: github.event_name == 'pull_request'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -193,7 +226,16 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+
+      # Read-only. With no key (the warm job failed) the job downloads for itself, and says so in its own result.
+      - name: Restore the Maven cache
+        if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: ${{ needs.deps.outputs.key }}
 
       - name: Run PIT
         if: env.DOCS_ONLY != 'true'
