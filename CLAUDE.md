@@ -23,7 +23,7 @@ Target gates: Checkstyle, SpotBugs with FindSecBugs, ArchUnit layering and cycle
 dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage threshold 85%;
 PIT on every PR with a threshold; SonarCloud quality gate on new code; CodeQL, OWASP
 Dependency-Check, Dependabot; linting for workflows, Dockerfiles, YAML and shell. `./mvnw clean
-verify` runs locally what CI runs.
+verify` runs locally what CI's backend job runs.
 
 ### Rules for every change
 
@@ -100,7 +100,8 @@ browser ── REST + SSE ──> controller ─> service ─> session (engine) 
 - **liminal has no Sonos, Spotify or Hue client of its own.** It asks the home-control services to play a favourite and
   to run a ramp; the services do the fading. Spotify is not supported.
 - **A session** is one sleep or one wake. It is saved whole before its first call, followed over the services' event
-  streams, and taken up again after a restart.
+  streams, and taken up again after a restart. A sleep that cannot be saved is not started. A wake waits at most 10 s for
+  its save and then rings without it; one that was never saved is not taken up again.
 - Docker container on the Mac Mini (always on); the Cloudflare Tunnel exposes it at `liminal.chrisjgregory.dev`.
 
 ---
@@ -109,10 +110,13 @@ browser ── REST + SSE ──> controller ─> service ─> session (engine) 
 
 - **A silent failure at alarm time is the worst outcome, and Stop always wins.** Every choice in the engine is ranked by
   these two rules.
+- **On the wake path, contain every `Throwable`, not only exceptions** (`Contained`). A linkage error after a dependency
+  bump once skipped the only alert there was.
 - **No circuit breaker.** One that opens at alarm time is a silent failure. Each call has a time limit (2 s to connect,
   12 s overall) and one of four results: `Done`, `NotApplied`, `Refused`, `Unknown`. An `Unknown` is settled by reading
   the service's state before anything is sent again.
-- **The wake's music is a loop towards a goal**, tried until 10 minutes after the alarm was due. If the chosen favourite
+- **The wake's music is a loop towards a goal**, tried until 10 minutes after the alarm was due, and for at least
+  3 minutes if it starts late. If the chosen favourite
   cannot play, liminal keeps trying it and alerts; it plays nothing else instead (owner, 2026-12-23).
 - **What a person does by hand wins over the session**, for music and each light separately.
 - **Lights and music are separate**: a failure of one never stops the other. The sleep's light fade runs 10 minutes past
@@ -230,7 +234,7 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 - Driven only by the `state` event, never by a button press
 - **Sleep** card: phase, volume, end of the fade; Start, and Stop in every phase
 - **Wake Up**: a card per wake with volume to target, Stop, and Snooze while starting or running; a card per pending
-  snooze with Cancel; "Stop everything" while the live state is not available
+  snooze with Cancel; "Stop everything" while the live state is not available or a stop gave up
 
 ### Alarms (clock icon)
 - Alarms grouped by day of week, with the wake favourite, volumes, ramp and recurrence
@@ -349,13 +353,13 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes; SonarCloud scan and quality gate, with both coverage reports |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes; SonarCloud scan and quality gate, with both coverage reports |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
-| `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
+| `security-scan.yml` | weekly, and on PRs that change it, `pom.xml` or the npm manifests | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |
 | `dependabot.yml` | weekly | maven, npm, github-actions, docker, docker-compose |
 | `dependabot-auto-merge.yml` | on PR | minor/patch only, and only when branch protection exists |
-| `ci-failure-issue.yml` | on failure | Files one issue per failing scheduled workflow |
+| `ci-failure-issue.yml` | on failure | Files one issue per workflow that fails outside a pull request |
 
 Docs-only diffs (`*.md`, `docs/**`) skip the expensive steps but still report green, via
 step-level guards. Do **not** convert these to `paths-ignore`: a filtered-out workflow
@@ -473,6 +477,7 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | Gap | Where | Why it matters |
 |---|---|---|
 | **An alarm from 01:00 to 01:59 is skipped when the clocks go forward** | `AlarmSchedule` | Once a year, and nobody is pushed. Said on the alarm screen |
+| **An `Error` while a wake is being started is told to nobody** | `AlarmFiring.run`, `WakeRuns.run` | Both let anything but an exception through: the firing's result is never completed and no alert goes out. Everything after the start is contained. Found by reading, not yet reproduced |
 | **Nobody is told when liminal itself is down** | no watchdog | The app cannot push its own absence; the alarm is told as missed only once it is back |
 | **`Alarm` is both the table and the JSON** | `AlarmController` | The owner is kept off the wire and `AlarmRules.apply` copies only what a person may choose, so no known defect remains, but a new column is on the wire unless somebody remembers. Settings already have types of their own |
 | **Throttling and tickets are per process** | `LoginThrottleService`, `SseTicketService` | They reset on restart; a login attack from many addresses is not stopped |
@@ -481,8 +486,8 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 
 | Was | Why it is closed |
 |---|---|
-| Alarms do not survive a restart | Quartz's jobs are in the database, `ScheduleCheck` repairs them at start-up and every two minutes, and `SavedSession` carries a running wake over a restart (`SchedulingRestartIT`, `PostgresSchedulingIT`) |
-| Wake failures are silent | The engine alerts while it is still trying, when it gives up and when an alarm was missed; `wake:failed` and the banners show it on the screens |
+| Alarms do not survive a restart | Quartz's jobs are in the database, `ScheduleCheck` repairs them at start-up and every two minutes, and `SavedSession` carries a running wake over a restart (`SchedulingRestartIT` and `PostgresSchedulingIT` for the jobs, `EndToEndIT` for the wake) |
+| Wake failures are silent | The engine alerts by push while it is still trying, when it gives up and when an alarm was missed. One that gives up is also sent to open screens as `wake:failed`; a missed one reaches only the phone |
 | No HTTP timeouts on Sonos or Hue | Those clients are gone; every home-control call has a limit (`Timeouts`) |
 | Snooze does not silence the ramp | `AlarmService.snooze` stores the snooze, then stops the wake |
 | JWT secret has a committed default | `JwtService` refuses to start under `prod` on the default, an empty or a short secret |

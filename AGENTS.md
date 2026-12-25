@@ -55,15 +55,17 @@ Somebody silently switching off a wake-up is worse than a data leak.
 ## What CI already enforces — don't spend findings here
 
 - **Backend**: `./mvnw clean verify` — compile, Surefire unit tests, Failsafe,
-  JaCoCo merge and threshold check (bundle rule plus a per-class floor), ArchUnit rules and dependency analysis.
-- **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint,
+  JaCoCo merge and threshold check (bundle rule plus a per-class floor), Checkstyle, SpotBugs with FindSecBugs,
+  ArchUnit rules and dependency analysis.
+- **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint, Vitest with coverage floors per file,
   `npm audit --omit=dev --audit-level=high`, `vite build`.
 - **Docker**: the image is built on every PR (non-root user, HEALTHCHECK, pinned bases).
 - **Lint**: actionlint, hadolint, yamllint (strict) and ShellCheck on every PR.
 - **CodeQL**: `security-and-quality` for `java-kotlin` and
   `javascript-typescript`, gated on error-severity results.
 - **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` and `session.*` at 85 (STRONGER).
-- **Weekly**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
+- **SonarCloud**: scan and quality gate, with both coverage reports.
+- **Weekly, and on dependency changes**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
 
 Style, formatting, import order, and lint-rule violations are therefore not
 useful findings. Logic, security, concurrency, and reliability are.

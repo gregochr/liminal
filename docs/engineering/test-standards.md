@@ -45,7 +45,7 @@ verify(sonosPlaybackService).pause(any(), any());
 // GOOD — the owning user is the behaviour under test
 verify(configRepository).findByUserId(42L);
 verify(configRepository, never()).findByUserId(7L);
-verify(sonosPlaybackService).pause(eq(List.of("player-1")), any());
+verify(sonosPlaybackService).pause(List.of("player-1"), householdId);
 ```
 
 This is not a style preference. `SchedulerService.stop()` shipped calling
