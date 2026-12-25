@@ -1,6 +1,7 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatObject;
 
 import au.com.dius.pact.consumer.MockServer;
 import au.com.dius.pact.consumer.dsl.PactBuilder;
@@ -76,37 +77,40 @@ class SonosServicePactTest {
 
     @Test
     void aRunningRampShowsItsProgressAndNoStruggle() {
-        RampReads.ramping(Wire.message(PACT, SonosPacts.RAMPING), "sonos", LOUNGE);
+        assertThatObject(Wire.message(PACT, SonosPacts.RAMPING)).satisfies(RampReads.ramping("sonos", LOUNGE));
     }
 
     @Test
     void aRampWhoseLastPointFailedIsStruggling() {
-        RampReads.struggling(Wire.message(PACT, SonosPacts.STRUGGLING), "sonos", LOUNGE);
+        assertThatObject(Wire.message(PACT, SonosPacts.STRUGGLING)).satisfies(RampReads.struggling("sonos", LOUNGE));
     }
 
     @Test
     void aRoomWithNoRampHasANullRamp() {
-        RampReads.noRamp(Wire.message(PACT, SonosPacts.NO_RAMP), "sonos", LOUNGE);
+        assertThatObject(Wire.message(PACT, SonosPacts.NO_RAMP)).satisfies(RampReads.noRamp("sonos", LOUNGE));
     }
 
     @Test
     void aPauseCommandCancelsARampAndIsNamed() {
-        RampReads.cancelled(Wire.message(PACT, SonosPacts.PAUSED), "sonos", LOUNGE, "paused", true);
+        assertThatObject(Wire.message(PACT, SonosPacts.PAUSED))
+            .satisfies(RampReads.cancelled("sonos", LOUNGE, "paused", true));
     }
 
     @Test
     void aSpeakerThatStaysOfflineCancelsARampWithNoCommandToName() {
-        RampReads.cancelled(Wire.message(PACT, SonosPacts.OFFLINE), "sonos", LOUNGE, "device-offline", false);
+        assertThatObject(Wire.message(PACT, SonosPacts.OFFLINE))
+            .satisfies(RampReads.cancelled("sonos", LOUNGE, "device-offline", false));
     }
 
     @Test
     void aRampThatFailedAtItsPauseNamesTheProblemAndTheStep() {
-        RampReads.failed(Wire.message(PACT, SonosPacts.FAILED), "sonos", LOUNGE, "ramp/pause");
+        assertThatObject(Wire.message(PACT, SonosPacts.FAILED))
+            .satisfies(RampReads.failed("sonos", LOUNGE, "ramp/pause"));
     }
 
     @Test
     void aRampWhoseEndLandedSucceeded() {
-        RampReads.succeeded(Wire.message(PACT, SonosPacts.SUCCEEDED), "sonos", LOUNGE);
+        assertThatObject(Wire.message(PACT, SonosPacts.SUCCEEDED)).satisfies(RampReads.succeeded("sonos", LOUNGE));
     }
 
     /**
