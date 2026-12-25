@@ -133,15 +133,24 @@ class BannersTest {
         read();
 
         assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/gallery", "hue:zones/downstairs")))
-            .containsExactly(banner(BannerKind.STOP_FAILED, "Atrium"), banner(BannerKind.STOP_FAILED, "Gallery"),
-                banner(BannerKind.STOP_FAILED, "Downstairs"));
+            .containsExactly(banner(BannerKind.STOP_FAILED, "the Atrium speaker"),
+                banner(BannerKind.STOP_FAILED, "the Gallery lights"),
+                banner(BannerKind.STOP_FAILED, "the Downstairs lights"));
         assertThat(banners.stopFailed(List.of("sonos:attic", "hue:zones/loft")))
-            .containsExactly(banner(BannerKind.STOP_FAILED, "attic"), banner(BannerKind.STOP_FAILED, "loft"));
+            .containsExactly(banner(BannerKind.STOP_FAILED, "the attic speaker"),
+                banner(BannerKind.STOP_FAILED, "the loft lights"));
     }
 
     @Test
     void beforeAnyCatalogueIsReadTheKeyIsGiven() {
         assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/gallery")))
-            .containsExactly(banner(BannerKind.STOP_FAILED, "atrium"), banner(BannerKind.STOP_FAILED, "gallery"));
+            .containsExactly(banner(BannerKind.STOP_FAILED, "the atrium speaker"),
+                banner(BannerKind.STOP_FAILED, "the gallery lights"));
+    }
+
+    @Test
+    void aRoomsSpeakerAndLightsAreTwoFailuresAndOneTargetTwiceIsOne() {
+        assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/atrium", "sonos:atrium"))).containsExactly(
+            banner(BannerKind.STOP_FAILED, "the atrium speaker"), banner(BannerKind.STOP_FAILED, "the atrium lights"));
     }
 }

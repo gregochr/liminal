@@ -110,8 +110,11 @@ final class Session {
         return unapplied;
     }
 
-    /** Keeps when a person pressed Stop, before anything is sent: whoever sends it counts from then. */
-    void pressed(Instant when) {
+    /**
+     * Keeps when a person pressed Stop and whether the lights are part of it, before anything is sent: whoever sends it
+     * counts from then. In one step, so that no save holds one of the two without the other.
+     */
+    void pressed(Instant when, boolean lights) {
         boolean again = state.get().stopped();
         unapplied.clear();
         if (!persisted) {
@@ -120,9 +123,11 @@ final class Session {
         notStopped.clear();
         synchronized (saved) {
             saved.setStoppedAt(when);
+            saved.setStopLights(lights);
             // A light an earlier press has turned off is not owed another: somebody may have turned it on since.
             saved.setLanded(again ? String.join(",", landedLights()) : "");
         }
+        save();
     }
 
     /** The lights whose stop has landed, by the names a stop knows them by. */
@@ -252,6 +257,27 @@ final class Session {
         }
     }
 
+    /**
+     * An alert about the music, after a wait: a newer session may meanwhile have taken every room, leaving this one
+     * only its lights, and then there is nothing of its music to tell of.
+     *
+     * @return whether it still had music to tell of
+     */
+    boolean alertMusic(String title, String body) {
+        boolean has = !roomsHeld().isEmpty();
+        if (has) {
+            alert(title, body);
+        }
+        return has;
+    }
+
+    /** An alert about one room or light, after a wait: none if a newer session has taken it meanwhile. */
+    void alertAbout(String name, String title, String body) {
+        if (state.get().owns(name)) {
+            alert(title, body);
+        }
+    }
+
     /** Says that something could not be quietened: to the screens, and once for each press and reason by push. */
     void couldNotStop(String reason, String what, String target) {
         if (unstopped.add(target)) {
@@ -291,8 +317,9 @@ final class Session {
     Optional<Shown> shown() {
         SessionState now = state.get();
         Shown.Progress progress = progress(now);
-        boolean nothing = now.dropped() || progress == Shown.Progress.ENDED
-            && (now.rooms().isEmpty() || now.stopped() && notStopped.isEmpty());
+        // What a stop gave up on is listed, rooms or none, until a later one lands or somebody else takes it.
+        boolean nothing = now.dropped() || progress == Shown.Progress.ENDED && unstopped().isEmpty()
+            && (now.rooms().isEmpty() || now.stopped());
         Integer target = plan instanceof WakePlan wake ? wake.levels().target() : null;
         SessionView seen = view.get();
         // Over, or over and being stopped again.
@@ -342,9 +369,15 @@ final class Session {
 
     private void ended(SessionState before, Instant now) {
         // A shutdown never saves an end: what it interrupts is found again.
-        if (before.parts() + before.quieting() == 1 && before.endedAt() == null && !abandoned) {
+        if (before.parts() + before.quieting() != 1 || abandoned) {
+            return;
+        }
+        if (before.endedAt() == null) {
             remember(record -> record.setEndedAt(now));
             tell(screens -> screens.ended(view.get()));
+        } else {
+            // A later stop is done with it: what the screens showed as stopping may be gone.
+            tell(screens -> screens.progress(view.get()));
         }
     }
 

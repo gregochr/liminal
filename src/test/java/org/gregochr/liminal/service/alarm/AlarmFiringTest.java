@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.support.FakeEngine;
@@ -23,6 +24,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -30,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,6 +53,7 @@ class AlarmFiringTest {
     private final AlarmLocks locks = new AlarmLocks();
     private final StoreBound bound = TestBounds.generous();
     private final FiringLedger ledger = new FiringLedger();
+    private final List<Long> told = new CopyOnWriteArrayList<>();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private AlarmFiring firing;
@@ -61,7 +66,7 @@ class AlarmFiringTest {
         schedule = new AlarmSchedule(quartz, times, manager);
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC), bound);
+            Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
     }
 
     @AfterEach
@@ -83,7 +88,7 @@ class AlarmFiringTest {
 
     /** A snooze that is stored, as one that fires is, and its firing. */
     private AlarmFiring.Due snoozeDue() {
-        schedule.snooze(1, 4, TODAY);
+        schedule.snooze(1, 4, TODAY, TODAY.minusSeconds(540));
         return due(TODAY, true);
     }
 
@@ -104,7 +109,7 @@ class AlarmFiringTest {
             throws InterruptedException, ExecutionException, TimeoutException {
         stored(AlarmType.RECURRING, true);
         for (Runnable calledOff : List.<Runnable>of(() -> schedule.cancelSnooze(1),
-                () -> schedule.snooze(1, 4, NOW.plusSeconds(540)))) {
+                () -> schedule.snooze(1, 4, NOW.plusSeconds(540), NOW))) {
             AlarmFiring.Due due = snoozeDue();
             locks.lock(1).lock();
             CompletableFuture<Void> job;
@@ -128,7 +133,7 @@ class AlarmFiringTest {
         CompletableFuture<Void> job;
         try {
             job = queued(due(TODAY, false));
-            ledger.stopped(9, 1, NOW);
+            ledger.callOff(9, 1, NOW);
         } finally {
             locks.lock(1).unlock();
         }
@@ -166,7 +171,7 @@ class AlarmFiringTest {
     @Test
     void anEarlierStopDoesNotSilenceALaterFiring() {
         stored(AlarmType.RECURRING, true);
-        ledger.stopped(9, 1, TODAY.minusSeconds(1));
+        ledger.callOff(9, 1, TODAY.minusSeconds(1));
 
         firing.run(due(TODAY, false));
 
@@ -252,7 +257,7 @@ class AlarmFiringTest {
     @Test
     void aFiringCancelsAWaitingSnooze() {
         stored(AlarmType.RECURRING, true);
-        schedule.snooze(1, 4, NOW.plusSeconds(60));
+        schedule.snooze(1, 4, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         firing.run(due(TODAY, false));
 
@@ -278,6 +283,32 @@ class AlarmFiringTest {
         firing.run(due(TODAY, false));
 
         verify(notifications).alert(9L, "Alarm failed", "liminal could not start your alarm.");
+    }
+
+    @Test
+    void aFiringIsLetGoThoughEvenItsFailureCannotBeTold() {
+        // Unreadable, so it rings for the user the job carries.
+        when(alarms.findById(1L)).thenThrow(new IllegalStateException("down"));
+        Engine broken = mock(Engine.class);
+        when(broken.fire(1, 9, NOW)).thenThrow(new IllegalStateException("no engine"));
+        doThrow(new IllegalStateException("no push")).when(notifications)
+            .alert(9, "Alarm failed", "liminal could not start your alarm.");
+        AlarmTimes times = AlarmTimesTest.times("UTC");
+        AlarmFiring failing = new AlarmFiring(alarms, schedule, times, locks, ledger,
+            new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class), bound), broken, notifications,
+            Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
+
+        assertThatThrownBy(() -> failing.run(new AlarmFiring.Due(1, 9, NOW, false, null)))
+            .hasMessage("no push");
+
+        assertThat(ledger.inFlight(1)).isFalse();
+    }
+
+    @Test
+    void theScreensAreToldOnceAFiringIsSettled() {
+        firing.run(new AlarmFiring.Due(1, 9, NOW, false, null));
+
+        assertThat(told).containsExactly(9L);
     }
 
     @Test
@@ -348,7 +379,7 @@ class AlarmFiringTest {
     @Test
     void anotherUsersStopDoesNotKeepAnAlarmFromRinging() {
         Alarm alarm = stored(AlarmType.RECURRING, true);
-        ledger.stopped(5, 1, NOW);
+        ledger.callOff(5, 1, NOW);
 
         firing.run(scheduled(alarm));
 
@@ -391,7 +422,7 @@ class AlarmFiringTest {
     void aFiringThatShouldNotRingIsNotToldAsAFailure() {
         stored(AlarmType.RECURRING, false);
         firing.run(due(TODAY, false));
-        ledger.stopped(9, 1, NOW);
+        ledger.callOff(9, 1, NOW);
         firing.run(due(TODAY, false));
 
         assertThat(engine.firings).isEmpty();

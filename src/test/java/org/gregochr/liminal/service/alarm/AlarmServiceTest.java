@@ -19,6 +19,7 @@ import org.gregochr.liminal.support.RamQuartz;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.quartz.CronTrigger;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
@@ -39,6 +40,7 @@ import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -185,7 +187,7 @@ class AlarmServiceTest {
     @Test
     void switchingOffUnschedulesCancelsTheSnoozeAndStopsTheWake() throws SchedulerException {
         long id = service.create(sam, weekly()).getId();
-        schedule.snooze(id, sam, NOW.plusSeconds(60));
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         assertThat(service.setEnabled(sam, id, false).getEnabled()).isFalse();
 
@@ -201,7 +203,7 @@ class AlarmServiceTest {
     @Test
     void changingToOffDoesTheSame() throws SchedulerException {
         long id = service.create(sam, weekly()).getId();
-        schedule.snooze(id, sam, NOW.plusSeconds(60));
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
         Alarm off = weekly();
         off.setEnabled(false);
 
@@ -228,7 +230,7 @@ class AlarmServiceTest {
     @Test
     void deletingRemovesTheRowBothJobsAndTheWake() throws SchedulerException {
         long id = service.create(sam, weekly()).getId();
-        schedule.snooze(id, sam, NOW.plusSeconds(60));
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         service.delete(sam, id);
 
@@ -248,6 +250,30 @@ class AlarmServiceTest {
         calls.forEach(call -> assertThatThrownBy(call::run).isInstanceOf(AlarmNotFoundException.class));
         assertThat(engine.calls).isEmpty();
         assertThat(alarms.findById(id)).isPresent();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void stoppingADeletedAlarmStillWakingItsOwnerSaysWhatTheEngineDid(boolean onlyFiring) {
+        long id = service.create(sam, weekly()).getId();
+        service.delete(sam, id);
+        engine.calls.clear();
+        if (onlyFiring) {
+            ledger.began(sam, id);
+        } else {
+            engine.sessions.put(sam, List.of(FakeEngine.wake(id, SessionPhase.ENDED)));
+        }
+
+        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.QUIET);
+
+        assertThat(engine.calls).containsExactly("stopWake " + id, "stopWake " + id);
+    }
+
+    @Test
+    void anEngineStillLoadingDoesNotMakeAStopOfAnUnknownAlarmASuccess() {
+        engine.loaded = false;
+
+        assertThatThrownBy(() -> service.stop(sam, 999)).isInstanceOf(AlarmNotFoundException.class);
     }
 
     @Test
@@ -298,14 +324,14 @@ class AlarmServiceTest {
     @Test
     void stopCancelsTheSnoozeAndStopsTheWake() {
         long id = service.create(sam, weekly()).getId();
-        schedule.snooze(id, sam, NOW.plusSeconds(60));
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         // Calling the snooze off is something stopped, though the engine found it quiet.
         assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.STOPPING);
 
         assertThat(schedule.snoozedUntil(id)).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake " + id);
-        assertThat(ledger.stoppedSince(sam, id, NOW)).isTrue();
+        assertThat(ledger.calledOff(sam, id, false, NOW)).isTrue();
     }
 
     @ParameterizedTest
@@ -315,7 +341,7 @@ class AlarmServiceTest {
             StopOutcome said) {
         long id = service.create(sam, weekly()).getId();
         if (snoozed) {
-            schedule.snooze(id, sam, NOW.plusSeconds(60));
+            schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
         }
         engine.outcome = CompletableFuture.completedFuture(engineSaid);
 
@@ -354,7 +380,7 @@ class AlarmServiceTest {
         List<Long> seen = new ArrayList<>();
         AlarmService telling = new AlarmService(alarms, users, schedule, new AlarmRules(AlarmTimesTest.times("UTC"),
             Clock.fixed(NOW, ZoneOffset.UTC)), new AlarmLocks(), engine, ledger,
-            userId -> seen.add(alarms.count() == 0 ? 0 : userId), Clock.fixed(NOW, ZoneOffset.UTC), manager,
+            userId -> seen.add(alarms.count() == 0 ? 0 : userId), ticking(), manager,
             TestBounds.generous());
         long id = telling.create(sam, weekly()).getId();
         telling.update(sam, id, weekly());
@@ -366,8 +392,30 @@ class AlarmServiceTest {
         telling.stop(sam, id);
 
         assertThat(seen).containsExactly(sam, sam, sam, sam, sam, sam, sam);
+        engine.sessions.clear();
         telling.delete(sam, id);
         assertThat(seen).endsWith(0L).hasSize(8);
+    }
+
+    /** Time that has always moved on since it was last asked, as it has between two presses. */
+    private static Clock ticking() {
+        AtomicLong asked = new AtomicLong();
+        return new Clock() {
+            @Override
+            public java.time.ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return NOW.plusMillis(asked.incrementAndGet());
+            }
+        };
     }
 
     @Test

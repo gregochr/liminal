@@ -15,10 +15,11 @@ const ALARM = '{"id":1,"alarmType":"RECURRING","days":["MONDAY","FRIDAY"],"date"
 const REFUSED = '{"fields":{"sleepMinutes":"Choose between 5 and 90 minutes.","sleepCurve":"Choose linear or logarithmic."},"error":"Please check what you entered."}'
 const SLEEPING = '{"phase":"RUNNING","volume":10,"targetVolume":null,"startAt":"2026-12-25T04:16:06Z","endAt":"2026-12-25T04:21:06Z"}'
 
-// The stand-in for hue-service would not let its ramp go, so the stop gave up after a minute.
-const GAVE_UP = '{"sleep":{"phase":"ENDED","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:41:39.125696Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"Upstairs"}]}'
+// The stand-in for hue-service would not let its ramp go, so the stop gave up after a minute. The banner's name
+// is worded as the backend now words it.
+const GAVE_UP = '{"sleep":{"phase":"ENDED","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:41:39.125696Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"the Upstairs lights"}]}'
 // Stop pressed again: the planned end is back.
-const AGAIN = '{"sleep":{"phase":"STOPPING","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:45:32Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"Upstairs"}]}'
+const AGAIN = '{"sleep":{"phase":"STOPPING","volume":20,"targetVolume":null,"startAt":"2026-12-25T04:40:32Z","endAt":"2026-12-25T04:45:32Z"},"wakes":[],"snoozes":[],"banners":[{"kind":"STOP_FAILED","name":"the Upstairs lights"}]}'
 
 beforeEach(() => vi.stubGlobal('fetch', vi.fn()))
 const answers = (response) => fetch.mockResolvedValueOnce(response)

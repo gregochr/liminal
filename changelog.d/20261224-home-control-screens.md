@@ -19,3 +19,5 @@ focus shows on the switches and sliders.
 
 A stop that gave up is shown as a warning naming the room or light, with Stop still offered; pressing it again says
 the stop was sent.
+The alarm list is read again when the alarms are opened and when the app comes back into view, so a one-off the
+server switched off late shows as off.

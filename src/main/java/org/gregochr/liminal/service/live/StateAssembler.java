@@ -12,7 +12,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,8 +31,8 @@ import java.util.stream.Collectors;
 
 /**
  * Builds a user's whole picture afresh. The sessions are in memory and are read last; what comes from the database is
- * given a second, and if it fails or is not there by then, what was last sent of it is sent again. So a database that
- * is down or hanging never hides, or holds back, an alarm that is ringing.
+ * given a second, and if it fails or is not there by then, what was last read of it is sent again, to every browser of
+ * that user. So a database that is down or hanging never hides, or holds back, an alarm that is ringing.
  */
 @Component
 @Slf4j
@@ -38,6 +40,9 @@ public class StateAssembler {
 
     /** How long the database is waited for before the sessions are sent without its news. */
     static final Duration PATIENCE = Duration.ofSeconds(1);
+
+    /** For how many users the last read is kept: the longest unused is forgotten first. */
+    static final int KEPT = 256;
 
     private final Engine engine;
     private final AlarmRepository alarms;
@@ -47,6 +52,12 @@ public class StateAssembler {
     private final Executor executor;
     private final Duration databaseWait;
     private final Map<Long, CompletableFuture<Stored>> reading = new ConcurrentHashMap<>();
+    private final Map<Long, Stored> known = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, Stored> eldest) {
+            return size() > KEPT;
+        }
+    });
 
     /** Makes it. */
     @Autowired
@@ -70,17 +81,14 @@ public class StateAssembler {
      * The picture now.
      *
      * @param userId the user
-     * @param previous what was last sent, or null
      */
-    public LiveState build(long userId, LiveState previous) {
-        LiveState last = previous == null ? new LiveState(null, List.of(), List.of(), List.of()) : previous;
+    public LiveState build(long userId) {
+        Stored stored = stored(userId);
         // What the engine says is never taken from last time.
-        Stored stored = stored(userId, new LiveState(null, List.of(), last.snoozes(), last.banners().stream()
-            .filter(banner -> banner.kind() != BannerKind.STOP_FAILED).toList()));
         List<EngineSession> sessions = engine.sessions(userId);
         List<LiveState.Banner> wrong = new ArrayList<>(banners.stopFailed(engine.unstopped(userId)));
         wrong.addAll(stored.banners());
-        return new LiveState(sleep(sessions), wakes(sessions), stored.snoozes(), wrong);
+        return new LiveState(sleep(sessions), wakes(sessions), waiting(stored.snoozes(), sessions), wrong);
     }
 
     /** What is stored may have changed: a read that is on its way, or done and not yet used, is out of date. */
@@ -89,15 +97,17 @@ public class StateAssembler {
     }
 
     private record Stored(List<LiveState.Snooze> snoozes, List<LiveState.Banner> banners) {
+
+        static final Stored NOTHING = new Stored(List.of(), List.of());
     }
 
     /** One read at a time for each user; one that is late is used by the next picture. */
-    private Stored stored(long userId, LiveState last) {
+    private Stored stored(long userId) {
         CompletableFuture<Stored> read = reading.computeIfAbsent(userId,
-            id -> CompletableFuture.supplyAsync(() -> read(id, last), executor));
+            id -> CompletableFuture.supplyAsync(() -> read(id), executor));
         try {
             Stored stored = read.get(databaseWait.toMillis(), TimeUnit.MILLISECONDS);
-            reading.remove(userId, read);
+            keep(userId, read, stored);
             return stored;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -107,12 +117,38 @@ public class StateAssembler {
             reading.remove(userId, read);
             log.warn("The screens' stored parts could not be read — userId={}", userId, e);
         }
-        return new Stored(last.snoozes(), last.banners());
+        return last(userId);
     }
 
-    private Stored read(long userId, LiveState last) {
+    /** Kept only if nothing has changed since the read began, and in one step with that being looked at. */
+    private void keep(long userId, CompletableFuture<Stored> read, Stored stored) {
+        reading.computeIfPresent(userId, (id, current) -> {
+            if (current != read) {
+                return current;
+            }
+            known.put(id, stored);
+            return null;
+        });
+    }
+
+    private Stored last(long userId) {
+        return known.getOrDefault(userId, Stored.NOTHING);
+    }
+
+    private Stored read(long userId) {
+        Stored last = last(userId);
         return new Stored(orLast(() -> snoozes(userId), last.snoozes(), "snoozes"),
             orLast(() -> banners(userId), last.banners(), "banners"));
+    }
+
+    /**
+     * The snoozes still to ring. One whose wake is there at its time has rung: the schedule may hold it a moment
+     * longer, and nothing says when it lets go.
+     */
+    private static List<LiveState.Snooze> waiting(List<LiveState.Snooze> snoozes, List<EngineSession> sessions) {
+        return snoozes.stream().filter(snooze -> sessions.stream().noneMatch(session ->
+            Long.valueOf(snooze.alarmId()).equals(session.alarmId())
+                && !session.startedAt().isBefore(snooze.restartAt()))).toList();
     }
 
     private static <T> T orLast(Supplier<T> read, T last, String what) {

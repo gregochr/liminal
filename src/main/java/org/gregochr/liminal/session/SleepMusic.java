@@ -146,8 +146,11 @@ final class SleepMusic {
             if (status == Fade.Status.RUNNING) {
                 show(lead, fade);
             } else if (status == Fade.Status.PENDING && regrouped) {
-                session.alert("Fade ended early",
-                    "The fade of the music was left alone, because the rooms have been regrouped.");
+                // A newer session regroups the rooms it takes: that is not somebody else's doing.
+                if (unchanged()) {
+                    session.alert("Fade ended early",
+                        "The fade of the music was left alone, because the rooms have been regrouped.");
+                }
                 return;
             }
             fade.tellIfUnposted(UNPOSTED, "liminal could not start fading your music down.");

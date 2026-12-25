@@ -24,10 +24,14 @@ final class StoreRead<T> {
 
     static <T> StoreRead<T> start(Spawner spawner, String name, Callable<T> read, Logger log, String failure) {
         StoreRead<T> asked = new StoreRead<>();
-        spawner.spawn(name, () -> {
+        Runnable ask = () -> {
             asked.answer = Contained.call(read, log, failure);
             asked.answered.stop();
-        });
+        };
+        if (!Spawner.tryStart(spawner, name, ask)) {
+            // A read with no thread has failed, and is known to have.
+            asked.answered.stop();
+        }
         return asked;
     }
 

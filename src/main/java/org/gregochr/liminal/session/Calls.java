@@ -176,7 +176,7 @@ final class Calls {
     }
 
     /** The monotonic scale as a clock, for the settling of an unknown. */
-    private static final class Ticks extends Clock {
+    static final class Ticks extends Clock {
 
         private final SessionPorts ports;
 

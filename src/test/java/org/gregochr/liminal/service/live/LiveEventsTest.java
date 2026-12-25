@@ -87,8 +87,7 @@ class LiveEventsTest {
 
     @Test
     void sendsThePictureAtOnceThenOnlyWhatDiffers() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
-        when(assembler.build(1, EMPTY)).thenReturn(EMPTY, SNOOZED);
+        when(assembler.build(1)).thenReturn(EMPTY, EMPTY, SNOOZED);
         Recording browser = new Recording();
 
         live.open(1, browser);
@@ -112,9 +111,22 @@ class LiveEventsTest {
     }
 
     @Test
+    void aSessionThatMovesIsSentWithoutTheStoreBeingReadAgain() throws Exception {
+        when(assembler.build(1)).thenReturn(EMPTY, SNOOZED);
+        Recording browser = new Recording();
+        live.open(1, browser);
+        assertThat(browser.next()).isEqualTo(state(EMPTY));
+
+        live.moved(1);
+
+        assertThat(browser.next()).isEqualTo(state(SNOOZED));
+        verify(assembler, never()).invalidate(1);
+    }
+
+    @Test
     void failuresGoToThatUsersBrowsersOnly() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
-        when(assembler.build(2, null)).thenReturn(EMPTY);
+        when(assembler.build(1)).thenReturn(EMPTY);
+        when(assembler.build(2)).thenReturn(EMPTY);
         Recording sam = new Recording();
         Recording alex = new Recording();
         live.open(1, sam);
@@ -133,7 +145,7 @@ class LiveEventsTest {
 
     @Test
     void aBrowserThatDoesNotReadNeverBlocksAndIsDroppedOnceItsBacklogIsFull() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
+        when(assembler.build(1)).thenReturn(EMPTY);
         Recording browser = new Recording();
         browser.reading = false;
         live.open(1, browser);
@@ -151,7 +163,7 @@ class LiveEventsTest {
 
     @Test
     void aSendThatTakesTooLongDropsTheBrowser() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
+        when(assembler.build(1)).thenReturn(EMPTY);
         Recording browser = new Recording();
         browser.reading = false;
         live.open(1, browser);
@@ -171,7 +183,7 @@ class LiveEventsTest {
 
     @Test
     void aBrowserThatHasGoneIsForgotten() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
+        when(assembler.build(1)).thenReturn(EMPTY);
         Recording browser = new Recording();
         browser.broken = new IOException("Broken pipe");
 
@@ -184,7 +196,7 @@ class LiveEventsTest {
 
     @Test
     void aGoneBrowserIsLeftForItsOwnUsersNewsToClear() throws Exception {
-        when(assembler.build(2, null)).thenReturn(EMPTY);
+        when(assembler.build(2)).thenReturn(EMPTY);
         Recording gone = new Recording();
         gone.broken = new IOException("Broken pipe");
         live.open(2, gone);
@@ -199,7 +211,7 @@ class LiveEventsTest {
 
     @Test
     void aPictureThatCannotBeBuiltDoesNotEndTheStream() throws Exception {
-        when(assembler.build(1, null)).thenThrow(new IllegalStateException("x")).thenReturn(SNOOZED);
+        when(assembler.build(1)).thenThrow(new IllegalStateException("x")).thenReturn(SNOOZED);
         Recording browser = new Recording();
         live.open(1, browser);
         live.heartbeat();
@@ -212,7 +224,7 @@ class LiveEventsTest {
 
     @Test
     void theEndOfAStreamAndShutdownCloseBrowsers() throws Exception {
-        when(assembler.build(1, null)).thenReturn(EMPTY);
+        when(assembler.build(1)).thenReturn(EMPTY);
         Recording first = new Recording();
         Recording second = new Recording();
         Runnable ended = live.open(1, first);
