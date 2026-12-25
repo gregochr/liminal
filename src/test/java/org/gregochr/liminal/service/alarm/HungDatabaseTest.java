@@ -81,7 +81,8 @@ class HungDatabaseTest {
     private AlarmFiring firing(StoreBound store, FakeEngine to) {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, store);
-        return new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, to, notifications, clock, store);
+        return new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, to, notifications, clock, store,
+            userId -> { });
     }
 
     private static Alarm alarm(AlarmType type) {

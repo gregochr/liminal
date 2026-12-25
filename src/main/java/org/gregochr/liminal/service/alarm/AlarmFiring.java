@@ -3,6 +3,7 @@ package org.gregochr.liminal.service.alarm;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.UserNews;
 import org.gregochr.liminal.service.engine.Engine;
 import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.service.push.NotificationService;
@@ -32,11 +33,12 @@ public class AlarmFiring {
     private final NotificationService notifications;
     private final Clock clock;
     private final StoreBound store;
+    private final UserNews news;
 
     /** Makes it. */
     public AlarmFiring(AlarmRepository alarms, AlarmSchedule schedule, AlarmTimes times, AlarmLocks locks,
             FiringLedger ledger, OneOffs oneOffs, Engine engine, NotificationService notifications, Clock clock,
-            StoreBound store) {
+            StoreBound store, UserNews news) {
         this.alarms = alarms;
         this.schedule = schedule;
         this.times = times;
@@ -47,6 +49,7 @@ public class AlarmFiring {
         this.notifications = notifications;
         this.clock = clock;
         this.store = store;
+        this.news = news;
     }
 
     /**
@@ -110,6 +113,8 @@ public class AlarmFiring {
             oneOffs.retire(firing.alarmId(), firing.due());
         }
         ledger.ended(firing.userId(), firing.alarmId());
+        // A one-off may be off now, and a snooze gone.
+        news.changed(firing.userId());
     }
 
     private CompletableFuture<FiringResult> begin(Due firing) {

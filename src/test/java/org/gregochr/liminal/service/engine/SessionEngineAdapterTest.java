@@ -108,6 +108,7 @@ class SessionEngineAdapterTest {
         when(engine.loaded()).thenReturn(true);
 
         assertThat(adapter.stopSleep(3)).isSameAs(stopped);
+        verify(news).changed(3);
         assertThat(adapter.loaded()).isTrue();
     }
 

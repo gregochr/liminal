@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -49,6 +50,7 @@ class AlarmFiringTest {
     private final AlarmLocks locks = new AlarmLocks();
     private final StoreBound bound = TestBounds.generous();
     private final FiringLedger ledger = new FiringLedger();
+    private final List<Long> told = new CopyOnWriteArrayList<>();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private AlarmFiring firing;
@@ -61,7 +63,7 @@ class AlarmFiringTest {
         schedule = new AlarmSchedule(quartz, times, manager);
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC), bound);
+            Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
     }
 
     @AfterEach
@@ -278,6 +280,13 @@ class AlarmFiringTest {
         firing.run(due(TODAY, false));
 
         verify(notifications).alert(9L, "Alarm failed", "liminal could not start your alarm.");
+    }
+
+    @Test
+    void theScreensAreToldOnceAFiringIsSettled() {
+        firing.run(new AlarmFiring.Due(1, 9, NOW, false, null));
+
+        assertThat(told).containsExactly(9L);
     }
 
     @Test

@@ -12,6 +12,12 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 - **Events**: `GET /api/events` sends the whole picture (`state`) and `sleep:failed`/`wake:failed`.
 - **Deploying**: a new database volume, and `LIMINAL_SUBNET` and `LIMINAL_GATEWAY` in `.env`. The app refuses to start
   under `prod` without the two home-control addresses.
+  **Required: set a new `JWT_SECRET`.** Ids start again at 1 in the new database, so an old sign-in must not survive it.
+- **Sign-in**: a token is refused unless a stored user still has its id and its name; a database that cannot be asked
+  within a second lets the signed token through, so Stop still works.
+- **Screens**: every browser of a user keeps the last stored part read when the database is down, volume steps no longer
+  restart database reads, a sleep's Stop is shown at once, and a stop that failed says whether it was a speaker or
+  lights.
 
 - **Stop** reaches the engine before any lock or the database. A change to an alarm, its settings or alerts is shown on
   the open screens at once; a database that is down or slow does not hold back a ringing alarm on them.

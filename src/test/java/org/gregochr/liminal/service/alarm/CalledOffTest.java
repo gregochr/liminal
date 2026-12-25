@@ -59,6 +59,7 @@ class CalledOffTest {
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final FakeEngine engine = new FakeEngine();
     private final FiringLedger ledger = new FiringLedger();
+    private final List<Long> told = new CopyOnWriteArrayList<>();
     private final AlarmLocks locks = new AlarmLocks(Duration.ofMillis(100));
     private final CountDownLatch hung = new CountDownLatch(1);
     private final List<Thread> threads = new CopyOnWriteArrayList<>();
@@ -97,10 +98,10 @@ class CalledOffTest {
         schedule = new AlarmSchedule(quartz, times, manager);
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine,
-            mock(NotificationService.class), clock, bound);
+            mock(NotificationService.class), clock, bound, userId -> { });
         service = new AlarmService(alarms, mock(UserRepository.class), schedule, new AlarmRules(times, clock),
             locks, engine, ledger, userId -> { }, clock, manager, bound);
-        check = new ScheduleCheck(alarms, schedule, locks, ledger, oneOffs, clock, bound);
+        check = new ScheduleCheck(alarms, schedule, locks, ledger, oneOffs, clock, bound, told::add);
     }
 
     @AfterEach
@@ -168,6 +169,8 @@ class CalledOffTest {
         check.run();
         assertThat(schedule.snoozedUntil(1)).isEmpty();
         assertThat(ledger.cancelsOwed()).isEmpty();
+        // The screens showed it as still to come.
+        assertThat(told).containsExactly(4L);
     }
 
     @Test

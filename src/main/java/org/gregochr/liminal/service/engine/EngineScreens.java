@@ -21,7 +21,7 @@ public class EngineScreens implements SessionObserver {
 
     @Override
     public void progress(SessionView view) {
-        news.changed(view.userId());
+        news.moved(view.userId());
     }
 
     @Override

@@ -53,7 +53,7 @@ class ScheduleCheckTest {
         schedule = new AlarmSchedule(quartz, times, manager);
         check = new ScheduleCheck(alarms, schedule, new AlarmLocks(), ledger,
             new OneOffs(alarms, times, ledger, manager, TestBounds.generous()), new MutableClock(),
-            TestBounds.generous());
+            TestBounds.generous(), userId -> { });
     }
 
     @AfterEach
@@ -217,7 +217,7 @@ class ScheduleCheckTest {
         when(alarms.findById(3L)).thenReturn(Optional.empty());
 
         new ScheduleCheck(alarms, failing, new AlarmLocks(), ledger,
-            mock(OneOffs.class), new MutableClock(), TestBounds.generous()).run();
+            mock(OneOffs.class), new MutableClock(), TestBounds.generous(), userId -> { }).run();
 
         verify(failing).cancelSnooze(3L);
     }
@@ -240,7 +240,7 @@ class ScheduleCheckTest {
 
         new ScheduleCheck(alarms, watched, new AlarmLocks(), ledger,
             new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class), TestBounds.generous()),
-            new MutableClock(), TestBounds.generous()).run();
+            new MutableClock(), TestBounds.generous(), userId -> { }).run();
 
         org.mockito.Mockito.verify(watched).clearUnreadableLeftovers();
     }

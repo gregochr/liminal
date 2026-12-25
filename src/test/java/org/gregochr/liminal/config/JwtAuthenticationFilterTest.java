@@ -5,16 +5,22 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.SseTicketService;
+import org.gregochr.liminal.service.SignedInUsers;
+import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.UserRepository;
+import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.Duration;
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.filter;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -28,17 +34,21 @@ class JwtAuthenticationFilterTest {
     private JwtService jwtService;
     private JwtAuthenticationFilter filter;
     private SseTicketService ticketService;
+    @Mock private UserRepository users;
 
     @BeforeEach
     void setUp() {
         jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long", null);
         ticketService = new SseTicketService();
-        filter = new JwtAuthenticationFilter(jwtService, ticketService);
+        filter = new JwtAuthenticationFilter(jwtService, ticketService,
+            new SignedInUsers(users, Runnable::run, new MutableClock(),
+                Duration.ofSeconds(1)));
         SecurityContextHolder.clearContext();
     }
 
     @Test
     void validToken_setsAuthentication() throws Exception {
+        when(users.findById(42L)).thenReturn(Optional.of(User.builder().username("alice").build()));
         String token = jwtService.generateToken(42L, "alice");
         when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
 
@@ -86,9 +96,20 @@ class JwtAuthenticationFilterTest {
         // This test previously asserted the opposite. The fallback applied to EVERY endpoint,
         // and those tokens live 7 days, so a URL captured from an access log, browser history
         // or a Referer header was a week of full account access.
+        MockHttpServletRequest asked = new MockHttpServletRequest();
+        asked.setParameter("token", jwtService.generateToken(42L, "alice"));
+
+        filter.doFilterInternal(asked, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verify(filterChain).doFilter(asked, response);
+    }
+
+    @Test
+    void aTokenWhoseIdIsNowSomebodyElsesDoesNotAuthenticate() throws Exception {
+        when(users.findById(42L)).thenReturn(Optional.of(User.builder().username("bob").build()));
         String token = jwtService.generateToken(42L, "alice");
-        when(request.getHeader("Authorization")).thenReturn(null);
-        lenient().when(request.getParameter("token")).thenReturn(token);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
 
         filter.doFilterInternal(request, response, filterChain);
 
@@ -122,6 +143,7 @@ class JwtAuthenticationFilterTest {
 
     @Test
     void aBearerJwtAuthenticatesWithTheFullUserRole() throws Exception {
+        when(users.findById(42L)).thenReturn(Optional.of(User.builder().username("alice").build()));
         String token = jwtService.generateToken(42L, "alice");
         when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
 

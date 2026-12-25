@@ -3,6 +3,7 @@ package org.gregochr.liminal.service.alarm;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.UserNews;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -26,11 +27,12 @@ public class ScheduleCheck {
     private final OneOffs oneOffs;
     private final Clock clock;
     private final StoreBound store;
+    private final UserNews news;
     private final Set<Long> failing = ConcurrentHashMap.newKeySet();
 
     /** Makes it. */
     public ScheduleCheck(AlarmRepository alarms, AlarmSchedule schedule, AlarmLocks locks, FiringLedger ledger,
-            OneOffs oneOffs, Clock clock, StoreBound store) {
+            OneOffs oneOffs, Clock clock, StoreBound store, UserNews news) {
         this.alarms = alarms;
         this.schedule = schedule;
         this.locks = locks;
@@ -38,6 +40,7 @@ public class ScheduleCheck {
         this.oneOffs = oneOffs;
         this.clock = clock;
         this.store = store;
+        this.news = news;
     }
 
     /** Checks everything; one alarm that fails does not keep the others from being checked. */
@@ -80,6 +83,7 @@ public class ScheduleCheck {
                 locks.run(owner.alarmId(), () -> {
                     schedule.cancelSnoozeSetBy(owner.alarmId(), owner.userId(), at);
                     ledger.cancelled(owner.userId(), owner.alarmId(), at);
+                    news.changed(owner.userId());
                 });
             } catch (RuntimeException e) {
                 log.warn("A snooze that was called off is still to be cancelled — alarmId={}: {}", owner.alarmId(),
