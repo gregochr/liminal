@@ -147,7 +147,7 @@ class PartsTest extends Bench {
             org.gregochr.liminal.model.SavedSession::setLanded, LAMP, true);
         session.couldNotStop("LIVE", "the music");
 
-        session.pressed(NOW.plusSeconds(5));
+        session.pressed(NOW.plusSeconds(5), false);
         session.couldNotStop("LIVE", "the music");
         sim.runNow();
 

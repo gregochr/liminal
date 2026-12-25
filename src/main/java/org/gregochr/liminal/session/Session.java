@@ -106,16 +106,21 @@ final class Session {
         return unapplied;
     }
 
-    /** Keeps when a person pressed Stop, before anything is sent: whoever sends it counts from then. */
-    void pressed(Instant when) {
+    /**
+     * Keeps when a person pressed Stop and whether the lights are part of it, before anything is sent: whoever sends it
+     * counts from then. In one step, so that no save holds one of the two without the other.
+     */
+    void pressed(Instant when, boolean lights) {
         boolean again = state.get().stopped();
         unapplied.clear();
         notStopped.clear();
         synchronized (saved) {
             saved.setStoppedAt(when);
+            saved.setStopLights(lights);
             // A light an earlier press has turned off is not owed another: somebody may have turned it on since.
             saved.setLanded(again ? String.join(",", landedLights()) : "");
         }
+        save();
     }
 
     /** The lights whose stop has landed, by the names a stop knows them by. */
@@ -284,9 +289,15 @@ final class Session {
 
     private void ended(SessionState before, Instant now) {
         // A shutdown never saves an end: what it interrupts is found again.
-        if (before.parts() + before.quieting() == 1 && before.endedAt() == null && !abandoned) {
+        if (before.parts() + before.quieting() != 1 || abandoned) {
+            return;
+        }
+        if (before.endedAt() == null) {
             remember(record -> record.setEndedAt(now));
             tell(screens -> screens.ended(view.get()));
+        } else {
+            // A later stop is done with it: what the screens showed as stopping may be gone.
+            tell(screens -> screens.progress(view.get()));
         }
     }
 

@@ -72,7 +72,8 @@ final class WakeSeek {
 
     /** Says that it is still trying, however long the call under way takes. */
     private void watch(StopSignal over) {
-        session.ports().spawner().spawn(session.id().musicKey() + " watch", () -> {
+        // With no thread for this the music is sought all the same: only the telling is lost.
+        Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " watch", () -> {
             if (calls.await(over, TRYING) && !over.stopped() && !session.quiet().stopped()) {
                 session.alert("Wake-up still trying", "There is no wake-up music yet. liminal is still trying.");
             }

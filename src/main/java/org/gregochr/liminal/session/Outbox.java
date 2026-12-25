@@ -34,7 +34,12 @@ final class Outbox {
             }
             draining = true;
         }
-        spawner.spawn(name, this::drain);
+        if (!Spawner.tryStart(spawner, name, this::drain)) {
+            // What is queued goes with the next that is added.
+            synchronized (queue) {
+                draining = false;
+            }
+        }
     }
 
     private void drain() {

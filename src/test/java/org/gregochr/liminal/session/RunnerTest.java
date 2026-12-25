@@ -129,7 +129,7 @@ class RunnerTest extends Bench {
         Session session = start(sleeper(), false);
         seconds(5);
 
-        session.pressed(sim.clock.instant());
+        session.pressed(sim.clock.instant(), false);
         session.stop(java.util.Map.of());
         minutes(2);
 

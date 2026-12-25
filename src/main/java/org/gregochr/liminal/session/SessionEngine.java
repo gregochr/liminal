@@ -101,7 +101,10 @@ public final class SessionEngine {
             left.rooms().stream().filter(left.played()::contains).forEach(room -> {
                 older.keep(SavedSession::getLeftOver, SavedSession::setLeftOver,
                     SessionState.music(room) + "=" + newer.id().key(), true);
-                leftOver(older, SessionState.music(room), newer);
+                String target = SessionState.music(room);
+                if (askLeftOver(older, target, newer)) {
+                    new Stopping(older).work(target, ignored -> { });
+                }
             });
         }
         older.save();
@@ -134,8 +137,7 @@ public final class SessionEngine {
             // Whether the lights are part of the stop is settled by the first press, and stays so.
             boolean lights = again ? session.saved(record -> record.isStopLights()) : atWork;
             // In memory before anything is sent, and saved after, so that a slow database delays no call.
-            session.pressed(now);
-            session.remember(record -> record.setStopLights(lights));
+            session.pressed(now, lights);
             request.send(session, atWork ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights,
                 session.landedLights());
         }
@@ -184,25 +186,26 @@ public final class SessionEngine {
             }
             return;
         }
-        resumeLeftOver(session, record);
+        // Counted now and started last: none can find itself alone, and save an end before the parts are counted.
+        List<String> left = askLeftOver(session, record);
         if (record.getStoppedAt() != null) {
             finishStopping(session, record);
         } else if (!ended) {
             resumeOrEnd(session, record);
         }
+        left.forEach(target -> new Stopping(session).work(target, ignored -> { }));
     }
 
-    /** Goes on waiting for the rooms a newer session had left behind. */
-    private void resumeLeftOver(Session session, SavedSession record) {
-        Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
-            .filter(entry -> session.state().owns(entry[0])).forEach(entry -> leftOver(session, entry[0],
-                registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)));
+    /** Goes on waiting for the rooms a newer session had left behind: counts them, and says which need a thread. */
+    private List<String> askLeftOver(Session session, SavedSession record) {
+        return Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
+            .filter(entry -> session.state().owns(entry[0])).filter(entry -> askLeftOver(session, entry[0],
+                registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)))
+            .map(entry -> entry[0]).toList();
     }
 
-    private static void leftOver(Session older, String target, Session newer) {
-        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
-            new Stopping(older).work(target, ignored -> { });
-        }
+    private static boolean askLeftOver(Session older, String target, Session newer) {
+        return older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target);
     }
 
     private void finishStopping(Session session, SavedSession record) {
