@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service.alarm;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.quartz.CronScheduleBuilder;
@@ -257,16 +258,11 @@ public class AlarmSchedule {
      * cannot be read, it is.
      */
     public boolean snoozeStands(long alarmId, String mark) {
-        try {
-            return quartz(() -> {
-                JobDetail job = scheduler.getJobDetail(Jobs.snoozeJob(alarmId));
-                return job != null && job.getJobDataMap().getString(Jobs.FINGERPRINT).equals(mark);
-            });
-        } catch (RuntimeException e) {
-            log.warn("A snooze could not be looked up as it fired; it rings — alarmId={}: {}", alarmId,
-                e.getClass().getSimpleName());
-            return true;
-        }
+        Boolean stands = Contained.call(() -> quartz(() -> {
+            JobDetail job = scheduler.getJobDetail(Jobs.snoozeJob(alarmId));
+            return job != null && job.getJobDataMap().getString(Jobs.FINGERPRINT).equals(mark);
+        }), log, "A snooze could not be looked up as it fired; it rings — alarmId=" + alarmId);
+        return stands == null || stands;
     }
 
     /** When the alarm's snooze rings, if one is waiting. One whose time has come is no longer waiting. */
