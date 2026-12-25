@@ -1,0 +1,40 @@
+name: Warm Maven dependency cache
+description: >-
+  Restores the shared Maven cache (the repository and the wrapper distribution), or on a miss downloads what the PIT
+  jobs need and saves it. This is the only place that saves it: the PIT jobs restore it read-only, so that they
+  do not ask Maven Central for the same files at once (it answered HTTP 429 on 2026-12-25). Run it after checkout and
+  setup-java (without `cache: maven`). Used by ci.yml and pitest.yml.
+
+outputs:
+  key:
+    description: Cache key, for the jobs that restore it.
+    value: ${{ steps.key.outputs.key }}
+
+runs:
+  using: composite
+  steps:
+    # The poms, the wrapper, the committed local repository and this file: a change to any of them warms it again.
+    - id: key
+      shell: bash
+      env:
+        HASH: ${{ hashFiles('pom.xml', '.mvn/**', 'local-repo/**', '.github/actions/maven-deps/action.yml') }}
+      run: echo "key=maven-pit-${RUNNER_OS}-${HASH}" >> "$GITHUB_OUTPUT"
+
+    - id: m2
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.m2/repository
+          ~/.m2/wrapper
+        key: ${{ steps.key.outputs.key }}
+
+    # PIT itself is run, over no class at all, because it resolves its launcher and its JUnit 5 plugin only then.
+    - name: Download what the PIT jobs need
+      if: steps.m2.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        chmod +x mvnw
+        ./mvnw -Ppit-session test-compile org.pitest:pitest-maven:mutationCoverage \
+          '-Dpit.targetClasses=org.gregochr.liminal.no-such-package.*' -DfailWhenNoMutations=false \
+          --batch-mode --no-transfer-progress

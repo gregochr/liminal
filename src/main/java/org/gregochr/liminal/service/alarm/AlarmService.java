@@ -42,11 +42,12 @@ public class AlarmService {
     private final UserNews news;
     private final Clock clock;
     private final TransactionTemplate transactions;
+    private final StoreBound store;
 
     /** Makes it. */
     public AlarmService(AlarmRepository alarms, UserRepository users, AlarmSchedule schedule, AlarmRules rules,
             AlarmLocks locks, Engine engine, FiringLedger ledger, UserNews news, Clock clock,
-            PlatformTransactionManager manager) {
+            PlatformTransactionManager manager, StoreBound store) {
         this.alarms = alarms;
         this.users = users;
         this.schedule = schedule;
@@ -57,6 +58,7 @@ public class AlarmService {
         this.news = news;
         this.clock = clock;
         this.transactions = new TransactionTemplate(manager);
+        this.store = store;
     }
 
     /** The user's alarms. */
@@ -156,21 +158,29 @@ public class AlarmService {
         if (!engine.loaded()) {
             throw new UnavailableException("liminal is still starting up. Try again in a moment.");
         }
-        return locks.with(id, () -> {
-            owned(userId, id);
-            if (schedule.snoozedUntil(id).isPresent()) {
-                throw new ConflictException("This alarm is already snoozed.");
-            }
-            if (!holds(userId, id, true)) {
-                throw new ConflictException("This alarm is not ringing, so there is nothing to snooze.");
-            }
-            Instant at = clock.instant().plus(SNOOZE);
-            transactions.executeWithoutResult(status -> schedule.snooze(id, userId, at));
-            engine.stopWake(userId, id);
-            news.changed(userId);
-            log.info("Snoozed — alarmId={}, restartAt={}", id, at);
-            return new PendingSnooze(id, at);
-        });
+        Instant asked = clock.instant();
+        return store.get(() -> locks.with(id, () -> snoozed(userId, id, asked)));
+    }
+
+    private PendingSnooze snoozed(long userId, long id, Instant asked) {
+        owned(userId, id);
+        if (schedule.snoozedUntil(id).isPresent()) {
+            throw new ConflictException("This alarm is already snoozed.");
+        }
+        if (!holds(userId, id, true)) {
+            throw new ConflictException("This alarm is not ringing, so there is nothing to snooze.");
+        }
+        Instant at = clock.instant().plus(SNOOZE);
+        transactions.executeWithoutResult(status -> schedule.snooze(id, userId, at));
+        // A Stop pressed while this waited for the database wins: a snooze landing late must not ring.
+        if (ledger.stoppedSince(userId, id, asked)) {
+            schedule.cancelSnooze(id, at.toString());
+            throw new ConflictException("This alarm was stopped.");
+        }
+        engine.stopWake(userId, id);
+        news.changed(userId);
+        log.info("Snoozed — alarmId={}, restartAt={}", id, at);
+        return new PendingSnooze(id, at);
     }
 
     private boolean holds(long userId, long id, boolean onlyLive) {
@@ -180,11 +190,11 @@ public class AlarmService {
 
     /** Cancels a pending snooze. */
     public void cancelSnooze(long userId, long id) {
-        locks.run(id, () -> {
+        store.run(() -> locks.run(id, () -> {
             owned(userId, id);
             schedule.cancelSnooze(id);
             news.changed(userId);
-        });
+        }));
     }
 
     /**
@@ -196,19 +206,16 @@ public class AlarmService {
      */
     public CompletableFuture<StopOutcome> stop(long userId, long id) {
         Instant pressed = clock.instant();
-        boolean held = holds(userId, id, false) || !engine.loaded();
-        CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
-            : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
+        // One being got going, and not yet the engine's, is stopped too: it may be waiting for the database.
+        boolean held = holds(userId, id, false) || !engine.loaded() || ledger.inFlight(userId, id);
+        // Kept before the engine is told: a firing looks for it after handing itself over.
         if (held) {
             ledger.stopped(userId, id, pressed);
         }
+        CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
+            : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
         try {
-            transactions.executeWithoutResult(status -> alarms.markStopped(id, userId, pressed));
-            return locks.with(id, () -> {
-                owned(userId, id);
-                ledger.stopped(userId, id, clock.instant());
-                return first.thenCombine(cancelAndStop(userId, id), AlarmService::both);
-            });
+            return store.get(() -> saved(userId, id, pressed, first));
         } catch (DataAccessException | TransactionException e) {
             if (held) {
                 log.warn("The database failed while an alarm was stopped; its wake is stopped — alarmId={}", id);
@@ -220,10 +227,17 @@ public class AlarmService {
         }
     }
 
-    /**
-     * A failure to cancel the snooze does not keep the wake from being stopped again. A snooze that was waiting is
-     * something stopped, whatever the engine had.
-     */
+    /** What the database keeps of a Stop, and the snooze it cancels. */
+    private CompletableFuture<StopOutcome> saved(long userId, long id, Instant pressed,
+            CompletableFuture<StopOutcome> first) {
+        transactions.executeWithoutResult(status -> alarms.markStopped(id, userId, pressed));
+        return locks.with(id, () -> {
+            owned(userId, id);
+            ledger.stopped(userId, id, clock.instant());
+            return first.thenCombine(cancelAndStop(userId, id), AlarmService::both);
+        });
+    }
+
     private CompletableFuture<StopOutcome> cancelAndStop(long userId, long id) {
         CompletableFuture<StopOutcome> outcome;
         boolean snoozed = false;

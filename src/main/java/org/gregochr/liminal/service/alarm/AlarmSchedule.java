@@ -132,6 +132,22 @@ public class AlarmSchedule {
         remove(Jobs.snoozeTrigger(alarmId), Jobs.snoozeJob(alarmId));
     }
 
+    /** Which snooze is stored for an alarm, if one is. */
+    public Optional<String> snoozeMark(long alarmId) {
+        return quartz(() -> Optional.ofNullable(scheduler.getJobDetail(Jobs.snoozeJob(alarmId)))
+            .map(job -> job.getJobDataMap().getString(Jobs.FINGERPRINT)));
+    }
+
+    /** Removes that snooze and no other: one set since is left, however late this runs. */
+    public void cancelSnooze(long alarmId, String mark) {
+        change(() -> {
+            JobDetail job = scheduler.getJobDetail(Jobs.snoozeJob(alarmId));
+            if (job != null && mark.equals(job.getJobDataMap().getString(Jobs.FINGERPRINT))) {
+                delete(Jobs.snoozeTrigger(alarmId), Jobs.snoozeJob(alarmId));
+            }
+        });
+    }
+
     /** A trigger that completes while it is being removed makes Quartz fail once, so it is tried twice. */
     private void remove(TriggerKey trigger, JobKey job) {
         change(() -> {

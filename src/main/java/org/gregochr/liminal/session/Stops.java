@@ -28,9 +28,13 @@ record Stops(Map<String, Reason> working, Set<String> again) {
         Map<String, Reason> more = new HashMap<>(working);
         Set<String> once = new HashSet<>(again);
         targets.forEach((target, reason) -> {
-            if (more.put(target, reason) != null) {
+            Reason before = more.get(target);
+            if (before != null) {
                 once.add(target);
             }
+            // A stop on top of a room left behind still knows whom it was left to.
+            more.put(target, before == null || reason.newer() != null ? reason
+                : new Reason(reason.mode(), before.newer()));
         });
         return new Stops(Map.copyOf(more), Set.copyOf(once));
     }

@@ -45,6 +45,7 @@ class AlarmFiringFailureTest {
     private final NotificationService notifications = mock(NotificationService.class);
     private final Engine engine = mock(Engine.class);
     private final Scheduler quartz = mock(Scheduler.class);
+    private final StoreBound bound = TestBounds.generous();
     private final FiringLedger ledger = new FiringLedger();
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final AlarmTimes times = AlarmTimesTest.times("UTC");
@@ -52,11 +53,12 @@ class AlarmFiringFailureTest {
 
     private AlarmFiring firing(OneOffs oneOffs) {
         return new AlarmFiring(alarms, new AlarmSchedule(quartz, times, manager), times, new AlarmLocks(), ledger,
-            oneOffs, engine, notifications, Clock.fixed(TODAY, ZoneOffset.UTC));
+            oneOffs, engine, notifications, Clock.fixed(TODAY, ZoneOffset.UTC),
+            bound);
     }
 
     private AlarmFiring firing() {
-        return firing(new OneOffs(alarms, times, ledger, manager));
+        return firing(new OneOffs(alarms, times, ledger, manager, bound));
     }
 
     private static Alarm oneOff() {

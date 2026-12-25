@@ -612,10 +612,12 @@ threshold of 85, set in `pom.xml` and ratcheted up, never down.
 | `pit-service-alarm` | `service.alarm` | 374 / 376 (99%) |
 | `pit-service-rest` | every other `service` class | 819 / 826 (99%) |
 | `pit-web` | `controller`, `config` | 90 / 90 (100%) |
-| `pit-homecontrol` | `homecontrol`, `session` | not re-measured |
+| `pit-homecontrol` | `homecontrol` | not re-measured |
+| `pit-session` with `pit-session-`{`stop`, `fade`, `engine`, `seek`, `keep`, `sleep`, `run`, `rest`} | `session`, one job a part; `rest` takes every class the others do not name | not re-measured |
 
-Run one with `./mvnw -Ppit-web test-compile org.pitest:pitest-maven:mutationCoverage`. A new `service` class outside
-`service.alarm` falls into `pit-service-rest`. `PitPartsTest` fails the build if a class in these packages is in no
+Run one with `./mvnw -Ppit-web test-compile org.pitest:pitest-maven:mutationCoverage`; a session part takes both
+profiles (`-Ppit-session,pit-session-fade`). A new `session` class falls into `pit-session-rest`, a new `service` class
+outside `service.alarm` into `pit-service-rest`. `PitPartsTest` fails the build if a class in these packages is in no
 part or in two, or if a part is not run by one job in each workflow.
 
 All parts run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are

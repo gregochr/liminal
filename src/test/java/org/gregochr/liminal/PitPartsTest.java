@@ -85,6 +85,7 @@ class PitPartsTest {
                 names.addAll(found);
             }
         }
+        assertThat(names).hasSizeGreaterThan(50);
         return names;
     }
 

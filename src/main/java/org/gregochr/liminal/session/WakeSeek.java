@@ -7,7 +7,6 @@ import org.gregochr.liminal.homecontrol.StopSignal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -89,7 +88,7 @@ final class WakeSeek {
                 return false;
             }
             // Nothing is played over sound: it is waited for, to turn out to be ours.
-            if (strangeSince == null && fresh.isPresent() && round(fresh.get(), mine)) {
+            if (strangeSince == null && fresh.isPresent() && round(fresh.get(), mine, deadline)) {
                 return going();
             }
             if (!calls.now().isBefore(deadline) && !waiting()) {
@@ -133,8 +132,11 @@ final class WakeSeek {
             || transitioningSince != null && calls.since(transitioningSince).compareTo(TO_TRANSITION) < 0;
     }
 
-    /** One round: true when the goal is met, otherwise what can bring it nearer is sent. */
-    private boolean round(ServiceState state, List<String> mine) {
+    /**
+     * One round: true when the goal is met, otherwise what can bring it nearer is sent. Nothing is sent once the
+     * deadline has passed: a play already out is only waited for.
+     */
+    private boolean round(ServiceState state, List<String> mine, Instant deadline) {
         List<String> use = Rooms.onlineOf(state, mine);
         tellOfMissing(use);
         if (use.isEmpty()) {
@@ -147,7 +149,7 @@ final class WakeSeek {
         boolean coming = Rooms.transitioning(state, lead)
             && Rooms.doing(state, lead, plan.favourite()) == Rooms.Doing.OURS;
         transitioningSince = coming ? Optional.ofNullable(transitioningSince).orElse(calls.tick()) : null;
-        if (!waiting()) {
+        if (!waiting() && calls.now().isBefore(deadline)) {
             unmuteThenPlay(state, use, mine);
         }
         return false;
@@ -161,10 +163,10 @@ final class WakeSeek {
         }
     }
 
-    /** How loud it is to be now: music got back after a loss is where the curve has got to. */
     /**
-     * The volume the music comes back at: the saved fade's, as a person's nudge moved it, and after the fade what
-     * the room was last heard at if that is below the target.
+     * The volume the music comes back at: where the saved fade has got to, as a person's nudge moved it, and once
+     * its end has passed where it was going. A room turned down after that keeps its level, if it is below what it
+     * could have reached: its own cap may hold it lower than the target with nobody's doing.
      */
     private int level() {
         Instant started = session.musicStartedAt();
@@ -172,11 +174,15 @@ final class WakeSeek {
         if (since == null) {
             return planned;
         }
-        List<Note> notes = session.roomsHeld().stream().map(room -> session.note(SessionState.music(room))).toList();
-        return notes.stream().map(note -> note.reached(calls.now())).filter(Objects::nonNull).findFirst()
-            .or(() -> notes.stream().map(Note::heard).filter(Objects::nonNull).findFirst()
-                .filter(heard -> heard < planned))
+        return session.musicFade().map(note -> note.reached(calls.now()))
+            .or(() -> session.roomsHeld().stream().filter(room -> turnedDown(room, planned))
+                .map(room -> session.note(SessionState.music(room)).heard()).findFirst())
             .orElse(planned);
+    }
+
+    private boolean turnedDown(String room, int planned) {
+        Integer heard = session.note(SessionState.music(room)).heard();
+        return heard != null && heard < Math.min(planned, goal.cap(room));
     }
 
     private void unmuteThenPlay(ServiceState state, List<String> use, List<String> mine) {

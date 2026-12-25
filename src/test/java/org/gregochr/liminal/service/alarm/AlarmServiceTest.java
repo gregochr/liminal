@@ -164,7 +164,8 @@ class AlarmServiceTest extends AlarmServiceFixture {
         List<Long> seen = new ArrayList<>();
         AlarmService telling = new AlarmService(alarms, users, schedule, new AlarmRules(AlarmTimesTest.times("UTC"),
             Clock.fixed(NOW, ZoneOffset.UTC)), new AlarmLocks(), engine, ledger,
-            userId -> seen.add(alarms.count() == 0 ? 0 : userId), Clock.fixed(NOW, ZoneOffset.UTC), manager);
+            userId -> seen.add(alarms.count() == 0 ? 0 : userId), Clock.fixed(NOW, ZoneOffset.UTC), manager,
+            TestBounds.generous());
         long id = telling.create(sam, weekly()).getId();
         telling.update(sam, id, weekly());
         telling.setEnabled(sam, id, false);

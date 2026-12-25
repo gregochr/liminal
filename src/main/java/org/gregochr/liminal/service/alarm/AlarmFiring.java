@@ -35,10 +35,12 @@ public class AlarmFiring {
     private final Engine engine;
     private final NotificationService notifications;
     private final Clock clock;
+    private final StoreBound store;
 
     /** Makes it. */
     public AlarmFiring(AlarmRepository alarms, AlarmSchedule schedule, AlarmTimes times, AlarmLocks locks,
-            FiringLedger ledger, OneOffs oneOffs, Engine engine, NotificationService notifications, Clock clock) {
+            FiringLedger ledger, OneOffs oneOffs, Engine engine, NotificationService notifications, Clock clock,
+            StoreBound store) {
         this.alarms = alarms;
         this.schedule = schedule;
         this.times = times;
@@ -48,6 +50,7 @@ public class AlarmFiring {
         this.engine = engine;
         this.notifications = notifications;
         this.clock = clock;
+        this.store = store;
     }
 
     /**
@@ -67,32 +70,54 @@ public class AlarmFiring {
     private record Read(Optional<Alarm> alarm) {
     }
 
-    /** Rings the alarm if it should still ring, and waits until that is settled. */
+    /**
+     * Rings the alarm if it should still ring, and waits until that is settled. Nothing here waits for the database
+     * longer than a bound: one that does not answer is one that cannot be read, and the alarm rings.
+     */
     public void run(Due firing) {
-        FiringResult result = Contained.call(() -> locks.with(firing.alarmId(), () -> begin(firing)).join(), log,
+        FiringResult result = Contained.call(() -> begun(firing).join(), log,
             "A wake could not be started — alarmId=" + firing.alarmId());
         if (result == null) {
             Contained.call(Executors.callable(() -> notifications.alert(firing.userId(), "Alarm failed",
                 "liminal could not start your alarm.")), log,
                 "A failed alarm could not be told — alarmId=" + firing.alarmId());
         }
-        locks.run(firing.alarmId(), () -> {
-            try {
-                if (!firing.snooze()) {
-                    oneOffs.retire(firing.alarmId(), firing.due());
-                }
-            } finally {
-                ledger.ended(firing.alarmId());
+        try {
+            locks.run(firing.alarmId(), () -> finished(firing));
+        } catch (AlarmBusyException e) {
+            // The schedule check switches a one-off off later.
+            if (!firing.snooze()) {
+                ledger.owe(firing.alarmId(), firing.due());
             }
-        });
+            ledger.ended(firing.userId(), firing.alarmId());
+        }
+    }
+
+    private CompletableFuture<FiringResult> begun(Due firing) {
+        try {
+            return locks.with(firing.alarmId(), () -> begin(firing));
+        } catch (AlarmBusyException e) {
+            log.warn("An alarm's lock was not free as it fired; it goes on without — alarmId={}", firing.alarmId());
+            return begin(firing);
+        }
+    }
+
+    private void finished(Due firing) {
+        try {
+            if (!firing.snooze()) {
+                oneOffs.retire(firing.alarmId(), firing.due());
+            }
+        } finally {
+            ledger.ended(firing.userId(), firing.alarmId());
+        }
     }
 
     private CompletableFuture<FiringResult> begin(Due firing) {
-        ledger.began(firing.alarmId());
+        ledger.began(firing.userId(), firing.alarmId());
         if (cancelled(firing)) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
-        Read read = Contained.call(() -> new Read(alarms.findById(firing.alarmId())), log,
+        Read read = Contained.call(() -> new Read(store.get(() -> alarms.findById(firing.alarmId()))), log,
             "An alarm could not be read as it fired; it rings all the same — alarmId=" + firing.alarmId());
         if (read == null) {
             return ring(firing, firing.userId());
@@ -106,12 +131,21 @@ public class AlarmFiring {
     }
 
     /**
-     * Whether it was called off while it waited for the lock: a snooze whose job somebody deleted or replaced, or an
-     * alarm stopped at or after the time it fell due.
+     * Whether it was called off while it waited: stopped at or after the time it fell due, or a snooze whose job
+     * somebody deleted or replaced.
      */
     private boolean cancelled(Due firing) {
-        return firing.snooze() ? !schedule.snoozeStands(firing.alarmId(), firing.mark())
-            : ledger.stoppedSince(firing.userId(), firing.alarmId(), firing.due());
+        return stopped(firing) || firing.snooze() && !snoozeStands(firing);
+    }
+
+    private boolean stopped(Due firing) {
+        return ledger.stoppedSince(firing.userId(), firing.alarmId(), firing.due());
+    }
+
+    private boolean snoozeStands(Due firing) {
+        Boolean stands = Contained.call(() -> store.get(() -> schedule.snoozeStands(firing.alarmId(), firing.mark())),
+            log, "A snooze could not be looked up as it fired; it rings — alarmId=" + firing.alarmId());
+        return stands == null || stands;
     }
 
     /** Whether the saved record says it was stopped at or after the time it fell due, before a restart perhaps. */
@@ -136,18 +170,32 @@ public class AlarmFiring {
             && times.nextAfter(alarm, firing.due()).filter(next -> !next.isAfter(now)).isEmpty();
     }
 
+    /**
+     * Hands the firing to the engine before anything more is asked of the database. A Stop pressed while the alarm was
+     * being read is looked for on both sides of that: one that lands in between is seen by the second look, or else
+     * reaches the engine after the firing does.
+     */
     private CompletableFuture<FiringResult> ring(Due firing, long userId) {
+        if (stopped(firing)) {
+            return CompletableFuture.completedFuture(FiringResult.CANCELLED);
+        }
         log.info("Alarm fired — alarmId={}, due={}, snooze={}", firing.alarmId(), firing.due(), firing.snooze());
-        cancelWaitingSnooze(firing.alarmId());
-        return engine.fire(firing.alarmId(), userId, firing.due());
+        CompletableFuture<FiringResult> fired = engine.fire(firing.alarmId(), userId, firing.due());
+        if (stopped(firing)) {
+            engine.stopWake(userId, firing.alarmId());
+        }
+        cancelWaitingSnooze(firing);
+        return fired;
     }
 
     /** A firing replaces a snooze still waiting. A snooze that is itself ringing is not waiting. */
-    private void cancelWaitingSnooze(long alarmId) {
-        Contained.call(Executors.callable(() -> {
-            if (schedule.snoozedUntil(alarmId).isPresent()) {
-                schedule.cancelSnooze(alarmId);
-            }
-        }), log, "A pending snooze could not be cancelled — alarmId=" + alarmId);
+    private void cancelWaitingSnooze(Due firing) {
+        if (firing.snooze()) {
+            return;
+        }
+        long alarmId = firing.alarmId();
+        Contained.call(Executors.callable(() -> store.get(() -> schedule.snoozeMark(alarmId))
+            .ifPresent(mark -> store.run(() -> schedule.cancelSnooze(alarmId, mark)))), log,
+            "A pending snooze could not be cancelled — alarmId=" + alarmId);
     }
 }

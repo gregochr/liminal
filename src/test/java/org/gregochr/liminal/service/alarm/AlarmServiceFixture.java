@@ -59,7 +59,7 @@ abstract class AlarmServiceFixture {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         schedule = new AlarmSchedule(quartz, times, manager);
         service = new AlarmService(alarms, users, schedule, new AlarmRules(times, clock), new AlarmLocks(), engine,
-            ledger, told::add, clock, manager);
+            ledger, told::add, clock, manager, TestBounds.generous());
         sam = user("sam");
         alex = user("alex");
     }

@@ -39,6 +39,7 @@ abstract class AlarmFiringFixture {
     final NotificationService notifications = mock(NotificationService.class);
     final FakeEngine engine = new FakeEngine();
     final AlarmLocks locks = new AlarmLocks();
+    final StoreBound bound = TestBounds.generous();
     final FiringLedger ledger = new FiringLedger();
     Scheduler quartz;
     AlarmSchedule schedule;
@@ -50,9 +51,9 @@ abstract class AlarmFiringFixture {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         schedule = new AlarmSchedule(quartz, times, manager);
-        OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager);
+        OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), bound);
     }
 
     @AfterEach

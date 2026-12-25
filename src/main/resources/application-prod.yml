@@ -16,10 +16,12 @@ spring:
     username: ${DB_USERNAME:liminal}
     password: ${DB_PASSWORD:liminal}
     hikari:
+      # A second line behind the bounds in the app and the session engine: a database that hangs, rather than fails,
+      # gives its threads back. Quartz uses this datasource too; its statements and row locks take milliseconds here.
+      connection-timeout: 5000
       data-source-properties:
-        # Seconds: a connection that stops answering is given up rather than waited on for ever.
-        connectTimeout: 3
-        socketTimeout: 10
+        connectTimeout: 5
+        socketTimeout: 30
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect

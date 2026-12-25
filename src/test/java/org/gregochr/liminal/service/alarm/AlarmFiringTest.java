@@ -21,12 +21,12 @@ class AlarmFiringTest extends AlarmFiringFixture {
 
     @Test
     void anAlarmIsInFlightUntilEveryFiringOfItHasEnded() {
-        ledger.began(3);
-        ledger.began(3);
+        ledger.began(4, 3);
+        ledger.began(4, 3);
 
-        ledger.ended(3);
+        ledger.ended(4, 3);
         assertThat(ledger.inFlight(3)).isTrue();
-        ledger.ended(3);
+        ledger.ended(4, 3);
         assertThat(ledger.inFlight(3)).isFalse();
     }
 
