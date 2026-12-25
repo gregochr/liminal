@@ -70,11 +70,11 @@ class StopTest extends EngineFixture {
         if (playSeconds > 0) {
             sonos.slow("/favourites/radio_one", playSeconds);
         }
-        at(point, before, () -> engine.stopWake(ALARM));
+        at(point, before, () -> engine.stopWake(USER, ALARM));
         startWake(wake());
         seconds(45);
         if (firedAt == 0) {
-            engine.stopWake(ALARM);
+            engine.stopWake(USER, ALARM);
         }
         minutes(5);
 
@@ -211,7 +211,7 @@ class StopTest extends EngineFixture {
         startWake(wake());
         minutes(30);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(5);
 
         assertThat(applied("pause")).containsOnlyOnce("pause lounge").isSubsetOf("pause lounge", "pause bed1");
@@ -224,7 +224,7 @@ class StopTest extends EngineFixture {
         minutes(30);
         sonos.playing("radio_two", 20, "lounge", "bed1");
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(5);
 
         assertThat(applied("pause")).isEmpty();
@@ -236,7 +236,7 @@ class StopTest extends EngineFixture {
         minutes(21);
         minutes(60);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(5);
 
         assertThat(applied("pause")).isEmpty();
@@ -260,7 +260,7 @@ class StopTest extends EngineFixture {
         seconds(1);
 
         engine.stopSleep(USER + 1);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(5);
 
         assertThat(sonos.sent).noneMatch(line -> line.endsWith("/pause"));

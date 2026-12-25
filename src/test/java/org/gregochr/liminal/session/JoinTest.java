@@ -172,7 +172,7 @@ class JoinTest extends EngineFixture {
         restartWithTheDatabaseDown(3);
         assertThat(engine.loaded()).isFalse();
 
-        CompletableFuture<StopOutcome> outcome = engine.stopWake(ALARM);
+        CompletableFuture<StopOutcome> outcome = engine.stopWake(USER, ALARM);
         assertThat(outcome).isCompletedWithValue(StopOutcome.STOPPING);
         minutes(1);
 
@@ -245,7 +245,7 @@ class JoinTest extends EngineFixture {
     @Test
     void aStopBeforeTheReadDoesNotReachASessionThatStartedAfterItOrOneReadLater() {
         restartWithTheDatabaseDown(3);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(1);
         wakes.put(ALARM, new WakePlan(USER, ALARM, ports.now(), List.of("lounge"), "radio_one", List.of(),
             new WakePlan.Levels(10, 40, 20)));
@@ -256,7 +256,7 @@ class JoinTest extends EngineFixture {
 
         assertThat(applied("play")).hasSize(1);
         assertThat(applied("pause")).isEmpty();
-        assertThat(engine.stopWake(ALARM + 1)).isCompletedWithValue(StopOutcome.NO_SESSION);
+        assertThat(engine.stopWake(USER, ALARM + 1)).isCompletedWithValue(StopOutcome.NO_SESSION);
     }
 
     @Test

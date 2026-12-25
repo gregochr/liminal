@@ -12,11 +12,9 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
-import java.util.stream.Stream;
 
 /**
  * Starts, stops and takes up sessions. Nothing here waits for a service: each session's work is on its own threads.
@@ -42,8 +40,6 @@ public final class SessionEngine {
     private volatile boolean loaded;
     /** Stops pressed before the saved sessions were read, to be carried out as they are. */
     private final Map<Owner, Instant> stopsToCarryOut = new HashMap<>();
-    /** For a caller that knows whose an alarm is without saying. */
-    private static final long ANYONE = 0;
     private final StopSignal retrying = new StopSignal();
 
     /** What was asked to stop, and by whom: checked against whose the session turns out to be. */
@@ -135,12 +131,6 @@ public final class SessionEngine {
         older.save();
     }
 
-    private static void leftOver(Session older, String target, Session newer) {
-        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
-            new Stopping(older).work(target, ignored -> { });
-        }
-    }
-
     /**
      * Stops a user's sleep: pauses the music and turns the lights off.
      *
@@ -151,12 +141,10 @@ public final class SessionEngine {
         return stop(SessionKind.SLEEP, userId, userId);
     }
 
-    /** Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. */
-    synchronized CompletableFuture<StopOutcome> stopWake(long alarmId) {
-        return stop(SessionKind.WAKE, alarmId, ANYONE);
-    }
-
-    /** As {@link #stopWake(long)}, for one user: another's wake of that number is not touched. */
+    /**
+     * Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. Another
+     * user's wake of that number is not touched.
+     */
     synchronized CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
         return stop(SessionKind.WAKE, alarmId, userId);
     }
@@ -164,7 +152,7 @@ public final class SessionEngine {
     /** Before the saved sessions are read, a stop is remembered, and is never told there was nothing to stop. */
     private CompletableFuture<StopOutcome> stop(SessionKind kind, long ownerId, long userId) {
         List<Session> theirs = registry.of(kind, ownerId).stream()
-            .filter(session -> userId == ANYONE || session.plan().userId() == userId).toList();
+            .filter(session -> session.plan().userId() == userId).toList();
         if (loaded) {
             return stop(theirs);
         }
@@ -236,9 +224,7 @@ public final class SessionEngine {
 
     /** Marks a saved session as stopped, if that was asked for before it was read. */
     private boolean stoppedUnread(SessionId id, SavedSession record) {
-        Instant pressed = Stream.of(record.getUserId(), ANYONE)
-            .map(userId -> stopsToCarryOut.get(new Owner(id.kind(), id.ownerId(), userId)))
-            .filter(Objects::nonNull).findFirst().orElse(null);
+        Instant pressed = stopsToCarryOut.get(new Owner(id.kind(), id.ownerId(), record.getUserId()));
         if (pressed == null || record.getStoppedAt() != null || record.getStartedAt().isAfter(pressed)) {
             return false;
         }
@@ -284,6 +270,12 @@ public final class SessionEngine {
         Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
             .filter(entry -> session.state().owns(entry[0])).forEach(entry -> leftOver(session, entry[0],
                 registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)));
+    }
+
+    private static void leftOver(Session older, String target, Session newer) {
+        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
+            new Stopping(older).work(target, ignored -> { });
+        }
     }
 
     private void finishStopping(Session session, SavedSession record) {

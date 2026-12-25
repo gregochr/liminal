@@ -331,7 +331,7 @@ class RampOutcomeTest extends EngineFixture {
     void aStoppedSessionIsNotPutBackAfterARestart(SessionKind kind) {
         running(kind);
         engine.stopSleep(USER);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(10);
         List<String> before = List.copyOf(sonos.sent);
         sonos.restart();

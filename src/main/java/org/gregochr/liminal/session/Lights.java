@@ -147,10 +147,10 @@ final class Lights {
             Optional<Integer> level = calls.ports().hue().state()
                 .flatMap(state -> Kept.level(state.resource(group.path())));
             Integer had = session.note(name).level();
-            if (had != null && level.filter(now -> Math.abs(now - had) > Fade.LEEWAY).isPresent()) {
+            if (moved(had, level)) {
                 return;
             }
-            Reply reply = gap == Gap.UNREAD || level.isEmpty() && had != null ? Reply.UNSURE : send(call);
+            Reply reply = unsure(gap, had, level) ? Reply.UNSURE : send(call);
             if (reply.settlesAnEnd() || reply.outcome() == Reply.Outcome.ENDED) {
                 return;
             }
@@ -161,6 +161,14 @@ final class Lights {
             }
             calls.rest(Fade.RETRY);
         }
+    }
+
+    private static boolean moved(Integer had, Optional<Integer> level) {
+        return had != null && level.filter(now -> Math.abs(now - had) > Fade.LEEWAY).isPresent();
+    }
+
+    private static boolean unsure(Gap gap, Integer had, Optional<Integer> level) {
+        return gap == Gap.UNREAD || level.isEmpty() && had != null;
     }
 
     private Reply send(Supplier<org.gregochr.liminal.homecontrol.CommandResult> call) {

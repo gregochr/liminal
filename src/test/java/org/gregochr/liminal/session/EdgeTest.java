@@ -170,7 +170,7 @@ class EdgeTest extends EngineFixture {
         sonos.after = line -> {
             if (line.endsWith("/unmute")) {
                 sonos.after = other -> { };
-                engine.stopWake(ALARM);
+                engine.stopWake(USER, ALARM);
             }
         };
 
@@ -187,7 +187,7 @@ class EdgeTest extends EngineFixture {
         startWake(wake(List.of(), List.of(LAMPS), 40, 40, 0));
         seconds(20);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(5);
         long tried = posts(hue, "/light");
         minutes(20);
@@ -251,7 +251,7 @@ class EdgeTest extends EngineFixture {
         };
 
         engine.stopSleep(USER);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(2);
 
         assertThat(sonos.ramps).isEmpty();
@@ -334,7 +334,7 @@ class EdgeTest extends EngineFixture {
         minutes(1);
         List<String> before = List.copyOf(hue.sent);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         sim.run(Duration.ofSeconds(5));
 
         assertThat(hue.sent).isEqualTo(before);

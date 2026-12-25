@@ -103,17 +103,14 @@ final class Stopping {
             Optional<ServiceState> fresh = Calls.readable(calls.ports().sonos(), List.of(Rooms.path(room)));
             Verdict verdict = verdict(fresh, room, mode);
             Optional<StopOutcome> over = over(fresh, room, mode, verdict, result);
-            // The state changes after a command's end: a room that was sent a play is quiet when it is seen so twice.
-            boolean settled = verdict != Verdict.QUIET || last == Verdict.QUIET
-                || result instanceof CommandResult.Done || !session.state().played().contains(room);
+            boolean settled = settled(room, verdict, last, result);
             last = verdict;
             if (over.isPresent() && settled) {
                 return over.get();
             }
-            if (verdict == Verdict.SOUNDING || mode == Mode.LIVE && verdict == Verdict.UNREAD) {
+            if (toPause(verdict, mode)) {
                 // A pause that was not applied, and a stop taken up after a restart, look for a person's wish first.
-                Instant press = session.saved(record -> record.getStoppedAt());
-                if (chosenSince(fresh, room, result instanceof CommandResult.NotApplied ? asked : press)) {
+                if (chosenSince(fresh, room, wishesFrom(result, asked))) {
                     return StopOutcome.OTHER_MUSIC;
                 }
                 Optional<CommandResult> answer = calls.stopping(name, () -> calls.ports().sonos().pause(room));
@@ -132,6 +129,20 @@ final class Stopping {
             calls.await(session.quiet(), AGAIN);
         }
         return StopOutcome.STOPPING;
+    }
+
+    /** The state changes after a command's end: a room that was sent a play is quiet when it is seen so twice. */
+    private boolean settled(String room, Verdict verdict, Verdict last, CommandResult result) {
+        return verdict != Verdict.QUIET || last == Verdict.QUIET || result instanceof CommandResult.Done
+            || !session.state().played().contains(room);
+    }
+
+    private static boolean toPause(Verdict verdict, Mode mode) {
+        return verdict == Verdict.SOUNDING || mode == Mode.LIVE && verdict == Verdict.UNREAD;
+    }
+
+    private Instant wishesFrom(CommandResult result, Instant asked) {
+        return result instanceof CommandResult.NotApplied ? asked : session.saved(record -> record.getStoppedAt());
     }
 
     private Verdict verdict(Optional<ServiceState> fresh, String room, Mode mode) {
@@ -220,8 +231,7 @@ final class Stopping {
             Optional<ResourceState> shown = calls.ports().hue().state()
                 .flatMap(state -> state.resource(group.path()));
             Optional<Integer> level = Kept.level(shown);
-            // Only an off can undo what a person has since set, and only once our own fade has left the light.
-            if (off && setSince(name, level) && !shown.filter(now -> ramping(now, key)).isPresent()) {
+            if (off && theirs(name, level, shown, key)) {
                 break;
             }
             Optional<CommandResult> result = calls.stopping(name,
@@ -229,10 +239,7 @@ final class Stopping {
             if (result.isEmpty() || session.quiet().stopped()) {
                 break;
             }
-            if (result.get() instanceof CommandResult.NotApplied) {
-                level.ifPresent(seen -> session.unapplied().put(name, seen));
-            }
-            if (result.get() instanceof CommandResult.Done && still(group, key)) {
+            if (quietened(result.get(), group, name, level)) {
                 break;
             }
             if (calls.since(since).compareTo(LIMIT) >= 0) {
@@ -242,6 +249,18 @@ final class Stopping {
             calls.await(session.quiet(), AGAIN);
         }
         return StopOutcome.STOPPING;
+    }
+
+    /** Only an off can undo what a person has since set, and only once our own fade has left the light. */
+    private boolean theirs(String name, Optional<Integer> level, Optional<ResourceState> shown, String key) {
+        return setSince(name, level) && !shown.filter(now -> ramping(now, key)).isPresent();
+    }
+
+    private boolean quietened(CommandResult result, HueGroup group, String name, Optional<Integer> level) {
+        if (result instanceof CommandResult.NotApplied) {
+            level.ifPresent(seen -> session.unapplied().put(name, seen));
+        }
+        return result instanceof CommandResult.Done && still(group, session.id().lightsKey());
     }
 
     private boolean setSince(String name, Optional<Integer> level) {
