@@ -11,6 +11,9 @@ public interface PushSubscriptionRepository extends JpaRepository<PushSubscripti
     /** Finds every push subscription a user has registered. */
     List<PushSubscription> findByUserId(Long userId);
 
-    /** Tells whether a user has already registered this push endpoint. */
-    boolean existsByUserIdAndEndpoint(Long userId, String endpoint);
+    /** Finds every registration of one push endpoint, whoever it belongs to. */
+    List<PushSubscription> findByEndpoint(String endpoint);
+
+    /** Tells whether a user has any subscription. */
+    boolean existsByUserId(Long userId);
 }

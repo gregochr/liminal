@@ -68,7 +68,7 @@ class StatelessAuthIT {
     void anUnauthenticatedCallSetsNoCookieAndCreatesNoSession() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/alarms")).andReturn();
 
-        assertThat(result.getResponse().getStatus()).isIn(401, 403);
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
         assertNoCookieAndNoSession(result);
     }
 
@@ -83,14 +83,23 @@ class StatelessAuthIT {
                 .andReturn();
         MvcResult remove = mockMvc.perform(delete("/api/alarms/1")).andReturn();
 
-        assertThat(create.getResponse().getStatus()).isIn(401, 403);
-        assertThat(remove.getResponse().getStatus()).isIn(401, 403);
+        assertThat(create.getResponse().getStatus()).isEqualTo(401);
+        assertThat(remove.getResponse().getStatus()).isEqualTo(401);
         // The same request with the header is accepted, so the rejection above is about the missing credential.
         MvcResult withToken = mockMvc.perform(post("/api/alarms")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content(alarm))
                 .andReturn();
         assertThat(withToken.getResponse().getStatus()).isBetween(200, 299);
+    }
+
+    @Test
+    void anExpiredOrForgedSignInIsAnsweredUnauthorisedWhichTheScreensSignOutOn() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/alarms")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer not-a-token"))
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
     }
 
     private String register(String username) throws Exception {

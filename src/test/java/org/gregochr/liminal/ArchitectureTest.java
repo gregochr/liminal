@@ -42,15 +42,19 @@ class ArchitectureTest {
                 .layer("Repository").definedBy(ROOT + ".repository..")
                 .layer("Model").definedBy(ROOT + ".model..")
                 .layer("HomeControl").definedBy(ROOT + ".homecontrol..")
+                .layer("Session").definedBy(ROOT + ".session..")
                 .layer("Properties").definedBy(ROOT + ".properties..")
                 .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
                 .whereLayer("Config").mayNotBeAccessedByAnyLayer()
                 .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller", "Config")
-                .whereLayer("Repository").mayOnlyBeAccessedByLayers("Service")
-                .whereLayer("Model").mayOnlyBeAccessedByLayers("Controller", "Service", "Repository")
+                // The sleep and wake engine, above the clients and the data it keeps.
+                .whereLayer("Session").mayOnlyBeAccessedByLayers("Controller", "Config", "Service")
+                .whereLayer("Repository").mayOnlyBeAccessedByLayers("Service", "Session")
+                .whereLayer("Model")
+                .mayOnlyBeAccessedByLayers("Controller", "Service", "Repository", "Session")
                 .whereLayer("Properties").mayOnlyBeAccessedByLayers("Service", "Config")
-                // The clients of the home-control services: the services use them, and they use no other layer.
-                .whereLayer("HomeControl").mayOnlyBeAccessedByLayers("Service", "Config");
+                // The clients of the home-control services: the engine and the services use them.
+                .whereLayer("HomeControl").mayOnlyBeAccessedByLayers("Service", "Config", "Session");
 
         rule.check(production);
     }
@@ -60,7 +64,15 @@ class ArchitectureTest {
         classes().that().resideInAPackage(ROOT + ".homecontrol..")
                 .should().onlyDependOnClassesThat().resideOutsideOfPackages(
                         ROOT + ".controller..", ROOT + ".config..", ROOT + ".service..", ROOT + ".repository..",
-                        ROOT + ".model..", ROOT + ".properties..")
+                        ROOT + ".model..", ROOT + ".properties..", ROOT + ".session..")
+                .check(production);
+    }
+
+    @Test
+    void theSessionEngineUsesNothingAboveIt() {
+        classes().that().resideInAPackage(ROOT + ".session..")
+                .should().onlyDependOnClassesThat().resideOutsideOfPackages(
+                        ROOT + ".controller..", ROOT + ".config..", ROOT + ".service..", ROOT + ".properties..")
                 .check(production);
     }
 
@@ -76,7 +88,7 @@ class ArchitectureTest {
         classes().that().resideInAPackage(ROOT + ".model..")
                 .should().onlyDependOnClassesThat().resideOutsideOfPackages(
                         ROOT + ".controller..", ROOT + ".service..", ROOT + ".repository..",
-                        ROOT + ".config..", ROOT + ".properties..", ROOT + ".homecontrol..")
+                        ROOT + ".config..", ROOT + ".properties..", ROOT + ".homecontrol..", ROOT + ".session..")
                 .check(production);
     }
 
@@ -90,7 +102,7 @@ class ArchitectureTest {
         classes().that().resideOutsideOfPackages(
                         ROOT + ".controller..", ROOT + ".config..", ROOT + ".service..",
                         ROOT + ".repository..", ROOT + ".model..", ROOT + ".properties..",
-                        ROOT + ".homecontrol..")
+                        ROOT + ".homecontrol..", ROOT + ".session..")
                 .should().haveFullyQualifiedName(ROOT + ".LiminalApplication")
                 .check(production);
     }
@@ -103,8 +115,8 @@ class ArchitectureTest {
     @Test
     void noClassInjectsIntoFields() {
         // Collaborators arrive through constructors, so a class cannot be built half-wired. This is what Quartz's
-        // job factory relies on for AlarmJob and HueFadeStepJob, and there are no exclusions. It covers every
-        // production package, the vendored-client adapters under org.gregochr.sonos included.
+        // job factory relies on for AlarmJob, and there are no exclusions. It covers every
+        // production package there is.
         JavaClasses everything = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .importPackages("org.gregochr");

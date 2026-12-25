@@ -1,0 +1,92 @@
+package org.gregochr.liminal.service.alarm;
+
+import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.model.Alarm;
+import org.gregochr.liminal.repository.AlarmRepository;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Makes the schedule agree with the alarms: every enabled alarm has a right schedule, and jobs without an enabled
+ * alarm go, except a pending snooze of an alarm that still exists. Run at start-up and every few minutes after.
+ */
+@Component
+@Slf4j
+public class ScheduleCheck {
+
+    private final AlarmRepository alarms;
+    private final AlarmSchedule schedule;
+    private final AlarmLocks locks;
+    private final FiringLedger ledger;
+    private final OneOffs oneOffs;
+    private final Clock clock;
+    private final Set<Long> failing = ConcurrentHashMap.newKeySet();
+
+    /** Makes it. */
+    public ScheduleCheck(AlarmRepository alarms, AlarmSchedule schedule, AlarmLocks locks, FiringLedger ledger,
+            OneOffs oneOffs, Clock clock) {
+        this.alarms = alarms;
+        this.schedule = schedule;
+        this.locks = locks;
+        this.ledger = ledger;
+        this.oneOffs = oneOffs;
+        this.clock = clock;
+    }
+
+    /** Checks everything; one alarm that fails does not keep the others from being checked. */
+    public void run() {
+        clearLeftovers();
+        Set<Long> ids = new HashSet<>(schedule.alarmIds());
+        alarms.findEnabledWithDays().forEach(alarm -> ids.add(alarm.getId()));
+        int failed = 0;
+        for (long id : ids) {
+            try {
+                locks.run(id, () -> check(id));
+                failing.remove(id);
+            } catch (RuntimeException e) {
+                failed++;
+                if (failing.add(id)) {
+                    log.error("An alarm's schedule could not be checked — alarmId={}", id, e);
+                }
+            }
+        }
+        if (failed > 0) {
+            throw new IllegalStateException(failed + " alarm schedules could not be checked");
+        }
+        log.debug("Alarm schedules checked — alarms={}", ids.size());
+    }
+
+    /** A failure here does not keep the alarms from being checked. */
+    private void clearLeftovers() {
+        try {
+            schedule.clearUnreadableLeftovers();
+        } catch (RuntimeException e) {
+            log.warn("Leftover triggers could not be checked: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    /** An alarm being got going is left alone: its job is in use, and it is checked again in a few minutes. */
+    private void check(long id) {
+        if (ledger.inFlight(id) || !settled(id)) {
+            return;
+        }
+        Optional<Alarm> alarm = alarms.findById(id);
+        alarm.filter(found -> Boolean.TRUE.equals(found.getEnabled()))
+            .ifPresentOrElse(schedule::repair, () -> schedule.removeAlarm(id));
+        if (alarm.isPresent()) {
+            schedule.repairSnooze(alarm.get(), clock.instant());
+        } else {
+            schedule.cancelSnooze(id);
+        }
+    }
+
+    /** A one-off that has rung and is still on is switched off, not scheduled and rung again. */
+    private boolean settled(long id) {
+        return ledger.owed(id).map(due -> oneOffs.retire(id, due)).orElse(true);
+    }
+}

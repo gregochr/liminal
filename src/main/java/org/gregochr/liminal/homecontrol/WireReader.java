@@ -124,6 +124,24 @@ final class WireReader {
             text(problem, "type"), text(problem, "failedStep"));
     }
 
+    /** A listing's commands, or null if the body is none; an entry with no time is left out. */
+    static List<ListedCommand> listed(JsonNode body) {
+        JsonNode commands = body == null ? null : body.get("commands");
+        if (commands == null || !commands.isArray()) {
+            return null;
+        }
+        List<ListedCommand> listed = new ArrayList<>();
+        for (JsonNode entry : commands) {
+            Instant at = instant(entry, "finishedAt");
+            Instant accepted = at == null ? instant(entry, "enqueuedAt") : at;
+            if (accepted != null) {
+                listed.add(new ListedCommand(text(entry, "command"), text(entry, "clientId"), text(entry, "status"),
+                    accepted));
+            }
+        }
+        return listed;
+    }
+
     static CommandOutcome outcome(JsonNode data) {
         JsonNode problem = data.path("problem");
         return new CommandOutcome(text(data, "commandId"), text(data, "command"), text(data, "status"),

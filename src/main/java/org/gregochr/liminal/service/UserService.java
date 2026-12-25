@@ -45,16 +45,7 @@ public class UserService {
         User saved = userRepository.save(user);
 
         // Create default PlaybackConfig for new user
-        PlaybackConfig config = PlaybackConfig.builder()
-                .user(saved)
-                .sonosEnabled(true)
-                .spotifyEnabled(false)
-                .spotifyConnected(false)
-                .wakeServiceType("CLASSIC_FM")
-                .wakeStreamId("classicfm")
-                .sleepServiceType("CLASSIC_FM")
-                .sleepStreamId("classicfm")
-                .build();
+        PlaybackConfig config = PlaybackConfig.builder().user(saved).build();
         configRepository.save(config);
 
         log.info("Registered user: {} ({})", LogSafe.value(saved.getUsername()), saved.getId());

@@ -1,5 +1,7 @@
 package org.gregochr.liminal.service;
 
+import java.time.Duration;
+import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -11,11 +13,12 @@ class LoginThrottleServiceTest {
     private static final String IP = "203.0.113.7";
     private static final String OTHER_IP = "198.51.100.42";
 
+    private final MutableClock clock = new MutableClock();
     private LoginThrottleService service;
 
     @BeforeEach
     void setUp() {
-        service = new LoginThrottleService();
+        service = new LoginThrottleService(clock);
     }
 
     @Test
@@ -102,6 +105,38 @@ class LoginThrottleServiceTest {
 
     @Test
     void nothingIsBlockedBeforeAnyFailures() {
+        assertThat(service.isBlocked("alice", IP)).isFalse();
+        assertThat(service.retryAfterSeconds("alice", IP)).isEqualTo(1);
+    }
+
+    private void fail(int times) {
+        for (int i = 0; i < times; i++) {
+            service.recordFailure("alice", IP);
+        }
+    }
+
+    @Test
+    void failuresOlderThanTheWindowAreNotCounted() {
+        fail(LoginThrottleService.MAX_FAILURES_PER_USER_AND_IP - 1);
+        clock.advance(LoginThrottleService.WINDOW.plusSeconds(1));
+
+        fail(LoginThrottleService.MAX_FAILURES_PER_USER_AND_IP - 1);
+
+        assertThat(service.isBlocked("alice", IP)).isFalse();
+    }
+
+    @Test
+    void theWaitToldCountsDownAndABlockEnds() {
+        assertThat(service.retryAfterSeconds("alice", IP)).isEqualTo(1);
+        fail(LoginThrottleService.MAX_FAILURES_PER_USER_AND_IP);
+        assertThat(service.retryAfterSeconds("alice", IP)).isEqualTo(LoginThrottleService.BLOCK.toSeconds());
+
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(service.retryAfterSeconds("alice", IP))
+            .isEqualTo(LoginThrottleService.BLOCK.toSeconds() - 60);
+        assertThat(service.isBlocked("alice", IP)).isTrue();
+        clock.advance(LoginThrottleService.BLOCK);
+
         assertThat(service.isBlocked("alice", IP)).isFalse();
         assertThat(service.retryAfterSeconds("alice", IP)).isEqualTo(1);
     }

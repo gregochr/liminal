@@ -15,6 +15,11 @@ spring:
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:liminal}
     password: ${DB_PASSWORD:liminal}
+    hikari:
+      data-source-properties:
+        # Seconds: a connection that stops answering is given up rather than waited on for ever.
+        connectTimeout: 3
+        socketTimeout: 10
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
@@ -24,3 +29,13 @@ spring:
   h2:
     console:
       enabled: false
+
+  quartz:
+    properties:
+      # Without this Quartz cannot read job data back from a Postgres bytea column.
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+
+# No default here: without these no alarm could play, so the app refuses to start.
+home-control:
+  sonos-url: ${HOME_CONTROL_SONOS_URL:}
+  hue-url: ${HOME_CONTROL_HUE_URL:}

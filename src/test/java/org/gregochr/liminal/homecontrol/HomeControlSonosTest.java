@@ -1,7 +1,6 @@
 package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -38,9 +37,12 @@ class HomeControlSonosTest extends SonosFixture {
     }
 
     @Test
-    void membersMustBeSaid() {
-        assertThatThrownBy(() -> sonos.playFavourite("lounge", "radio_one", null, 1))
-            .isInstanceOf(NullPointerException.class);
+    void membersLeftUnsaidKeepTheGrouping() throws IOException {
+        done("POST", "/v1/rooms/lounge/favourites/radio_one");
+
+        sonos.playFavourite("lounge", "radio_one", null, null);
+
+        assertThat(service.only().json()).isEqualTo(HomeControlHttp.JSON.readTree("{}"));
     }
 
     @Test
@@ -57,6 +59,35 @@ class HomeControlSonosTest extends SonosFixture {
             assertCommandHeaders(sent);
             assertThat(sent.body()).isEmpty();
         });
+    }
+
+    @Test
+    void theListingSaysWhoSentWhatAndWhen() {
+        service.fallback((sent, exchange) -> FakeService.respond(exchange, 200,
+            Map.of("Content-Type", "application/json"),
+            """
+            {"commands":[{"command":"pause","clientId":"deck","status":"succeeded","finishedAt":"2026-12-14T22:00:05Z"},
+             {"command":"play","enqueuedAt":"2026-12-14T22:00:00Z"},
+             {"command":"ramp","clientId":"deck"}]}"""));
+
+        assertThat(sonos.commands("lounge")).hasValue(List.of(
+            new ListedCommand("pause", "deck", "succeeded", Instant.parse("2026-12-14T22:00:05Z")),
+            new ListedCommand("play", null, null, Instant.parse("2026-12-14T22:00:00Z"))));
+        assertThat(service.only().path()).isEqualTo("/v1/commands");
+        assertThat(service.only().query()).isEqualTo("resource=rooms%2Flounge");
+    }
+
+    @Test
+    void aListingThatCannotBeReadSaysNothing() {
+        service.fallback((sent, exchange) -> FakeService.respond(exchange, 503, Map.of(), ""));
+        assertThat(sonos.commands("lounge")).isEmpty();
+
+        service.fallback((sent, exchange) -> FakeService.respond(exchange, 200, Map.of(), "{}"));
+        assertThat(sonos.commands("lounge")).isEmpty();
+
+        service.fallback((sent, exchange) -> exchange.close());
+        assertThat(sonos.commands("lounge")).isEmpty();
+        assertThat(sonos.commands("not a key")).isEmpty();
     }
 
     @Test

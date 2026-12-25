@@ -1,0 +1,28 @@
+### Changed — the backend plays through home-control's services
+
+The sleep and wake scheduling, settings, alerts and event stream are rebuilt for sonos-service and hue-service; the
+cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with their settings and environment variables.
+
+- **Settings**: `GET`/`PUT /api/config` hold Sonos rooms, wake and sleep favourites and Hue rooms or zones, checked
+  against the services' catalogues only where they changed. `GET /api/catalogue` lists what there is to choose.
+- **Alerts** work: the server's public key is served, a device can subscribe, unsubscribe and be tested, and a push
+  service's 404 or 410 removes the subscription.
+- **Alarms**: the row and its Quartz schedule change in one transaction; a firing slept through is rung or told once,
+  with the time it was due; one cut short by a restart is fired again. Past one-offs and alarms with no days are refused.
+- **Events**: `GET /api/events` sends the whole picture (`state`) and `sleep:failed`/`wake:failed`.
+- **Deploying**: a new database volume, and `LIMINAL_SUBNET` and `LIMINAL_GATEWAY` in `.env`. The app refuses to start
+  under `prod` without the two home-control addresses.
+
+- **Stop** reaches the engine before any lock or the database. A change to an alarm, its settings or alerts is shown on
+  the open screens at once; a database that is down or slow does not hold back a ringing alarm on them.
+- **Schedules** are checked every two minutes, and a trigger that cannot be read is replaced, so one never silences
+  the others.
+- **Alerts** go only to the browsers' push services (`liminal.push.allowed-hosts`), with high urgency, and no redirect
+  is followed. An expired sign-in is answered 401.
+
+- **The engine** is joined in: a Stop pressed while liminal is still starting is carried out, an ended session can be
+  stopped from the screens for an hour, and music that cannot be started is shown as well as pushed.
+- **Alarm times** are kept to the minute. A snooze that rings leaves alone a one-off since set for later that day, an
+  alarm moved as it falls due does not ring at its old time, and saving an alarm again keeps a firing that is due.
+- **A database that is down**: switching off or deleting a ringing alarm still stops it, and alerts go to the devices
+  last known. A Stop counts only for the alarm's owner.
