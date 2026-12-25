@@ -71,9 +71,6 @@ jobs:
       # command would drift silently, which is how the first run of this job
       # picked up 13.0.0 and its stricter key handling with nothing changed here.
       #
-      # Note this scans the vendored local-repo/ JARs too — sonos-java-client and
-      # hue-java-client get no Dependabot coverage (see .github/dependabot.yml),
-      # so this is the only automated look at what they pull in.
       # The secret is read into a DIFFERENTLY NAMED variable on purpose.
       #
       # dependency-check 13 picks up NVD_API_KEY from the environment on its own,

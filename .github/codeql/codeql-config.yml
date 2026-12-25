@@ -14,10 +14,6 @@ paths-ignore:
   # is why this pattern is broader than a plain dist/.
   - '**/dist/**'
   - 'src/main/resources/static/**'
-  # Vendored client JARs served from the file:// Maven repo. Binary, third-party.
-  - 'local-repo/**'
-  # A standalone design-reference component, not wired into the built app.
-  - 'docs/**'
 
 # security-and-quality is the widest standard suite: the security queries plus
 # maintainability and correctness ones. Worth the extra runtime on a codebase
