@@ -67,7 +67,7 @@ class SignedInUsersTest {
         when(repository.findById(1L)).thenReturn(named("sam"));
         users.stillNamed(1, "sam");
         clock.advance(SignedInUsers.BELIEVED.minusSeconds(1));
-        users.stillNamed(1, "sam");
+        assertThat(users.stillNamed(1, "sam")).isTrue();
         verify(repository, times(1)).findById(1L);
 
         assertThat(users.stillNamed(1, "alex")).isFalse();

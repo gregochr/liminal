@@ -171,6 +171,42 @@ class StateAssemblerTest {
     }
 
     @Test
+    void anOlderReadFinishingLeavesANewerOnesAnswerToCount() throws Exception {
+        List<CountDownLatch> entered = List.of(new CountDownLatch(1), new CountDownLatch(1));
+        List<CountDownLatch> answer = List.of(new CountDownLatch(1), new CountDownLatch(1));
+        AtomicInteger reads = new AtomicInteger();
+        when(alarms.findByUserId(1L)).thenAnswer(call -> {
+            int read = reads.getAndIncrement();
+            if (read > 1) {
+                throw down();
+            }
+            entered.get(read).countDown();
+            assertThat(answer.get(read).await(5, TimeUnit.SECONDS)).isTrue();
+            return read == 0 ? List.of(alarm(8)) : List.of();
+        });
+        when(schedule.snoozedUntil(8)).thenReturn(Optional.of(EARLY));
+        StateAssembler waiting = new StateAssembler(engine, alarms, schedule, settings, banners,
+            task -> Thread.ofPlatform().daemon().start(task), Duration.ofSeconds(5));
+        CompletableFuture<LiveState> older = onAThread(waiting);
+        assertThat(entered.get(0).await(5, TimeUnit.SECONDS)).isTrue();
+        waiting.invalidate(1);
+        CompletableFuture<LiveState> newer = onAThread(waiting);
+        assertThat(entered.get(1).await(5, TimeUnit.SECONDS)).isTrue();
+
+        answer.get(0).countDown();
+        older.get(5, TimeUnit.SECONDS);
+        answer.get(1).countDown();
+        newer.get(5, TimeUnit.SECONDS);
+
+        assertThat(waiting.build(1).snoozes()).isEmpty();
+    }
+
+    private static CompletableFuture<LiveState> onAThread(StateAssembler assembler) {
+        return CompletableFuture.supplyAsync(() -> assembler.build(1),
+            task -> Thread.ofPlatform().daemon().start(task));
+    }
+
+    @Test
     void theLastReadOfOnlySoManyUsersIsKept() {
         snoozed(1, 5);
         snoozed(2, 6);

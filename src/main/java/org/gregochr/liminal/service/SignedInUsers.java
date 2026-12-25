@@ -39,7 +39,7 @@ public class SignedInUsers {
     private final UserRepository users;
     private final Executor executor;
     private final Clock clock;
-    private final Duration patience;
+    private final Duration databaseWait;
     private final Map<Long, Known> known = new ConcurrentHashMap<>();
     private final Map<Long, CompletableFuture<Optional<String>>> reading = new ConcurrentHashMap<>();
 
@@ -54,7 +54,7 @@ public class SignedInUsers {
         this.users = users;
         this.executor = executor;
         this.clock = clock;
-        this.patience = patience;
+        this.databaseWait = patience;
     }
 
     /**
@@ -93,6 +93,6 @@ public class SignedInUsers {
             key -> CompletableFuture.supplyAsync(() -> users.findById(key).map(User::getUsername), executor));
         // Also for one that nobody waited for to the end.
         read.whenComplete((name, failure) -> reading.remove(id, read));
-        return read.get(patience.toMillis(), TimeUnit.MILLISECONDS);
+        return read.get(databaseWait.toMillis(), TimeUnit.MILLISECONDS);
     }
 }

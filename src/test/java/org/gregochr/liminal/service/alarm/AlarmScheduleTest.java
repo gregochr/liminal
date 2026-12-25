@@ -238,4 +238,63 @@ class AlarmScheduleTest {
         verify(quartz).getTriggerKeys(asked.capture());
         assertThat(asked.getValue().getCompareToValue()).isEqualTo("RECOVERING_JOBS");
     }
+
+    @Test
+    void onlyThatUsersSnoozeSetByThenIsRemovedAndItSaysWhetherThereWasOne() {
+        Scheduler real = RamQuartz.create();
+        try {
+            AlarmSchedule kept = new AlarmSchedule(real, times,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
+            Instant at = Instant.parse("2026-03-02T07:09:00Z");
+            Instant set = at.minusSeconds(60);
+            assertThat(kept.cancelSnoozeSetBy(1, 4, set)).isFalse();
+            kept.snooze(1, 4, at, set);
+
+            assertThat(kept.cancelSnoozeSetBy(1, 5, set)).isFalse();
+            assertThat(kept.cancelSnoozeSetBy(1, 4, set.minusMillis(1))).isFalse();
+            assertThat(kept.cancelSnoozeSetBy(1, 4, set)).isTrue();
+            assertThat(kept.snoozedUntil(1)).isEmpty();
+        } finally {
+            shutDown(real);
+        }
+    }
+
+    @Test
+    void aSnoozeThatDoesNotSayWhenItWasSetIsTakenFromTheTimeItRingsOrElseReachedByAnyCallOff()
+            throws SchedulerException {
+        Scheduler real = RamQuartz.create();
+        try {
+            AlarmSchedule kept = new AlarmSchedule(real, times,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
+            Instant at = Instant.parse("2026-03-02T07:09:00Z");
+            Instant unsaid = at.minus(AlarmService.SNOOZE);
+            kept.snooze(1, 4, at, at);
+            forget(real, "set");
+
+            assertThat(kept.cancelSnoozeSetBy(1, 4, unsaid.minusMillis(1))).isFalse();
+            assertThat(kept.cancelSnoozeSetBy(1, 4, unsaid)).isTrue();
+
+            kept.snooze(1, 4, at, at);
+            forget(real, "set");
+            forget(real, "fingerprint");
+            assertThat(kept.cancelSnoozeSetBy(1, 4, Instant.EPOCH)).isTrue();
+        } finally {
+            shutDown(real);
+        }
+    }
+
+    /** As a job stored by other means might be: without one of the things it was built from. */
+    private static void forget(Scheduler real, String key) throws SchedulerException {
+        JobDetail job = real.getJobDetail(Jobs.snoozeJob(1));
+        assertThat(job.getJobDataMap().remove(key)).isNotNull();
+        real.addJob(job, true, true);
+    }
+
+    private static void shutDown(Scheduler real) {
+        try {
+            real.shutdown();
+        } catch (SchedulerException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }

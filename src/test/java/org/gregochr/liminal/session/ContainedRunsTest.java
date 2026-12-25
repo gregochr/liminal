@@ -97,6 +97,29 @@ class ContainedRunsTest extends EngineFixture {
     }
 
     @Test
+    void aFiringThatFailsBecauseOfAShutdownIsNeitherToldNorSettled() {
+        breaking.set(new Breaking("fire ", () -> runs.close()));
+        sonos.down = true;
+
+        CompletableFuture<Fired> fired = runs.fire(ALARM, USER, NOW);
+        seconds(30);
+
+        assertThat(alerts).isEmpty();
+        assertThat(fired).isNotDone();
+    }
+
+    @Test
+    void workQueuedBehindADrainThatIsUnderWayHasItsThread() {
+        Outbox outbox = new Outbox((name, work) -> { }, "outbox");
+
+        assertThat(outbox.add(() -> { })).isTrue();
+        assertThat(outbox.add(() -> { })).isTrue();
+        assertThat(new Outbox((name, work) -> {
+            throw new OutOfMemoryError("unable to create a thread");
+        }, "outbox").add(() -> { })).isFalse();
+    }
+
+    @Test
     void aFiringWithNoThreadIsToldAndCanBeFiredAgain() {
         refuse("fire ");
 

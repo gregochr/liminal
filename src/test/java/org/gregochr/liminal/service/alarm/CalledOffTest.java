@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
+import org.gregochr.liminal.service.FieldsException;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.engine.SessionPhase;
 import org.gregochr.liminal.service.push.NotificationService;
@@ -253,8 +254,48 @@ class CalledOffTest {
 
         assertThatThrownBy(() -> service.cancelSnooze(4, 1)).isInstanceOf(DataAccessException.class);
 
+        assertThat(ledger.cancelsOwed()).containsOnlyKeys(new FiringLedger.Owner(4, 1));
         assertThat(rings(snoozeDue(SNOOZE_AT, SET))).isFalse();
         assertThat(rings(alarmDue(FELL_DUE))).isTrue();
+    }
+
+    @Test
+    void aCancelThatIsDoneIsNoLongerOwed() {
+        stored();
+        schedule.snooze(1, 4, SNOOZE_AT, SET);
+
+        service.cancelSnooze(4, 1);
+        assertThat(ledger.cancelsOwed()).isEmpty();
+        schedule.snooze(1, 4, SNOOZE_AT, SET);
+        ringing();
+        service.stop(4, 1).join();
+
+        assertThat(schedule.snoozedUntil(1)).isEmpty();
+        assertThat(ledger.cancelsOwed()).isEmpty();
+    }
+
+    @Test
+    void anEditThatIsRefusedStopsNothing() {
+        stored();
+        ringing();
+        Alarm wrong = stored();
+        wrong.setEnabled(false);
+        wrong.setDays(List.of());
+
+        assertThatThrownBy(() -> service.update(4, 1, wrong)).isInstanceOf(FieldsException.class);
+
+        assertThat(engine.calls).isEmpty();
+    }
+
+    @Test
+    void theLatestCallOffIsTheOneThatCountsAndAnEarlierCancelDoesNotPayIt() {
+        ledger.callOff(4, 1, NOW);
+        ledger.callOff(4, 1, NOW.minusSeconds(60));
+
+        ledger.cancelled(4, 1, NOW.minusSeconds(60));
+
+        assertThat(ledger.calledOff(4, 1, false, NOW)).isTrue();
+        assertThat(ledger.cancelsOwed()).containsEntry(new FiringLedger.Owner(4, 1), NOW);
     }
 
     @ParameterizedTest
