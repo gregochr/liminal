@@ -58,6 +58,29 @@ public class Banners {
         return new ArrayList<>(banners);
     }
 
+    /**
+     * One banner for each room or light a stop gave up on. Needs nothing from the database.
+     *
+     * @param unstopped {@code sonos:<room>} and {@code hue:<path>}
+     */
+    public List<LiveState.Banner> stopFailed(List<String> unstopped) {
+        return unstopped.stream().map(this::named).distinct()
+            .map(name -> banner(BannerKind.STOP_FAILED, name)).toList();
+    }
+
+    /** The name a person knows it by, from the last catalogue read, or failing that its key. */
+    private String named(String target) {
+        String what = target.substring(target.indexOf(':') + 1);
+        if (target.startsWith("sonos:")) {
+            return catalogues.lastSonos().flatMap(catalogue -> catalogue.rooms().stream()
+                .filter(room -> room.key().equals(what)).map(SonosCatalogue.Room::name).findFirst()).orElse(what);
+        }
+        return catalogues.lastHue().flatMap(catalogue -> Stream.concat(
+            catalogue.rooms().stream().filter(room -> what.equals("rooms/" + room.key())),
+            catalogue.zones().stream().filter(zone -> what.equals("zones/" + zone.key())))
+            .map(HueCatalogue.Group::name).findFirst()).orElse(what.substring(what.indexOf('/') + 1));
+    }
+
     private static boolean setUp(SettingsView settings) {
         boolean music = !settings.sonosEnabled()
             || !settings.sonosRooms().isEmpty() && settings.wakeFavourite() != null;

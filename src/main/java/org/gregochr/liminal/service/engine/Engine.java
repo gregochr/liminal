@@ -66,4 +66,7 @@ public interface Engine {
 
     /** Ends everything without sending or saving anything more. */
     void shutdown();
+
+    /** The rooms and lights of a user's that a stop gave up on: {@code sonos:<room>} and {@code hue:<path>}. */
+    List<String> unstopped(long userId);
 }

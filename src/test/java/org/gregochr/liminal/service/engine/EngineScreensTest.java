@@ -35,11 +35,11 @@ class EngineScreensTest {
 
     @Test
     void aFailureIsToldAsASleepsOrAsItsAlarms() {
-        screens.failed(view(SessionKind.SLEEP), "no sleep");
-        screens.failed(view(SessionKind.WAKE), "no wake");
+        screens.failed(view(SessionKind.SLEEP), "no room is online");
+        screens.failed(view(SessionKind.WAKE), "liminal could not play your wake-up music.");
 
-        verify(news).sleepFailed(3, "no sleep");
-        verify(news).wakeFailed(3, 7, "no wake");
+        verify(news).sleepFailed(3, "No speaker is online.");
+        verify(news).wakeFailed(3, 7, "liminal could not play your wake-up music.");
         verify(news, times(2)).changed(3);
         verifyNoMoreInteractions(news);
     }

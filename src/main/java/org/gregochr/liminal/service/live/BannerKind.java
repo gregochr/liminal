@@ -9,5 +9,7 @@ public enum BannerKind {
     FAVOURITE_MISSING,
     LIGHT_MISSING,
     NOT_SET_UP,
-    NO_ALERTS
+    NO_ALERTS,
+    /** A stop gave up: the named room or light may still be on. */
+    STOP_FAILED
 }

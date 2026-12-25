@@ -34,6 +34,8 @@ final class Session {
     private final CompletableFuture<Fired> kept = new CompletableFuture<>();
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
+    /** What a stop gave up on, as the state names it, until a stop of it lands. */
+    private final Set<String> unstopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
     private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
     private final Set<String> told = ConcurrentHashMap.newKeySet();
@@ -237,11 +239,27 @@ final class Session {
 
     /** Tells the user, once, that something could not be stopped, however many find that. */
     /** Says that something could not be quietened, once for each press and each reason. */
-    void couldNotStop(String reason, String what) {
+    void couldNotStop(String reason, String what, String target) {
+        if (unstopped.add(target)) {
+            tell(screens -> screens.progress(view.get()));
+        }
         if (notStopped.add(reason + what)) {
             context.alert(plan.userId(), "Could not stop",
                 "liminal could not stop " + what + ". Please check it.");
         }
+    }
+
+    /** A stop of this room or light has since landed, or there is no longer anything of ours to stop there. */
+    void quietened(String target) {
+        if (unstopped.remove(target)) {
+            tell(screens -> screens.progress(view.get()));
+        }
+    }
+
+    /** The rooms and lights still held that a stop gave up on. */
+    List<String> unstopped() {
+        SessionState now = state.get();
+        return now.dropped() ? List.of() : unstopped.stream().filter(now::owns).toList();
     }
 
     /** An alert that several parts would raise: the user hears it once. */
@@ -262,7 +280,13 @@ final class Session {
         boolean nothing = now.dropped() || progress == Shown.Progress.ENDED
             && (now.rooms().isEmpty() || now.stopped() && notStopped.isEmpty());
         Integer target = plan instanceof WakePlan wake ? wake.levels().target() : null;
-        return nothing ? Optional.empty() : Optional.of(new Shown(view.get(), progress, target));
+        SessionView seen = view.get();
+        if (progress == Shown.Progress.ENDED) {
+            // When it really ended, which for one cut short is not when it was to.
+            seen = new SessionView(seen.id(), seen.userId(), seen.volume(), seen.startAt(), now.endedAt(),
+                seen.failures());
+        }
+        return nothing ? Optional.empty() : Optional.of(new Shown(seen, progress, target));
     }
 
     private Shown.Progress progress(SessionState now) {

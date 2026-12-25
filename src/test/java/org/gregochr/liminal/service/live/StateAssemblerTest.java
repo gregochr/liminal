@@ -1,5 +1,7 @@
 package org.gregochr.liminal.service.live;
 
+import org.gregochr.liminal.service.settings.CatalogueService;
+import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.service.alarm.AlarmSchedule;
@@ -161,5 +163,25 @@ class StateAssemblerTest {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    @Test
+    void aStopThatGaveUpIsShownThoughTheDatabaseIsDownAndGoesAsSoonAsItIsNoLongerSo() {
+        Banners real = new Banners(mock(Followers.class), mock(CatalogueService.class),
+            mock(NotificationService.class));
+        StateAssembler down = new StateAssembler(engine, alarms, schedule, settings, real, Runnable::run);
+        when(alarms.findByUserId(1L)).thenThrow(new DataAccessResourceFailureException("down"));
+        when(alarms.findByUserIdAndEnabledTrue(1L)).thenThrow(new DataAccessResourceFailureException("down"));
+        LiveState previous = new LiveState(null, List.of(), List.of(),
+            List.of(new LiveState.Banner(BannerKind.NOT_SET_UP, null)));
+        engine.unstopped.put(1L, List.of("sonos:atrium"));
+
+        LiveState failing = down.build(1, previous);
+
+        assertThat(failing.banners()).containsExactly(new LiveState.Banner(BannerKind.STOP_FAILED, "atrium"),
+            new LiveState.Banner(BannerKind.NOT_SET_UP, null));
+        engine.unstopped.clear();
+        assertThat(down.build(1, failing).banners())
+            .containsExactly(new LiveState.Banner(BannerKind.NOT_SET_UP, null));
     }
 }

@@ -127,4 +127,21 @@ class BannersTest {
             .containsExactly(banner(BannerKind.NO_ALERTS, null));
         assertThat(banners.of(1, settings(true, List.of(), null, null, false, List.of()), false)).isEmpty();
     }
+
+    @Test
+    void whatAStopGaveUpOnIsNamedAsThePersonKnowsIt() {
+        read();
+
+        assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/gallery", "hue:zones/downstairs")))
+            .containsExactly(banner(BannerKind.STOP_FAILED, "Atrium"), banner(BannerKind.STOP_FAILED, "Gallery"),
+                banner(BannerKind.STOP_FAILED, "Downstairs"));
+        assertThat(banners.stopFailed(List.of("sonos:attic", "hue:zones/loft")))
+            .containsExactly(banner(BannerKind.STOP_FAILED, "attic"), banner(BannerKind.STOP_FAILED, "loft"));
+    }
+
+    @Test
+    void beforeAnyCatalogueIsReadTheKeyIsGiven() {
+        assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/gallery")))
+            .containsExactly(banner(BannerKind.STOP_FAILED, "atrium"), banner(BannerKind.STOP_FAILED, "gallery"));
+    }
 }

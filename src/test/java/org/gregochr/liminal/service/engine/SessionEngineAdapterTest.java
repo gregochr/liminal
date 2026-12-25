@@ -146,4 +146,11 @@ class SessionEngineAdapterTest {
 
         assertThat(adapter.loaded()).isFalse();
     }
+
+    @Test
+    void whatAStopGaveUpOnIsTheEnginesToSay() {
+        when(engine.unstopped(3)).thenReturn(java.util.List.of("sonos:lounge"));
+
+        assertThat(adapter.unstopped(3)).containsExactly("sonos:lounge");
+    }
 }

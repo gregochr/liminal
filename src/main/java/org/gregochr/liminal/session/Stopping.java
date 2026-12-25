@@ -81,6 +81,9 @@ final class Stopping {
         if (session.quiet().stopped()) {
             return;
         }
+        if (outcome != StopOutcome.COULD_NOT_STOP) {
+            session.quietened(name);
+        }
         Stops.Reason reason = session.state().stops().working().get(name);
         if (reason.mode() == Mode.LEFTOVER) {
             session.saved(record -> Records.list(record.getLeftOver())).stream()
@@ -123,7 +126,7 @@ final class Stopping {
             }
             since = starting(why.newer()) ? calls.tick() : since;
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop(mode.name(), "the music");
+                session.couldNotStop(mode.name(), "the music", name);
                 return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
@@ -243,7 +246,7 @@ final class Stopping {
                 break;
             }
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop(Mode.LIVE.name(), "the lights in " + group.key());
+                session.couldNotStop(Mode.LIVE.name(), "the lights in " + group.key(), name);
                 return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
