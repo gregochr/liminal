@@ -166,7 +166,8 @@ class AlarmControllerTest {
             .thenReturn(new PendingSnooze(ALARM, Instant.parse("2026-03-02T07:09:00Z")));
 
         mvc.perform(post(SNOOZE_PATH)).andExpect(status().isOk())
-            .andExpect(content().json("{\"alarmId\":11,\"restartAt\":\"2026-03-02T07:09:00Z\"}", JsonCompareMode.STRICT));
+            .andExpect(content().json("{\"alarmId\":11,\"restartAt\":\"2026-03-02T07:09:00Z\"}",
+                JsonCompareMode.STRICT));
     }
 
     @Test

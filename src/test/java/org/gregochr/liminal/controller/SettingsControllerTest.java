@@ -52,7 +52,8 @@ class SettingsControllerTest {
     void readsTheSignedInUsersSettings() throws Exception {
         when(settings.get(Mvc.USER)).thenReturn(VIEW);
 
-        mvc.perform(get("/api/config")).andExpect(status().isOk()).andExpect(content().json(WIRE, JsonCompareMode.STRICT));
+        mvc.perform(get("/api/config")).andExpect(status().isOk()).andExpect(content().json(WIRE,
+            JsonCompareMode.STRICT));
     }
 
     @Test

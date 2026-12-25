@@ -127,7 +127,8 @@ class AuthControllerTest {
 
         login("wrong", HERE).andExpect(status().isTooManyRequests())
             .andExpect(header().string("Retry-After", "840"))
-            .andExpect(content().json("{\"error\":\"Too many failed attempts. Try again later.\"}", JsonCompareMode.STRICT));
+            .andExpect(content().json("{\"error\":\"Too many failed attempts. Try again later.\"}",
+                JsonCompareMode.STRICT));
         verify(userService, times(5)).authenticate("alice", "wrong");
         // Another address has its own count.
         login("wrong", "203.0.113.8").andExpect(status().isUnauthorized());
