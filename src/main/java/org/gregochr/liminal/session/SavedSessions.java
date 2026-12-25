@@ -41,11 +41,11 @@ final class SavedSessions {
 
     /**
      * Hands over every saved session that may still matter, the newest first: a room two of them name is the later
-     * one's. Then clears out the old ones.
+     * one's. Then says they are all in, and clears out the old ones.
      *
      * @return false if they could not be read, or have not been yet, which is tried again
      */
-    boolean takeUp(Consumer<SavedSession> adopt) {
+    boolean takeUp(Consumer<SavedSession> adopt, Runnable allRead) {
         if (reading == null) {
             reading = StoreRead.start(context.ports().spawner(), "saved sessions", () -> context.store()
                 .openOrEndedSince(context.ports().now().minus(Registry.STILL_STOPPABLE)), LOG,
@@ -61,6 +61,7 @@ final class SavedSessions {
             return false;
         }
         found.reversed().forEach(record -> adopt(record, adopt));
+        allRead.run();
         StoreRead.start(context.ports().spawner(), "old sessions", Executors.callable(
             () -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))), LOG,
             "Old sessions could not be deleted").within(context.ports().pause());

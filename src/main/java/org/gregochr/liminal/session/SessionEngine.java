@@ -6,6 +6,7 @@ import org.gregochr.liminal.model.SavedSession;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,8 +28,15 @@ public final class SessionEngine {
     private final Registry registry = new Registry();
     private final SessionRunner runner = new SessionRunner();
     private volatile boolean closed;
+    private volatile boolean loaded;
+    /** Stops pressed before the saved sessions were read, to be carried out as they are. */
+    private final Map<Owner, Instant> stopsToCarryOut = new HashMap<>();
     private final StopSignal retrying = new StopSignal();
     private final SavedSessions records;
+
+    /** What was asked to stop, and by whom: checked against whose the session turns out to be. */
+    private record Owner(SessionKind kind, long id, long userId) {
+    }
 
     /**
      * Makes an engine.
@@ -65,12 +73,21 @@ public final class SessionEngine {
         return Optional.of(id);
     }
 
-    /** Starts a wake, once for each firing. */
-    synchronized void startWake(WakePlan plan, Instant deadline) {
+    /**
+     * Starts a wake, once for each firing.
+     *
+     * @return what becomes of its first save
+     */
+    synchronized CompletableFuture<Fired> startWake(WakePlan plan, Instant deadline) {
         SessionId id = SessionId.wake(plan.alarmId(), plan.firedAt());
-        if (!closed && registry.find(id).isEmpty()) {
-            begin(session(id, plan, Records.of(id, plan, plan.firedAt(), deadline)));
+        if (closed) {
+            return new CompletableFuture<>();
         }
+        return registry.find(id).orElseGet(() -> {
+            Session session = session(id, plan, Records.of(id, plan, plan.firedAt(), deadline));
+            begin(session);
+            return session;
+        }).kept();
     }
 
     /** Whether it has been shut down, after which nothing starts. */
@@ -117,12 +134,32 @@ public final class SessionEngine {
      * @return what it came to
      */
     public synchronized CompletableFuture<StopOutcome> stopSleep(long userId) {
-        return stop(registry.of(SessionKind.SLEEP, userId));
+        return stop(SessionKind.SLEEP, userId, userId);
     }
 
-    /** Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. */
-    synchronized CompletableFuture<StopOutcome> stopWake(long alarmId) {
-        return stop(registry.of(SessionKind.WAKE, alarmId));
+    /**
+     * Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. Another
+     * user's wake of that number is not touched.
+     */
+    synchronized CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
+        return stop(SessionKind.WAKE, alarmId, userId);
+    }
+
+    /** Before the saved sessions are read, a stop is remembered, and is never told there was nothing to stop. */
+    private CompletableFuture<StopOutcome> stop(SessionKind kind, long ownerId, long userId) {
+        List<Session> theirs = registry.of(kind, ownerId).stream()
+            .filter(session -> session.plan().userId() == userId).toList();
+        if (loaded) {
+            return stop(theirs);
+        }
+        stopsToCarryOut.put(new Owner(kind, ownerId, userId), context.ports().now());
+        return stop(theirs)
+            .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
+    }
+
+    /** Whether the saved sessions have been read, so that what there is to stop is known. */
+    public boolean loaded() {
+        return loaded;
     }
 
     private CompletableFuture<StopOutcome> stop(List<Session> sessions) {
@@ -164,7 +201,24 @@ public final class SessionEngine {
     }
 
     private boolean load() {
-        return records.takeUp(this::adopt);
+        return records.takeUp(this::adopt, this::allRead);
+    }
+
+    private synchronized void allRead() {
+        loaded = true;
+        stopsToCarryOut.clear();
+    }
+
+    /** Marks a saved session as stopped, if that was asked for before it was read. */
+    private boolean stoppedUnread(SessionId id, SavedSession record) {
+        Instant pressed = stopsToCarryOut.get(new Owner(id.kind(), id.ownerId(), record.getUserId()));
+        if (pressed == null || record.getStoppedAt() != null || record.getStartedAt().isAfter(pressed)) {
+            return false;
+        }
+        record.setStoppedAt(pressed);
+        // The lights are part of the stop only of a session that was still at work.
+        record.setStopLights(record.getEndedAt() == null);
+        return true;
     }
 
     private synchronized void adopt(SavedSession record) {
@@ -172,8 +226,12 @@ public final class SessionEngine {
         if (closed || registry.find(id).isPresent()) {
             return;
         }
+        boolean unsaved = stoppedUnread(id, record);
         Session session = session(id, Records.plan(record), record);
         session.persisted();
+        if (unsaved) {
+            session.save();
+        }
         Records.list(record.getPlayed()).forEach(room -> session.change(now -> now.playing(room)));
         registry.addOlder(session);
         boolean ended = record.getEndedAt() != null;
@@ -276,6 +334,31 @@ public final class SessionEngine {
         return registry.all().stream()
             .filter(session -> session.plan().userId() == userId && session.state().live())
             .map(Session::view).toList();
+    }
+
+    /**
+     * The sessions of a user that the screens show: those doing something, and those that ended but can still be
+     * stopped.
+     *
+     * @param userId the user
+     * @return them
+     */
+    public synchronized List<Shown> shown(long userId) {
+        registry.forget(context.ports().now());
+        return registry.all().stream().filter(session -> session.plan().userId() == userId)
+            .flatMap(session -> session.shown().stream()).toList();
+    }
+
+    /**
+     * What a stop gave up on for a user and has not since stopped: {@code sonos:<room>} and {@code hue:<path>}.
+     *
+     * @param userId the user
+     * @return them
+     */
+    public synchronized List<String> unstopped(long userId) {
+        registry.forget(context.ports().now());
+        return registry.all().stream().filter(session -> session.plan().userId() == userId)
+            .flatMap(session -> session.unstopped().stream()).distinct().sorted().toList();
     }
 
     /** Ends every session without sending or saving anything more. */

@@ -98,7 +98,7 @@ class HungStoreTest extends EngineFixture {
         // Just before the wait after which it would be told that the alarm cannot be read.
         seconds(58);
 
-        runs.stop(ALARM);
+        runs.stop(USER, ALARM);
         minutes(11);
         release();
 

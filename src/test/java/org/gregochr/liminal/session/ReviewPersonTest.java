@@ -218,7 +218,7 @@ class ReviewPersonTest extends EngineFixture {
         startWake(lounge(40, 40, 0));
         minutes(30);
         sonos.room("lounge").online = false;
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(10);
 
         engine.shutdown();

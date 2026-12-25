@@ -286,7 +286,7 @@ class BoundaryTest extends EngineFixture {
         hue.fail("SLEEP".equals(kind) ? "/off" : "/ramp", FakeApi.Fault.OFFLINE, 3);
 
         engine.stopSleep(USER);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(1);
 
         assertThat(hue.ramps).isEmpty();
@@ -411,7 +411,7 @@ class BoundaryTest extends EngineFixture {
 
         engine.resume();
         minutes(1);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(1);
 
         assertThat(sonos.sent).doesNotContain("PUT /v1/rooms/bed1/volume");

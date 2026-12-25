@@ -39,7 +39,7 @@ class CancelledFiringTest extends EngineFixture {
         AtomicBoolean asked = new AtomicBoolean();
         store.before = () -> {
             if (asked.getAndSet(true) && once.compareAndSet(false, true)) {
-                runs.stop(ALARM);
+                runs.stop(USER, ALARM);
                 sim.hold(Duration.ofSeconds(seconds));
             }
         };
@@ -102,7 +102,7 @@ class CancelledFiringTest extends EngineFixture {
     private void looked(Duration after) {
         if (Thread.currentThread().getName().startsWith("sim fire ")
                 && !ports.clock().instant().isBefore(NOW.plus(after)) && once.compareAndSet(false, true)) {
-            runs.stop(ALARM);
+            runs.stop(USER, ALARM);
         }
     }
 

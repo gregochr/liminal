@@ -17,7 +17,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,7 +41,7 @@ class UserServiceTest {
     void register_createsUserAndConfig() {
         when(userRepository.existsByUsername("alice")).thenReturn(false);
         when(passwordEncoder.encode("pass123")).thenReturn("hashed");
-        when(userRepository.save(any())).thenAnswer(inv -> {
+        when(userRepository.save(argThat((User u) -> "alice".equals(u.getUsername())))).thenAnswer(inv -> {
             User u = inv.getArgument(0);
             u.setId(1L);
             return u;
@@ -59,7 +59,6 @@ class UserServiceTest {
         PlaybackConfig config = captor.getValue();
         assertThat(config.getUser()).isSameAs(user);
         assertThat(config.isSonosEnabled()).isTrue();
-        assertThat(config.isSpotifyEnabled()).isFalse();
     }
 
     @Test

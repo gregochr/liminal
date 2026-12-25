@@ -1,65 +1,40 @@
 package org.gregochr.liminal.controller;
 
-import org.gregochr.liminal.service.SleepService;
-import org.springframework.http.HttpStatus;
+import org.gregochr.liminal.service.StopAnswers;
+import org.gregochr.liminal.service.sleep.SleepService;
+import org.gregochr.liminal.session.StopOutcome;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-/** Starts, stops and reports the signed-in user's sleep fade. */
+/** Starts and stops the signed-in user's sleep; what it is doing comes from the event stream. */
 @RestController
 @RequestMapping("/api/sleep")
 public class SleepController {
 
-    private final SleepService sleepService;
+    private final SleepService sleep;
+    private final StopAnswers answers;
 
-    /** Creates the controller with the sleep service. */
-    public SleepController(SleepService sleepService) {
-        this.sleepService = sleepService;
+    /** Creates the controller. */
+    public SleepController(SleepService sleep, StopAnswers answers) {
+        this.sleep = sleep;
+        this.answers = answers;
     }
 
-    /** Starts the signed-in user's sleep fade. */
+    /** Starts a sleep. */
     @PostMapping("/start")
-    public ResponseEntity<?> startSleep() {
-        Long userId = resolveCurrentUserId();
-        try {
-            sleepService.startSleep(userId);
-            return ResponseEntity.ok(Map.of("status", "started"));
-        } catch (IllegalStateException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
-        }
+    public ResponseEntity<Void> start(@AuthenticationPrincipal Long userId) {
+        sleep.start(userId);
+        return ResponseEntity.accepted().build();
     }
 
-    /** Stops the signed-in user's sleep fade. */
+    /** Stops the sleep and says what it came to. */
     @PostMapping("/stop")
-    public ResponseEntity<Void> stopSleep() {
-        Long userId = resolveCurrentUserId();
-        sleepService.stopSleep(userId);
-        return ResponseEntity.noContent().build();
-    }
-
-    /** Reports whether the signed-in user has a sleep fade running. */
-    @GetMapping("/active")
-    public ResponseEntity<?> isActive() {
-        Long userId = resolveCurrentUserId();
-        boolean active = sleepService.isActive(userId);
-        if (active) {
-            return ResponseEntity.ok(Map.of("active", true));
-        }
-        return ResponseEntity.noContent().build();
-    }
-
-    Long resolveCurrentUserId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Long userId) {
-            return userId;
-        }
-        throw new IllegalStateException("No authenticated user");
+    public Map<String, StopOutcome> stop(@AuthenticationPrincipal Long userId) {
+        return Map.of("outcome", answers.of(sleep.stop(userId)));
     }
 }

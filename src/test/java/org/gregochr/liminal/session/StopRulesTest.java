@@ -24,7 +24,7 @@ class StopRulesTest extends EngineFixture {
     }
 
     private StopOutcome stopWake(int seconds) {
-        CompletableFuture<StopOutcome> outcome = engine.stopWake(ALARM);
+        CompletableFuture<StopOutcome> outcome = engine.stopWake(USER, ALARM);
         seconds(seconds);
         assertThat(outcome).isDone();
         return outcome.join();
@@ -38,6 +38,8 @@ class StopRulesTest extends EngineFixture {
 
     @Test
     void stoppingNothingSaysSo() {
+        engine.resume();
+
         assertThat(stopSleep()).isEqualTo(StopOutcome.NO_SESSION);
     }
 
@@ -81,7 +83,7 @@ class StopRulesTest extends EngineFixture {
     void aLateStopReadsAgainUntilItCan() {
         finishedWake();
         sonos.down = true;
-        CompletableFuture<StopOutcome> outcome = engine.stopWake(ALARM);
+        CompletableFuture<StopOutcome> outcome = engine.stopWake(USER, ALARM);
         seconds(30);
         assertThat(outcome).isNotDone();
 
@@ -105,7 +107,7 @@ class StopRulesTest extends EngineFixture {
     void aLateStopWaitsOutATransition() {
         finishedWake();
         sonos.room("lounge").playback = "TRANSITIONING";
-        CompletableFuture<StopOutcome> outcome = engine.stopWake(ALARM);
+        CompletableFuture<StopOutcome> outcome = engine.stopWake(USER, ALARM);
         seconds(20);
         assertThat(outcome).isNotDone();
 
@@ -129,6 +131,7 @@ class StopRulesTest extends EngineFixture {
 
     @Test
     void aSleepCannotBeStoppedAnHourAfterItEnded() {
+        engine.resume();
         startSleep(sleep(ONE, List.of()));
         minutes(95);
         sonos.room("lounge").playback = "PLAYING";
@@ -143,7 +146,7 @@ class StopRulesTest extends EngineFixture {
         sonos.group("bed1");
         sonos.room("bed1").playback = "PLAYING";
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(10);
 
         assertThat(applied("pause")).containsExactlyInAnyOrder("pause lounge", "pause bed1");
@@ -171,7 +174,7 @@ class StopRulesTest extends EngineFixture {
         startWake(wake(ONE, List.of(), 10, 40, 20));
         seconds(30);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(20);
 
         assertThat(alerts).isEmpty();
@@ -185,7 +188,7 @@ class StopRulesTest extends EngineFixture {
             // The wake is reading the rooms, and is about to find one of them missing.
             if (!stopped[0] && line.endsWith("/v1/state")) {
                 stopped[0] = true;
-                engine.stopWake(ALARM);
+                engine.stopWake(USER, ALARM);
             }
         };
 
@@ -261,7 +264,7 @@ class StopRulesTest extends EngineFixture {
         minutes(1);
         sonos.room("bed1").online = true;
         sonos.playing("radio_one", 20, "bed1");
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(10);
 
         assertThat(applied("pause")).containsExactly("pause lounge");

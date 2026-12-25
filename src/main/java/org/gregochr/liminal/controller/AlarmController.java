@@ -1,14 +1,15 @@
 package org.gregochr.liminal.controller;
 
-import lombok.extern.slf4j.Slf4j;
 import jakarta.validation.Valid;
 import org.gregochr.liminal.model.Alarm;
-import org.gregochr.liminal.service.AlarmService;
-import org.quartz.SchedulerException;
+import org.gregochr.liminal.service.FieldsException;
+import org.gregochr.liminal.service.StopAnswers;
+import org.gregochr.liminal.service.alarm.AlarmService;
+import org.gregochr.liminal.service.alarm.PendingSnooze;
+import org.gregochr.liminal.session.StopOutcome;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -19,94 +20,76 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/** REST endpoints for the signed-in user's alarms: list, create, change, delete, enable, snooze and stop. */
+/** The signed-in user's alarms: list, create, change, delete, enable, snooze and stop. */
 @RestController
 @RequestMapping("/api/alarms")
-@Slf4j
 public class AlarmController {
 
-    private final AlarmService alarmService;
+    private final AlarmService alarms;
+    private final StopAnswers answers;
 
-    /** Creates the controller with the alarm service. */
-    public AlarmController(AlarmService alarmService) {
-        this.alarmService = alarmService;
+    /** Creates the controller. */
+    public AlarmController(AlarmService alarms, StopAnswers answers) {
+        this.alarms = alarms;
+        this.answers = answers;
     }
 
-    /** Lists the signed-in user's alarms. */
+    /** Lists the alarms. */
     @GetMapping
-    public List<Alarm> getAlarms() {
-        Long userId = resolveCurrentUserId();
-        return alarmService.getAlarmsForUser(userId);
+    public List<Alarm> list(@AuthenticationPrincipal Long userId) {
+        return alarms.list(userId);
     }
 
-    /** Creates an alarm for the signed-in user and schedules it. */
+    /** Creates an alarm and schedules it. */
     @PostMapping
-    public ResponseEntity<Alarm> createAlarm(@Valid @RequestBody Alarm alarm) throws SchedulerException {
-        Alarm created = alarmService.createAlarm(alarm, resolveCurrentUserId());
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    public ResponseEntity<Alarm> create(@AuthenticationPrincipal Long userId, @Valid @RequestBody Alarm alarm) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(alarms.create(userId, alarm));
     }
 
-    /** Replaces the settings of one of the signed-in user's alarms and reschedules it. */
+    /** Replaces an alarm's settings and reschedules it. */
     @PutMapping("/{id}")
-    public Alarm updateAlarm(@PathVariable Long id, @Valid @RequestBody Alarm alarm) throws SchedulerException {
-        return alarmService.updateAlarm(id, resolveCurrentUserId(), alarm);
+    public Alarm update(@AuthenticationPrincipal Long userId, @PathVariable long id,
+            @Valid @RequestBody Alarm alarm) {
+        return alarms.update(userId, id, alarm);
     }
 
-    /** Deletes one of the signed-in user's alarms and unschedules it. */
+    /** Deletes an alarm. */
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteAlarm(@PathVariable Long id) throws SchedulerException {
-        alarmService.deleteAlarm(id, resolveCurrentUserId());
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Long userId, @PathVariable long id) {
+        alarms.delete(userId, id);
         return ResponseEntity.noContent().build();
     }
 
-    /** Enables or disables one of the signed-in user's alarms. */
+    /** Switches an alarm on or off. */
     @PatchMapping("/{id}/enabled")
-    public Alarm setEnabled(@PathVariable Long id, @RequestBody Map<String, Boolean> body) throws SchedulerException {
-        boolean enabled = body.getOrDefault("enabled", true);
-        return alarmService.setEnabled(id, resolveCurrentUserId(), enabled);
-    }
-
-    @GetMapping("/active")
-    public ResponseEntity<Map<String, Long>> getActiveAlarm() {
-        return alarmService.getActiveAlarmId(resolveCurrentUserId())
-                .map(id -> ResponseEntity.ok(Map.of("alarmId", id)))
-                .orElse(ResponseEntity.noContent().build());
-    }
-
-    /** Snoozes the ringing alarm and returns when it will ring again. */
-    @PostMapping("/{id}/snooze")
-    public ResponseEntity<?> snooze(@PathVariable Long id) throws SchedulerException {
-        try {
-            Instant restartTime = alarmService.snooze(id, resolveCurrentUserId());
-            return ResponseEntity.ok(Map.of("restartTime", restartTime.toString()));
-        } catch (IllegalStateException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    public Alarm setEnabled(@AuthenticationPrincipal Long userId, @PathVariable long id,
+            @RequestBody Map<String, Boolean> body) {
+        Boolean enabled = body.get("enabled");
+        if (enabled == null) {
+            throw new FieldsException(Map.of("enabled", "This is missing."));
         }
+        return alarms.setEnabled(userId, id, enabled);
+    }
+
+    /** Snoozes the ringing alarm and says when it rings again. */
+    @PostMapping("/{id}/snooze")
+    public PendingSnooze snooze(@AuthenticationPrincipal Long userId, @PathVariable long id) {
+        return alarms.snooze(userId, id);
     }
 
     /** Cancels a pending snooze. */
     @DeleteMapping("/{id}/snooze")
-    public ResponseEntity<Void> cancelSnooze(@PathVariable Long id) throws SchedulerException {
-        alarmService.cancelSnooze(id, resolveCurrentUserId());
+    public ResponseEntity<Void> cancelSnooze(@AuthenticationPrincipal Long userId, @PathVariable long id) {
+        alarms.cancelSnooze(userId, id);
         return ResponseEntity.noContent().build();
     }
 
-    /** Stops a ringing alarm. */
+    /** Stops an alarm and says what it came to. */
     @PostMapping("/{id}/stop")
-    public ResponseEntity<Void> stopAlarm(@PathVariable Long id) throws SchedulerException {
-        alarmService.stop(id, resolveCurrentUserId());
-        return ResponseEntity.noContent().build();
-    }
-
-    Long resolveCurrentUserId() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth != null && auth.getPrincipal() instanceof Long userId) {
-            return userId;
-        }
-        throw new IllegalStateException("No authenticated user");
+    public Map<String, StopOutcome> stop(@AuthenticationPrincipal Long userId, @PathVariable long id) {
+        return Map.of("outcome", answers.of(alarms.stop(userId, id)));
     }
 }

@@ -46,12 +46,13 @@ final class Saver {
      *
      * @param deadline until when a session that insists on being saved first is waited for
      * @param insist whether whoever waits goes on waiting after a failure
+     * @param late run if the deadline passes with it still unwritten
      * @return signalled once it is written, or no longer waited for
      */
-    StopSignal first(Instant deadline, boolean insist) {
+    StopSignal first(Instant deadline, boolean insist, Runnable late) {
         StopSignal done = new StopSignal();
         due.set(true);
-        queue.add(() -> {
+        boolean started = queue.add(() -> {
             due.set(false);
             boolean written = attempt();
             if (!written && !insist) {
@@ -60,12 +61,19 @@ final class Saver {
             while (!written && ports.now().isBefore(deadline) && rest(done)) {
                 written = attempt();
             }
+            if (!written && !closing.stopped()) {
+                late.run();
+            }
             done.stop();
             if (!written) {
                 due.set(true);
                 flush();
             }
         });
+        if (!started) {
+            // It is written with the next change. Until then it is unsaved, and whoever waits to hear is told.
+            late.run();
+        }
         return done;
     }
 

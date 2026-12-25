@@ -26,11 +26,16 @@ final class Outbox {
         this.name = name;
     }
 
-    void add(Runnable work) {
+    /**
+     * Queues the work.
+     *
+     * @return false if no thread could be had for it, so that it waits for the next that is added
+     */
+    boolean add(Runnable work) {
         synchronized (queue) {
             queue.add(work);
             if (draining) {
-                return;
+                return true;
             }
             draining = true;
         }
@@ -39,7 +44,9 @@ final class Outbox {
             synchronized (queue) {
                 draining = false;
             }
+            return false;
         }
+        return true;
     }
 
     private void drain() {

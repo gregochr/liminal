@@ -16,8 +16,8 @@ spring:
     username: ${DB_USERNAME:liminal}
     password: ${DB_PASSWORD:liminal}
     hikari:
-      # A second line behind the bounds in the session engine: a database that hangs, rather than fails, gives its
-      # threads back. Quartz uses this datasource too; its statements and row locks take milliseconds here.
+      # A second line behind the bounds in the app and the session engine: a database that hangs, rather than fails,
+      # gives its threads back. Quartz uses this datasource too; its statements and row locks take milliseconds here.
       connection-timeout: 5000
       data-source-properties:
         connectTimeout: 5
@@ -31,3 +31,13 @@ spring:
   h2:
     console:
       enabled: false
+
+  quartz:
+    properties:
+      # Without this Quartz cannot read job data back from a Postgres bytea column.
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+
+# No default here: without these no alarm could play, so the app refuses to start.
+home-control:
+  sonos-url: ${HOME_CONTROL_SONOS_URL:}
+  hue-url: ${HOME_CONTROL_HUE_URL:}

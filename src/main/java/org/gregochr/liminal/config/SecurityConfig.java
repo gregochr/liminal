@@ -5,12 +5,14 @@ import java.util.List;
 import org.springframework.core.env.Environment;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /** Spring Security setup: a stateless JWT-authenticated API with a small set of public endpoints. */
@@ -39,24 +41,22 @@ public class SecurityConfig {
     }
 
     /**
-     * Builds the security filter chain: stateless sessions, public login and callback endpoints, and a JWT user role
-     * everywhere else under {@code /api}.
+     * Builds the security filter chain: stateless sessions, public login and registration endpoints, and a JWT user
+     * role everywhere else under {@code /api}.
      */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Nobody signed in, or a token that has expired, is 401: the screens sign out on that and nothing else.
+                .exceptionHandling(failure -> failure
+                        .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/login",
-                                "/api/auth/spotify/login",
-                                "/api/auth/spotify/callback",
-                                "/api/auth/sonos/login",
-                                "/api/auth/sonos/callback",
-                                "/api/sonos/events",
                                 "/actuator/health"
                         ).permitAll()
                         // The H2 console is dev-only. It was permitAll unconditionally, with

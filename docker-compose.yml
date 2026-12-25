@@ -9,7 +9,7 @@ services:
     ports:
       - "5433:5432"
     volumes:
-      - liminal-pgdata:/var/lib/postgresql/data
+      - liminal-pgdata-home-control:/var/lib/postgresql/data
 
   app:
     build: .
@@ -36,12 +36,10 @@ services:
       # start on an empty or default secret under the prod profile — this just moves the
       # failure earlier, to before the container exists.
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a random value of at least 32 bytes}
-      SONOS_CLIENT_ID: ${SONOS_CLIENT_ID}
-      SONOS_CLIENT_SECRET: ${SONOS_CLIENT_SECRET}
-      SONOS_REDIRECT_URI: ${SONOS_REDIRECT_URI}
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
-      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
-      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
+      # sonos-service and hue-service run on this box's own network; the app reaches them at its own network's
+      # gateway. LIMINAL_SUBNET and LIMINAL_GATEWAY go in .env, never in the repository.
+      HOME_CONTROL_SONOS_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be the gateway of LIMINAL_SUBNET}:8781
+      HOME_CONTROL_HUE_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be the gateway of LIMINAL_SUBNET}:8782
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
 
@@ -51,4 +49,12 @@ services:
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
 
 volumes:
-  liminal-pgdata:
+  liminal-pgdata-home-control:
+
+networks:
+  default:
+    ipam:
+      config:
+        # A fixed subnet, so that the gateway the app calls does not move.
+        - subnet: ${LIMINAL_SUBNET:?LIMINAL_SUBNET must be set to a free private subnet}
+          gateway: ${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be set to the gateway of LIMINAL_SUBNET}

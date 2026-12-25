@@ -115,8 +115,8 @@ class ArchitectureTest {
     @Test
     void noClassInjectsIntoFields() {
         // Collaborators arrive through constructors, so a class cannot be built half-wired. This is what Quartz's
-        // job factory relies on for AlarmJob and HueFadeStepJob, and there are no exclusions. It covers every
-        // production package, the vendored-client adapters under org.gregochr.sonos included.
+        // job factory relies on for AlarmJob, and there are no exclusions. It covers every
+        // production package there is.
         JavaClasses everything = new ClassFileImporter()
                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                 .importPackages("org.gregochr");
