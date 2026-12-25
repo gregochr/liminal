@@ -1,11 +1,14 @@
 package org.gregochr.liminal.service.settings;
 
+import org.gregochr.liminal.homecontrol.SonosCatalogue;
+import org.gregochr.liminal.service.FieldsException;
 import org.gregochr.liminal.support.Catalogues;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -139,5 +142,46 @@ class SettingsServiceTest extends SettingsServiceFixture {
 
         service.save(userId, new SettingsRequest(true, List.of(), null, null, 45, "linear", false, List.of()));
         assertThat(service.get(userId).sonosEnabled()).isTrue();
+    }
+
+    @Test
+    void bothFavouritesKeptAreNotCheckedAndTheLogarithmicCurveIsTaken() {
+        servicesUp();
+        service.save(userId, request(rooms(), "birdsong", "rainfall", 20, groups()));
+        when(sonos.catalogue()).thenReturn(Optional.empty());
+
+        SettingsView saved = service.save(userId, new SettingsRequest(true, rooms(), ref("birdsong"),
+            ref("rainfall"), 20, "logarithmic", true, groups()));
+
+        assertThat(saved.sleepCurve()).isEqualTo("logarithmic");
+        assertThat(saved.sleepFavourite()).isEqualTo(new SettingsView.Favourite("rainfall", "Rainfall FM"));
+        assertThat(saved.wakeFavourite()).isEqualTo(new SettingsView.Favourite("birdsong", "Birdsong FM"));
+    }
+
+    @Test
+    void changingASavedFavouriteToOneThatCannotBePlayedIsRefused() {
+        servicesUp();
+        service.save(userId, request(rooms(), "birdsong", null, 20, groups()));
+        SettingsRequest unplayable = request(rooms(), "mixtape", null, 20, groups());
+
+        FieldsException refused = catchThrowableOfType(FieldsException.class,
+            () -> service.save(userId, unplayable));
+
+        assertThat(refused.fields()).containsOnlyKeys("wakeFavourite");
+    }
+
+    @Test
+    void aFavouriteKeptTakesTheNameItHasNow() {
+        servicesUp();
+        service.save(userId, request(rooms(), "birdsong", null, 20, groups()));
+        when(sonos.catalogue()).thenReturn(Optional.of(new SonosCatalogue(Catalogues.sonos().rooms(),
+            Catalogues.sonos().favourites().stream().map(favourite -> "birdsong".equals(favourite.key())
+                ? new SonosCatalogue.Favourite(favourite.key(), favourite.id(), "Dawn FM", favourite.type(),
+                    favourite.playable(), favourite.pinned())
+                : favourite).toList())));
+
+        SettingsView saved = service.save(userId, request(rooms("atrium"), "birdsong", null, 20, groups()));
+
+        assertThat(saved.wakeFavourite().name()).isEqualTo("Dawn FM");
     }
 }

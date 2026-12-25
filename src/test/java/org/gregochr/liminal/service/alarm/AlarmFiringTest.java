@@ -231,4 +231,14 @@ class AlarmFiringTest extends AlarmFiringFixture {
         assertThat(engine.firings).isEmpty();
         verifyNoInteractions(notifications);
     }
+
+    @Test
+    void aSnoozeThatRingsLeavesItsOneOffAsItIs() {
+        stored(AlarmType.ONE_OFF, true);
+
+        firing.run(snoozeDue());
+
+        assertThat(engine.firings).hasSize(1);
+        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
+    }
 }

@@ -99,4 +99,16 @@ class StoredWakePlansTest {
 
         assertThat(plans.wake(7, DUE)).isEmpty();
     }
+
+    @Test
+    void musicAloneOrLightsAloneIsAPlan() {
+        alarm();
+        chosen(true, List.of("lounge"), true, false);
+        assertThat(plans.wake(7, DUE)).contains(new WakePlan(3, 7, DUE, List.of("lounge"), "radio", List.of(),
+            new WakePlan.Levels(10, 40, 20)));
+
+        chosen(false, List.of(), false, true);
+        assertThat(plans.wake(7, DUE)).contains(new WakePlan(3, 7, DUE, List.of(), null,
+            List.of(HueGroup.parse("rooms/lamps")), new WakePlan.Levels(10, 40, 20)));
+    }
 }

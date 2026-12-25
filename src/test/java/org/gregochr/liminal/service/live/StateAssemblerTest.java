@@ -184,4 +184,16 @@ class StateAssemblerTest {
         assertThat(down.build(1, failing).banners())
             .containsExactly(new LiveState.Banner(BannerKind.NOT_SET_UP, null));
     }
+
+    @Test
+    void withNoAlarmOnTheSetUpIsNotAskedAfter() {
+        when(alarms.findByUserId(1L)).thenReturn(List.of());
+        when(alarms.findByUserIdAndEnabledTrue(1L)).thenReturn(List.of());
+        SettingsView view = new SettingsView(true, List.of(), null, null, 35, "linear", false, List.of());
+        when(settings.get(1)).thenReturn(view);
+        List<LiveState.Banner> said = List.of(new LiveState.Banner(BannerKind.SONOS_UNREACHABLE, null));
+        when(banners.of(1, view, false)).thenReturn(said);
+
+        assertThat(assembler.build(1, null).banners()).isEqualTo(said);
+    }
 }

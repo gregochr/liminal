@@ -47,7 +47,7 @@ public class AlarmRules {
         }
     }
 
-    /** Copies what a person may choose onto an alarm, keeping only what belongs to its type. */
+    /** Copies what a person may choose onto an alarm that {@link #check} took, keeping what belongs to its type. */
     void apply(Alarm from, Alarm to) {
         boolean recurring = from.getAlarmType() == AlarmType.RECURRING;
         to.setAlarmType(from.getAlarmType());
@@ -55,7 +55,7 @@ public class AlarmRules {
         to.setDate(recurring ? null : from.getDate());
         // To the minute. A schedule is marked with the time it was built from, and a database may keep less of a time
         // than it is given: the alarm read back would then look moved, and would not ring.
-        to.setWakeTime(from.getWakeTime() == null ? null : from.getWakeTime().truncatedTo(ChronoUnit.MINUTES));
+        to.setWakeTime(from.getWakeTime().truncatedTo(ChronoUnit.MINUTES));
         to.setStartVolume(from.getStartVolume());
         to.setTargetVolume(from.getTargetVolume());
         to.setRampDurationMinutes(from.getRampDurationMinutes());

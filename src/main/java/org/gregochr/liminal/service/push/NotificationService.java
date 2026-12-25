@@ -1,6 +1,5 @@
 package org.gregochr.liminal.service.push;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PushSubscription;
@@ -156,11 +155,7 @@ public class NotificationService {
     }
 
     private byte[] payload(String title, String body) {
-        try {
-            return json.writeValueAsString(Map.of("title", title, "body", body)).getBytes(StandardCharsets.UTF_8);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("Two strings could not be written as JSON", e);
-        }
+        return json.valueToTree(Map.of("title", title, "body", body)).toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private boolean push(long userId, PushSubscription device, byte[] payload) {

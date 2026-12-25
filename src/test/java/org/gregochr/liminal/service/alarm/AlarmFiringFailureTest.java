@@ -10,6 +10,8 @@ import org.gregochr.liminal.service.push.NotificationService;
 import org.junit.jupiter.api.Test;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
+import org.quartz.Trigger;
+import org.quartz.TriggerBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
@@ -17,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.Date;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -24,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -127,6 +131,20 @@ class AlarmFiringFailureTest {
 
         verify(engine).fire(1, 4, TODAY);
         verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void aSnoozeThatIsRingingIsNotCancelledAsAWaitingOne() throws SchedulerException {
+        when(alarms.findById(1L)).thenReturn(Optional.of(oneOff()));
+        when(quartz.getTrigger(Jobs.snoozeTrigger(1))).thenReturn(TriggerBuilder.newTrigger()
+            .withIdentity(Jobs.snoozeTrigger(1)).startAt(new Date(0)).build());
+        when(quartz.getTriggerState(Jobs.snoozeTrigger(1))).thenReturn(Trigger.TriggerState.COMPLETE);
+        saved();
+
+        firing().run(due());
+
+        verify(engine).fire(1, 4, TODAY);
+        verify(quartz, never()).unscheduleJob(Jobs.snoozeTrigger(1));
     }
 
     @Test

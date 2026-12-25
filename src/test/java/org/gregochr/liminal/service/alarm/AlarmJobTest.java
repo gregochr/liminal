@@ -64,4 +64,14 @@ class AlarmJobTest {
 
         verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(7000), false, null));
     }
+
+    @Test
+    void anAlarmFiringAsScheduledCarriesTheMarkOfItsSchedule() throws SchedulerException {
+        data(Map.of("snooze", false));
+        when(context.getScheduledFireTime()).thenReturn(new Date(5000));
+
+        new AlarmJob(firing).execute(context);
+
+        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(5000), false, "mark"));
+    }
 }

@@ -83,10 +83,9 @@ class Browser implements Runnable {
     void end() {
         gone = true;
         waiting.clear();
-        // There is room: the queue has just been emptied, and nothing else is added once a browser is given up.
-        if (!waiting.offer(END)) {
-            log.debug("A browser's stream is ending already");
-        }
+        // Wakes a writer that is waiting. With no room there is something for it to take, and it sees it has gone.
+        boolean woken = waiting.offer(END);
+        log.debug("A browser's stream is ending — woken={}", woken);
     }
 
     @Override

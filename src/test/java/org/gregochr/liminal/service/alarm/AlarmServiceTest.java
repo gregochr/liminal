@@ -223,4 +223,26 @@ class AlarmServiceTest extends AlarmServiceFixture {
         service.setEnabled(sam, id, true);
         assertThat(alarms.findById(id).orElseThrow().getEnabled()).isTrue();
     }
+
+    @Test
+    void aChangeThatLeavesTheAlarmOnKeepsItsSnooze() {
+        long id = service.create(sam, weekly()).getId();
+        schedule.snooze(id, sam, NOW.plusSeconds(60));
+
+        service.update(sam, id, weekly());
+        service.setEnabled(sam, id, true);
+
+        assertThat(schedule.snoozedUntil(id)).contains(NOW.plusSeconds(60));
+    }
+
+    @Test
+    void anAlarmIsCreatedOnUnlessItSaysOff() {
+        Alarm off = weekly();
+        off.setEnabled(false);
+        Alarm unsaid = weekly();
+        unsaid.setEnabled(null);
+
+        assertThat(service.create(sam, off).getEnabled()).isFalse();
+        assertThat(service.create(sam, unsaid).getEnabled()).isTrue();
+    }
 }
