@@ -30,15 +30,16 @@ function volumeText({ volume, targetVolume }) {
     : `Volume ${volume}% to ${targetVolume}%`;
 }
 
-function endText({ phase, endAt }) {
-  if (!endAt) return null;
+// A fade that was cut short has ended with its planned end still to come; that time would be untrue.
+function endText({ phase, endAt }, now) {
+  if (!endAt || (phase === 'ENDED' && new Date(endAt) > now)) return null;
   return `${phase === 'ENDED' ? 'Fade finished' : 'Fade ends'} at ${clockTime(endAt)}`;
 }
 
 /** Volume and end time of a session, leaving out what is not known yet. */
-export function sessionDetail(session) {
+export function sessionDetail(session, now = new Date()) {
   const stillPlaying = session.phase === 'ENDED' ? 'Stop is here if music is still playing' : null;
-  return [volumeText(session), endText(session), stillPlaying].filter(Boolean).join(' \u00b7 ');
+  return [volumeText(session), endText(session, now), stillPlaying].filter(Boolean).join(' \u00b7 ');
 }
 
 // What a stop did, in plain words. STOPPING needs none: the live state shows it.
@@ -58,3 +59,13 @@ export function outcomeText(outcome) {
 
 /** True when the music may still be playing after a stop, so the message must not go away by itself. */
 export const stopFailed = (outcome) => !['STOPPING', 'NO_SESSION', 'QUIET', 'OTHER_MUSIC'].includes(outcome);
+
+/**
+ * Why something could not play, as a sentence. The server sends either words of its own or a bare code from
+ * the speaker or light service, such as `connection-refused`.
+ */
+export function failureText(reason) {
+  if (!reason.includes(' ')) return `The speakers or lights could not be used (${reason}).`;
+  const sentence = reason.charAt(0).toUpperCase() + reason.slice(1);
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+}

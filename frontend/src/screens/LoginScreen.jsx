@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { auth, setToken } from '../api.js';
 
+// A wrong password, a locked-out account and a server that is not there are different things to do about.
+function refusal(problem, registering) {
+  if (problem.status === 429) return problem.message;
+  if (problem instanceof TypeError || problem.status >= 500) return "Liminal can't be reached. Try again in a moment.";
+  return registering ? 'Registration failed. Username may already exist.' : 'Invalid username or password.';
+}
+
 export default function LoginScreen({ onLogin }) {
   const [isRegister, setIsRegister] = useState(false);
   const [username, setUsername] = useState('');
@@ -23,8 +30,8 @@ export default function LoginScreen({ onLogin }) {
         setToken(result.token || result);
       }
       onLogin();
-    } catch {
-      setError(isRegister ? 'Registration failed. Username may already exist.' : 'Invalid username or password.');
+    } catch (problem) {
+      setError(refusal(problem, isRegister));
     } finally {
       setLoading(false);
     }
@@ -36,7 +43,7 @@ export default function LoginScreen({ onLogin }) {
         <div className="login-title">Liminal</div>
         <div className="login-subtitle">sleep transitions</div>
 
-        {error && <div className="login-error">{error}</div>}
+        {error && <div className="login-error" role="alert">{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">

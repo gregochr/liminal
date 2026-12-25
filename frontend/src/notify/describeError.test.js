@@ -29,6 +29,12 @@ describe('describeError', () => {
     expect(describeError(error)).toBe('Validation failed: wakeTime must not be null; days invalid')
   })
 
+  // The body AlarmController really answers with when a passed one-off is switched on again.
+  it('reads well with the sentences liminal writes for a field', () => {
+    const error = httpError(400, 'Please check what you entered.', { fields: { date: 'That time has already passed.' } })
+    expect(describeError(error)).toBe('Please check what you entered: That time has already passed.')
+  })
+
   it('explains a 401 as an expired session', () => {
     expect(describeError(httpError(401, 'Unauthorized'))).toMatch(/session has expired/i)
     expect(isAuthError(new Error('Unauthorized'))).toBe(true)

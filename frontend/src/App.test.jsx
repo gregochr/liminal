@@ -149,6 +149,15 @@ describe('App: live updates', () => {
     expect(alert).toHaveTextContent(consequence)
   })
 
+  it('words a bare code from the server as a sentence', async () => {
+    await connected()
+
+    emit('sleep:failed', { reason: 'connection-refused' })
+
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('The speakers or lights could not be used (connection-refused).')
+  })
+
   it('notes an unreadable update', async () => {
     await connected()
 

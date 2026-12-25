@@ -13,3 +13,6 @@ them on, and tries again when Settings opens and when live updates return. Savin
 and changing alarms stay busy across screen changes, so nothing is sent twice.
 
 Forms and pickers are modal dialogs: the page behind cannot be used, and notices appear above them.
+
+Sign-in says when the account is locked out or Liminal cannot be reached, instead of blaming the password. Keyboard
+focus shows on the switches and sliders.

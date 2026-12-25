@@ -70,6 +70,30 @@ describe('LoginScreen', () => {
     expect(onLogin).not.toHaveBeenCalled()
   })
 
+  // The sentence and status AuthController really answers with when an account is locked out.
+  it('passes on a lock-out as the server words it', async () => {
+    auth.login.mockRejectedValue(Object.assign(new Error('Too many failed attempts. Try again later.'), { status: 429 }))
+    render(<LoginScreen onLogin={onLogin} />)
+
+    await fill()
+    await userEvent.click(button('Sign In'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many failed attempts. Try again later.')
+  })
+
+  it.each([
+    ['no answer at all', new TypeError('Failed to fetch')],
+    ['a server error', Object.assign(new Error('HTTP 502'), { status: 502 })],
+  ])('does not blame the password for %s', async (_, problem) => {
+    auth.login.mockRejectedValue(problem)
+    render(<LoginScreen onLogin={onLogin} />)
+
+    await fill()
+    await userEvent.click(button('Sign In'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Liminal can't be reached.")
+  })
+
   it('shows and hides the password, and waits while signing in', async () => {
     auth.login.mockReturnValue(new Promise(() => {}))
     render(<LoginScreen onLogin={onLogin} />)
