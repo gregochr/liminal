@@ -1,11 +1,13 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -127,6 +129,57 @@ class ContainedRunsTest extends EngineFixture {
 
         assertThat(fired).isCompletedWithValue(Fired.UNSAVED);
         assertThat(applied("play")).hasSize(1);
+    }
+
+    private static WakePlan lightsOnly() {
+        return new WakePlan(USER, ALARM, NOW, List.of(), null, List.of(HueGroup.parse(LAMPS)),
+            new WakePlan.Levels(10, 40, 20), "Nothing will sound.");
+    }
+
+    /** A firing whose read of the settings does this before it answers. */
+    private void fireReading(Runnable meanwhile) {
+        WakeRuns[] reading = new WakeRuns[1];
+        reading[0] = new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
+            new WakePlans() {
+                @Override
+                public Optional<WakePlan> wake(long alarmId, Instant firedAt) {
+                    meanwhile.run();
+                    return Optional.of(lightsOnly());
+                }
+
+                @Override
+                public void startingWithout(WakePlan plan) {
+                    news.add("without " + plan.lacking());
+                }
+            });
+        runs = reading[0];
+        runs.fire(ALARM, USER, NOW);
+        seconds(30);
+    }
+
+    @Test
+    void whatAWakeStartsWithoutIsToldOnceItStarts() {
+        fireReading(() -> { });
+
+        assertThat(alerts).containsExactly("No wake-up music");
+        assertThat(news).contains("without Nothing will sound.");
+    }
+
+    @Test
+    void plansThatHaveNothingToAddStillHaveTheirOwnerToldWhatIsMissing() {
+        new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
+            (alarmId, firedAt) -> Optional.of(lightsOnly())).fire(ALARM, USER, NOW);
+        seconds(30);
+
+        assertThat(alerts).containsExactly("No wake-up music");
+    }
+
+    @Test
+    void whatAStoppedWakeWouldHaveLackedIsNotToldOf() {
+        fireReading(() -> runs.stop(USER, ALARM));
+
+        assertThat(alerts).isEmpty();
+        assertThat(news).doesNotContain("without Nothing will sound.");
     }
 
     @Test

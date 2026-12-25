@@ -286,6 +286,10 @@ public final class WakeRuns {
 
     private synchronized void start(Firing firing, WakePlan plan) {
         if (!firing.cancelled().stopped()) {
+            if (plan.lacking() != null) {
+                tell(firing, "No wake-up music", plan.lacking());
+                plans.startingWithout(plan);
+            }
             Instant least = context.ports().now().plus(SessionEngine.LATE_DEADLINE);
             engine.startWake(plan, firing.deadline().isAfter(least) ? firing.deadline() : least)
                 .thenAccept(firing.result()::complete);

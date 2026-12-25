@@ -49,3 +49,4 @@ leaves a later firing or snooze alone.
 A sleep whose light could not be turned off stays on the screens, with its Stop, until a later one works, also a sleep
 of lights alone or one whose speakers an alarm has since taken.
 A Snooze pressed just as an alarm starts is kept: the firing replaces only a snooze that was already waiting.
+That an alarm has no music to play is said only as it starts, so not for one stopped while its settings were read.
