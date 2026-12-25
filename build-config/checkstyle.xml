@@ -3,9 +3,9 @@
     "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
     "https://checkstyle.org/dtds/configuration_1_3.dtd">
 
-<!-- home-control's formatting and hygiene checks (the Javadoc mandate and Indentation). Phase 1 for liminal: the
-     size and complexity limits (FileLength, MethodLength, CyclomaticComplexity, NPathComplexity,
-     ClassFanOutComplexity, ParameterNumber) come in a later change. -->
+<!-- CineFilm's formatting and hygiene checks (goldenhour's Javadoc mandate and Indentation), plus goldenhour's
+     size and complexity limits. goldenhour runs those limits as a budgeted, non-failing execution because it is
+     paying down an existing codebase; this one starts clean, so here they fail the build like everything else. -->
 <module name="Checker">
     <property name="charset" value="UTF-8"/>
     <property name="severity" value="error"/>
@@ -15,6 +15,9 @@
         <property name="eachLine" value="true"/>
     </module>
     <module name="NewlineAtEndOfFile"/>
+    <module name="FileLength">
+        <property name="max" value="500"/>
+    </module>
     <module name="LineLength">
         <property name="max" value="120"/>
         <property name="ignorePattern" value="^package.*|^import.*|https?://"/>
@@ -105,5 +108,23 @@
             <property name="allowEmptyLambdas" value="true"/>
         </module>
         <module name="CommentsIndentation"/>
+
+        <!-- Size and complexity (goldenhour's metrics limits, failing here) -->
+        <module name="MethodLength">
+            <property name="max" value="60"/>
+        </module>
+        <module name="CyclomaticComplexity">
+            <property name="max" value="12"/>
+        </module>
+        <module name="NPathComplexity">
+            <property name="max" value="200"/>
+        </module>
+        <module name="ClassFanOutComplexity">
+            <property name="max" value="25"/>
+        </module>
+        <module name="ParameterNumber">
+            <property name="max" value="7"/>
+            <property name="tokens" value="METHOD_DEF"/>
+        </module>
     </module>
 </module>
