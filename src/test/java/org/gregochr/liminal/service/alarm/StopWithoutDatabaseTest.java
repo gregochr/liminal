@@ -33,8 +33,9 @@ class StopWithoutDatabaseTest {
     private final FakeEngine engine = new FakeEngine();
     private final AlarmLocks locks = new AlarmLocks();
     private final FiringLedger ledger = new FiringLedger();
+    private final List<Long> told = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AlarmService service = new AlarmService(alarms, mock(UserRepository.class), schedule,
-        mock(AlarmRules.class), locks, engine, ledger, userId -> { }, Clock.systemUTC(),
+        mock(AlarmRules.class), locks, engine, ledger, told::add, Clock.systemUTC(),
         mock(PlatformTransactionManager.class));
 
     private void databaseDown() {
@@ -132,6 +133,7 @@ class StopWithoutDatabaseTest {
         }
 
         assertThat(engine.calls).containsExactly("stopWake 7", "stopWake 7", "stopWake 7");
+        assertThat(told).containsExactly(1L, 1L, 1L);
     }
 
     @Test
@@ -148,5 +150,16 @@ class StopWithoutDatabaseTest {
             .isInstanceOf(DataAccessResourceFailureException.class);
 
         assertThat(engine.calls).isEmpty();
+    }
+
+    @Test
+    void aStopWithTheDatabaseDownStillKeepsAFiringOnItsWayFromRinging() {
+        databaseDown();
+        engine.sessions.put(1L, List.of(FakeEngine.wake(7, SessionPhase.RUNNING)));
+        Instant fellDue = Instant.now().minusSeconds(60);
+
+        service.stop(1, 7).join();
+
+        assertThat(ledger.stoppedSince(1, 7, fellDue)).isTrue();
     }
 }

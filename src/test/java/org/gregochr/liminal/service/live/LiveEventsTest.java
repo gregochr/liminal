@@ -252,4 +252,27 @@ class LiveEventsTest {
         assertThat(closed).isTrue();
         assertThat(browser.gone()).isTrue();
     }
+
+    private Browser unwritten(Sink sink) {
+        return new Browser(1, sink, assembler, JSON, clock);
+    }
+
+    @Test
+    void manyChangesBeforeTheWriterLooksAreOnePictureAndDropNobody() {
+        Browser browser = unwritten(new Recording());
+
+        for (int i = 0; i <= Browser.BACKLOG * 2; i++) {
+            assertThat(browser.changed()).isTrue();
+        }
+    }
+
+    @Test
+    void aBrowserWithNoRoomLeftIsGivenUpAtTheNextHeartbeat() {
+        Browser browser = unwritten(new Recording());
+        for (int i = 0; i < Browser.BACKLOG; i++) {
+            assertThat(browser.send("x", "{}")).isTrue();
+        }
+
+        assertThat(browser.heartbeat()).isFalse();
+    }
 }

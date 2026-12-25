@@ -1,5 +1,10 @@
 package org.gregochr.liminal.service.push;
 
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
+import static org.mockito.Mockito.doThrow;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.model.Role;
@@ -117,6 +122,12 @@ class NotificationServiceTest {
             }
             return subscriptions.findByUserId(sam);
         }).when(reads).findByUserId(sam);
+        doAnswer(call -> {
+            if (down.get()) {
+                throw new DataAccessResourceFailureException("down");
+            }
+            return subscriptions.findByEndpoint(call.getArgument(0));
+        }).when(reads).findByEndpoint(org.mockito.ArgumentMatchers.startsWith("https://push.example.test/"));
         PushProperties hosts = new PushProperties();
         hosts.setAllowedHosts(List.of("push.example.test"));
         known[0] = new KnownDevices(reads);
@@ -276,8 +287,10 @@ class NotificationServiceTest {
 
     @Test
     void anyTwoHundredIsDelivered() {
-        answers.put(ENDPOINT, 299);
+        answers.put(ENDPOINT, 200);
         service.subscribe(sam, request(ENDPOINT, "k"));
+        assertThat(service.deliver(sam, "t", "b")).isEqualTo(1);
+        answers.put(ENDPOINT, 299);
 
         assertThat(service.deliver(sam, "t", "b")).isEqualTo(1);
         answers.put(ENDPOINT, 300);
@@ -326,5 +339,143 @@ class NotificationServiceTest {
         service.alert(sam, "t", "b");
 
         assertThat(allLogged()).contains("could not be sent").doesNotContain(ENDPOINT);
+    }
+
+    @Test
+    void anAddressAndKeysOfExactlyTheGreatestLengthAreTaken() {
+        String base = "https://push.example.test/";
+        String longest = base + "a".repeat(1024 - base.length());
+
+        service.subscribe(sam, new SubscriptionRequest(longest,
+            new SubscriptionRequest.Keys("k".repeat(255), "a".repeat(255))));
+
+        assertThat(endpoints(sam)).containsExactly(longest);
+    }
+
+    /** The paths the devices told of one alert were at. */
+    private int told(NotificationService by) {
+        payloads.clear();
+        return by.deliver(sam, "t", "b");
+    }
+
+    @Test
+    void signingOutWithTheDatabaseDownForgetsThatDeviceOfThatUserAndNoOther() {
+        AtomicBoolean down = new AtomicBoolean();
+        NotificationService failing = failingReads(down, new KnownDevices[1]);
+        failing.subscribe(sam, request(ENDPOINT, "k"));
+        failing.subscribe(sam, request(ENDPOINT + "-tablet", "k"));
+        down.set(true);
+
+        assertThatThrownBy(() -> failing.unsubscribe(alex, ENDPOINT))
+            .isInstanceOf(DataAccessResourceFailureException.class);
+        assertThat(told(failing)).isEqualTo(2);
+        assertThatThrownBy(() -> failing.unsubscribe(sam, ENDPOINT))
+            .isInstanceOf(DataAccessResourceFailureException.class);
+
+        assertThat(told(failing)).isEqualTo(1);
+    }
+
+    /** A service over a database whose reads and lookups can be made to fail, or to do something as they answer. */
+    private NotificationService over(PushSubscriptionRepository repository, KnownDevices known) {
+        PushProperties hosts = new PushProperties();
+        hosts.setAllowedHosts(List.of("push.example.test"));
+        return new NotificationService(repository, users, sender, new ObjectMapper(), Runnable::run,
+            new PushAddresses(hosts), told::add, known);
+    }
+
+    @Test
+    void aDeviceReadAgainAsItWasBeingSignedOutIsForgottenAllTheSame() {
+        PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class, delegatesTo(subscriptions));
+        AtomicBoolean down = new AtomicBoolean();
+        doAnswer(call -> {
+            if (down.get()) {
+                throw new DataAccessResourceFailureException("down");
+            }
+            return subscriptions.findByUserId(sam);
+        }).when(repository).findByUserId(sam);
+        KnownDevices known = new KnownDevices(repository);
+        NotificationService racing = over(repository, known);
+        racing.subscribe(sam, request(ENDPOINT, "k"));
+        PushSubscription mine = subscriptions.findByUserId(sam).getFirst();
+        doAnswer(call -> {
+            // An alert reads the devices just before the row goes.
+            known.of(sam);
+            subscriptions.delete(call.getArgument(0, PushSubscription.class));
+            return null;
+        }).when(repository).delete(org.mockito.ArgumentMatchers.argThat(
+            (PushSubscription device) -> device != null && device.getId().equals(mine.getId())));
+
+        racing.unsubscribe(sam, ENDPOINT);
+        down.set(true);
+
+        assertThat(told(racing)).isZero();
+    }
+
+    @Test
+    void aDeviceReadAgainAsItWasBeingDroppedAsGoneIsNotToldAgain() {
+        PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class, delegatesTo(subscriptions));
+        AtomicBoolean down = new AtomicBoolean();
+        doAnswer(call -> {
+            if (down.get()) {
+                throw new DataAccessResourceFailureException("down");
+            }
+            return subscriptions.findByUserId(sam);
+        }).when(repository).findByUserId(sam);
+        KnownDevices known = new KnownDevices(repository);
+        NotificationService racing = over(repository, known);
+        racing.subscribe(sam, request(ENDPOINT, "k"));
+        PushSubscription mine = subscriptions.findByUserId(sam).getFirst();
+        doAnswer(call -> {
+            known.of(sam);
+            subscriptions.delete(call.getArgument(0, PushSubscription.class));
+            return null;
+        }).when(repository).delete(org.mockito.ArgumentMatchers.argThat(
+            (PushSubscription device) -> device != null && device.getId().equals(mine.getId())));
+        answers.put(ENDPOINT, 410);
+
+        assertThat(told(racing)).isZero();
+        answers.put(ENDPOINT, 201);
+        down.set(true);
+
+        assertThat(told(racing)).isZero();
+    }
+
+    @Test
+    void aLoadAlreadyRunningDoesNotBringASignedOutDeviceBack() throws Exception {
+        service.subscribe(sam, request(ENDPOINT, "k"));
+        PushSubscriptionRepository repository = mock(PushSubscriptionRepository.class, delegatesTo(subscriptions));
+        CountDownLatch read = new CountDownLatch(1);
+        CountDownLatch signedOut = new CountDownLatch(1);
+        doAnswer(call -> {
+            List<PushSubscription> before = subscriptions.findAll();
+            read.countDown();
+            assertThat(signedOut.await(5, TimeUnit.SECONDS)).isTrue();
+            return before;
+        }).when(repository).findAll();
+        doThrow(new DataAccessResourceFailureException("down")).when(repository).findByUserId(sam);
+        KnownDevices known = new KnownDevices(repository);
+        CompletableFuture<Void> loading = CompletableFuture.runAsync(known::load,
+            task -> Thread.ofPlatform().daemon().start(task));
+        assertThat(read.await(5, TimeUnit.SECONDS)).isTrue();
+
+        over(repository, known).unsubscribe(sam, ENDPOINT);
+        signedOut.countDown();
+        loading.get(5, TimeUnit.SECONDS);
+
+        assertThat(known.of(sam)).isEmpty();
+    }
+
+    @Test
+    void whatIsReadAfterAChangeIsStillKept() {
+        AtomicBoolean down = new AtomicBoolean();
+        KnownDevices[] known = new KnownDevices[1];
+        NotificationService failing = failingReads(down, known);
+        failing.subscribe(sam, request(ENDPOINT, "k"));
+        // One added elsewhere, seen by the next read.
+        service.subscribe(sam, request(ENDPOINT + "-phone", "k"));
+        assertThat(told(failing)).isEqualTo(2);
+        down.set(true);
+
+        assertThat(told(failing)).isEqualTo(2);
     }
 }

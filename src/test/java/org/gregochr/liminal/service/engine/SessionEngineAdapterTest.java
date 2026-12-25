@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.engine;
 
+import static org.mockito.Mockito.times;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.service.ConflictException;
 import org.gregochr.liminal.session.Fired;
@@ -62,6 +63,8 @@ class SessionEngineAdapterTest {
         settling.complete(fired);
 
         assertThat(firing).isCompletedWithValue(result);
+        // Told when it fired, and again once it is settled.
+        verify(news, times(2)).changed(3);
         if (fired == Fired.GIVEN_UP) {
             verify(news).wakeFailed(3, 7, "Your alarm could not be played.");
         } else {
@@ -135,5 +138,12 @@ class SessionEngineAdapterTest {
         InOrder order = inOrder(wakes, engine);
         order.verify(wakes).close();
         order.verify(engine).shutdown();
+    }
+
+    @Test
+    void anEngineThatHasNotReadWhatWasSavedIsNotLoaded() {
+        when(engine.loaded()).thenReturn(false);
+
+        assertThat(adapter.loaded()).isFalse();
     }
 }

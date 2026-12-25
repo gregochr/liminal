@@ -1,5 +1,10 @@
 package org.gregochr.liminal.service.push;
 
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.junit.jupiter.api.extension.ExtendWith;
+import java.security.Security;
+import java.security.Provider;
 import com.sun.net.httpserver.HttpServer;
 import org.bouncycastle.jce.ECNamedCurveTable;
 import org.bouncycastle.jce.interfaces.ECPrivateKey;
@@ -29,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Web Push against a push service on this machine. */
+@ExtendWith(OutputCaptureExtension.class)
 class WebPushSenderTest {
 
     private static final Map<String, Integer> STATUSES = Map.of("/410", 410, "/moved", 307);
@@ -162,6 +168,33 @@ class WebPushSenderTest {
             assertThat(sender.publicKey()).isNull();
             assertThatThrownBy(() -> sender.send("https://push.example.test/x", p256dh, auth, PAYLOAD))
                 .isInstanceOf(PushException.class).hasMessage("alerts are not set up");
+        }
+    }
+
+    @Test
+    void aKeyThatIsMissingOrBlankIsSaidToBeMissing(CapturedOutput output) {
+        for (String[] pair : new String[][] {{null, "p"}, {"k", "  "}, {"  ", "p"}}) {
+            VapidProperties missing = new VapidProperties();
+            missing.setPublicKey(pair[0]);
+            missing.setPrivateKey(pair[1]);
+            int before = output.getAll().length();
+
+            new WebPushSender(missing);
+
+            assertThat(output.getAll().substring(before)).contains("VAPID keys are not configured");
+        }
+    }
+
+    @Test
+    void theSignerItNeedsIsSetUpWhereThereIsNone() throws PushException {
+        Provider had = Security.getProvider("BC");
+        Security.removeProvider("BC");
+        try {
+            assertThat(new WebPushSender(keys).send(url("/201"), p256dh, auth, PAYLOAD)).isEqualTo(201);
+        } finally {
+            if (had != null && Security.getProvider("BC") == null) {
+                Security.addProvider(had);
+            }
         }
     }
 }

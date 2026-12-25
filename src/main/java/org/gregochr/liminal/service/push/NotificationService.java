@@ -103,8 +103,9 @@ public class NotificationService {
         }
         subscriptions.findByEndpoint(endpoint).stream().filter(mine -> mine.getUser().getId() == userId)
             .forEach(mine -> {
-                devices.forget(endpoint);
                 subscriptions.delete(mine);
+                // And again: a read made between the two would have kept it once more.
+                devices.forget(endpoint);
             });
         news.changed(userId);
     }
@@ -146,6 +147,7 @@ public class NotificationService {
         devices.forget(device.getEndpoint());
         try {
             subscriptions.delete(device);
+            devices.forget(device.getEndpoint());
             news.changed(userId);
         } catch (RuntimeException e) {
             log.warn("A subscription that is gone could not be deleted — userId={}: {}", userId,

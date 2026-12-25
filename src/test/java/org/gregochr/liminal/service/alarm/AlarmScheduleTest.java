@@ -1,5 +1,8 @@
 package org.gregochr.liminal.service.alarm;
 
+import org.quartz.impl.matchers.GroupMatcher;
+import org.mockito.InOrder;
+import static org.mockito.Mockito.inOrder;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
@@ -159,5 +162,79 @@ class AlarmScheduleTest {
         assertThatThrownBy(() -> schedule.cancelSnooze(1)).isInstanceOf(ScheduleException.class)
             .hasCauseInstanceOf(SchedulerException.class);
         assertThat(Jobs.alarmId(job)).isEqualTo(1);
+    }
+
+    @Test
+    void aOneOffAndASnoozeKeepTheTimeTheyWereDueWhenMissed() throws SchedulerException {
+        Scheduler real = RamQuartz.create();
+        try {
+            AlarmSchedule kept = new AlarmSchedule(real, times,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
+            Alarm once = alarm();
+            once.setAlarmType(AlarmType.ONE_OFF);
+            once.setDate(java.time.LocalDate.of(2030, 1, 1));
+            kept.set(once);
+            kept.snooze(1, 4, java.time.Instant.parse("2030-01-01T07:09:00Z"));
+
+            for (org.quartz.TriggerKey key : List.of(Jobs.alarmTrigger(1), Jobs.snoozeTrigger(1))) {
+                assertThat(real.getTrigger(key).getMisfireInstruction())
+                    .isEqualTo(Trigger.MISFIRE_INSTRUCTION_IGNORE_MISFIRE_POLICY);
+            }
+        } finally {
+            real.shutdown();
+        }
+    }
+
+    /** A trigger that is there but cannot be read. */
+    private void unreadable(org.quartz.TriggerKey key) throws SchedulerException {
+        when(quartz.getTrigger(key)).thenThrow(new SchedulerException("unreadable"));
+        when(quartz.checkExists(key)).thenReturn(true);
+    }
+
+    @Test
+    void anAlarmsUnreadableTriggerIsReplacedByOneThatCanRing() throws SchedulerException {
+        unreadable(Jobs.alarmTrigger(1));
+
+        schedule.repair(alarm());
+
+        org.mockito.ArgumentCaptor<Set<Trigger>> triggers = captor();
+        org.mockito.ArgumentCaptor<JobDetail> jobs = org.mockito.ArgumentCaptor.forClass(JobDetail.class);
+        InOrder order = inOrder(quartz);
+        order.verify(quartz).unscheduleJob(Jobs.alarmTrigger(1));
+        order.verify(quartz).scheduleJob(jobs.capture(), triggers.capture(), ArgumentMatchers.eq(true));
+        assertThat(triggers.getValue()).extracting(Trigger::getKey).containsExactly(Jobs.alarmTrigger(1));
+    }
+
+    @Test
+    void aSnoozeWhoseTriggerCannotBeReadRingsAtOnceAndIsNotThrownAway() throws SchedulerException {
+        when(quartz.getJobDetail(Jobs.snoozeJob(1))).thenReturn(Jobs.job(Jobs.snoozeJob(1), 1, 4, true, ""));
+        unreadable(Jobs.snoozeTrigger(1));
+        java.time.Instant now = java.time.Instant.parse("2026-03-02T07:00:00Z");
+
+        schedule.repairSnooze(alarm(), now);
+
+        org.mockito.ArgumentCaptor<Set<Trigger>> triggers = captor();
+        org.mockito.ArgumentCaptor<JobDetail> jobs = org.mockito.ArgumentCaptor.forClass(JobDetail.class);
+        verify(quartz).scheduleJob(jobs.capture(), triggers.capture(), ArgumentMatchers.eq(true));
+        assertThat(triggers.getValue()).extracting(Trigger::getStartTime).containsExactly(Date.from(now));
+        verify(quartz, never()).deleteJob(Jobs.snoozeJob(1));
+    }
+
+    @Test
+    void anUnreadableTriggerThatIsNobodysIsRemovedAndNoOtherIsRead() throws SchedulerException {
+        org.quartz.TriggerKey recovering = org.quartz.TriggerKey.triggerKey("recover_1", "RECOVERING_JOBS");
+        when(quartz.getTriggerGroupNames()).thenReturn(List.of(Jobs.ALARMS, Jobs.SNOOZES, "RECOVERING_JOBS"));
+        when(quartz.getTriggerKeys(GroupMatcher.triggerGroupEquals("RECOVERING_JOBS")))
+            .thenReturn(Set.of(recovering));
+        unreadable(recovering);
+
+        schedule.clearUnreadableLeftovers();
+
+        verify(quartz).unscheduleJob(recovering);
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<GroupMatcher<org.quartz.TriggerKey>> asked =
+            org.mockito.ArgumentCaptor.forClass(GroupMatcher.class);
+        verify(quartz).getTriggerKeys(asked.capture());
+        assertThat(asked.getValue().getCompareToValue()).isEqualTo("RECOVERING_JOBS");
     }
 }

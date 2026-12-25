@@ -325,6 +325,15 @@ class AlarmFiringTest {
     }
 
     @Test
+    void aFiringThatCarriesNoNoteOfTheTimeItWasBuiltForStillRings() {
+        stored(AlarmType.RECURRING, true);
+
+        firing.run(due(TODAY, false));
+
+        assertThat(engine.firings).hasSize(1);
+    }
+
+    @Test
     void anAlarmChangedInAllButItsTimeStillRings() {
         Alarm alarm = stored(AlarmType.RECURRING, true);
         AlarmFiring.Due due = scheduled(alarm);
@@ -375,5 +384,16 @@ class AlarmFiringTest {
         fired.settled().complete(FiringResult.SAVED);
         job.get(5, TimeUnit.SECONDS);
         verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
+    }
+
+    @Test
+    void aFiringThatShouldNotRingIsNotToldAsAFailure() {
+        stored(AlarmType.RECURRING, false);
+        firing.run(due(TODAY, false));
+        ledger.stopped(9, 1, NOW);
+        firing.run(due(TODAY, false));
+
+        assertThat(engine.firings).isEmpty();
+        verifyNoInteractions(notifications);
     }
 }

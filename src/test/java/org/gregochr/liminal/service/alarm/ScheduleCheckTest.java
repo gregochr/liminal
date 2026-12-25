@@ -230,4 +230,29 @@ class ScheduleCheckTest {
 
         assertThat(trigger(2)).isNotNull();
     }
+
+    @Test
+    void everyCheckClearsTheLeftoversThatCouldStopAllFiring() {
+        AlarmSchedule watched = mock(AlarmSchedule.class);
+        AlarmTimes times = AlarmTimesTest.times("UTC");
+
+        new ScheduleCheck(alarms, watched, new AlarmLocks(), ledger,
+            new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class)), new MutableClock()).run();
+
+        org.mockito.Mockito.verify(watched).clearUnreadableLeftovers();
+    }
+
+    @Test
+    void aOneOffSetForLaterIsScheduledInTheSameCheckThatPaysAnOldFiring() throws SchedulerException {
+        Alarm later = alarm(1, true);
+        later.setAlarmType(AlarmType.ONE_OFF);
+        later.setDate(java.time.LocalDate.of(2030, 1, 1));
+        stored(later);
+        ledger.owe(1, Instant.parse("2020-01-01T07:00:00Z"));
+
+        check.run();
+
+        assertThat(ledger.owed(1)).isEmpty();
+        assertThat(trigger(1)).isNotNull();
+    }
 }

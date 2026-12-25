@@ -165,4 +165,18 @@ class CatalogueServiceTest {
         assertThat(both.await(5, TimeUnit.SECONDS)).isTrue();
         return answer;
     }
+
+    @Test
+    void aReadThatThrowsIsMadeAgainAtTheNextLookThoughNothingHasChanged() {
+        when(sonos.catalogue()).thenThrow(new IllegalStateException())
+            .thenReturn(Optional.of(Catalogues.sonos()));
+        when(hue.catalogue()).thenReturn(Optional.of(Catalogues.hue()));
+
+        service.refreshStale();
+        runQueued();
+        service.refreshStale();
+        runQueued();
+
+        assertThat(service.lastSonos()).contains(Catalogues.sonos());
+    }
 }

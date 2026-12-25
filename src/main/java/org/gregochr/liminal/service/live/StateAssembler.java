@@ -44,7 +44,7 @@ public class StateAssembler {
     private final SettingsService settings;
     private final Banners banners;
     private final Executor executor;
-    private final Duration patience;
+    private final Duration databaseWait;
     private final Map<Long, CompletableFuture<Stored>> reading = new ConcurrentHashMap<>();
 
     /** Makes it. */
@@ -57,7 +57,7 @@ public class StateAssembler {
     StateAssembler(Engine engine, AlarmRepository alarms, AlarmSchedule schedule, SettingsService settings,
             Banners banners, Executor executor, Duration patience) {
         this.executor = executor;
-        this.patience = patience;
+        this.databaseWait = patience;
         this.engine = engine;
         this.alarms = alarms;
         this.schedule = schedule;
@@ -91,7 +91,7 @@ public class StateAssembler {
         CompletableFuture<Stored> read = reading.computeIfAbsent(userId,
             id -> CompletableFuture.supplyAsync(() -> read(id, last), executor));
         try {
-            Stored stored = read.get(patience.toMillis(), TimeUnit.MILLISECONDS);
+            Stored stored = read.get(databaseWait.toMillis(), TimeUnit.MILLISECONDS);
             reading.remove(userId, read);
             return stored;
         } catch (InterruptedException e) {

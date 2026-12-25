@@ -392,4 +392,44 @@ class AlarmServiceTest {
         assertThat(locks.lock(1)).isSameAs(locks.lock(1 + AlarmLocks.STRIPES));
         assertThat(locks.lock(-1)).isNotNull();
     }
+
+    @Test
+    void anEditThatCouldNeverRingIsRefusedAndChangesNothing() throws SchedulerException {
+        long id = service.create(sam, weekly()).getId();
+
+        assertThatThrownBy(() -> service.update(sam, id, oneOff(LocalDate.of(2026, 3, 1), LocalTime.of(7, 0))))
+            .isInstanceOf(FieldsException.class);
+
+        assertThat(alarms.findById(id).orElseThrow().getAlarmType()).isEqualTo(AlarmType.RECURRING);
+        assertThat(scheduled(id)).isEqualTo("0 30 7 ? * MON,FRI");
+    }
+
+    @Test
+    void theAlarmAsChangedIsAnswered() {
+        long id = service.create(sam, weekly()).getId();
+        Alarm later = weekly();
+        later.setWakeTime(LocalTime.of(9, 0));
+
+        assertThat(service.update(sam, id, later).getWakeTime()).isEqualTo(LocalTime.of(9, 0));
+    }
+
+    @Test
+    void switchingOnAndOffIsSaved() {
+        long id = service.create(sam, weekly()).getId();
+
+        service.setEnabled(sam, id, false);
+        assertThat(alarms.findById(id).orElseThrow().getEnabled()).isFalse();
+
+        service.setEnabled(sam, id, true);
+        assertThat(alarms.findById(id).orElseThrow().getEnabled()).isTrue();
+    }
+
+    @Test
+    void whenAnAlarmWasStoppedIsSavedWithItForARestartToSee() {
+        long id = service.create(sam, weekly()).getId();
+
+        service.stop(sam, id).join();
+
+        assertThat(alarms.findById(id).orElseThrow().getStoppedAt()).isEqualTo(NOW);
+    }
 }

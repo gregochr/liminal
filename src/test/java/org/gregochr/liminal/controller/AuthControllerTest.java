@@ -32,7 +32,7 @@ class AuthControllerTest {
     void setUp() {
         // Real throttle, not a mock: one of these tests asserts a 429 after repeated
         // failures, which a mock would fake rather than demonstrate.
-        loginThrottleService = new LoginThrottleService();
+        loginThrottleService = new LoginThrottleService(java.time.Clock.systemUTC());
         controller = new AuthController(userService, jwtService, loginThrottleService);
 
         request = new org.springframework.mock.web.MockHttpServletRequest();

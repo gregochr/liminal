@@ -111,7 +111,6 @@ public class AlarmService {
         return locks.with(id, () -> {
             Alarm before = ownedOrStop(userId, id, !enabled);
             if (enabled) {
-                before.setEnabled(true);
                 rules.check(before);
             }
             try {

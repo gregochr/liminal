@@ -147,6 +147,7 @@ class SettingsServiceTest {
 
         assertThat(saved.sonosRooms()).containsExactly(new SettingsView.Room("gallery", "Gallery"));
         assertThat(saved.wakeFavourite()).isNull();
+        assertThat(saved.sleepFavourite()).isNull();
         assertThat(saved.hueGroups()).isEmpty();
     }
 
@@ -310,5 +311,45 @@ class SettingsServiceTest {
         assertThat(service.save(userId, request(rooms(), null, null, 5, groups())).sleepMinutes()).isEqualTo(5);
         assertThat(service.save(userId, request(rooms(), null, null, 90, groups())).sleepMinutes()).isEqualTo(90);
         assertThat(configs.findByUserId(userId).map(PlaybackConfig::getSleepMinutes)).contains(90);
+    }
+
+    @Test
+    void whetherSonosIsUsedIsSaved() {
+        service.save(userId, new SettingsRequest(false, List.of(), null, null, 45, "linear", false, List.of()));
+        assertThat(service.get(userId).sonosEnabled()).isFalse();
+
+        service.save(userId, new SettingsRequest(true, List.of(), null, null, 45, "linear", false, List.of()));
+        assertThat(service.get(userId).sonosEnabled()).isTrue();
+    }
+
+    @Test
+    void aRoomAddedToAZoneSavedEarlierIsRefused() {
+        servicesUp();
+        service.save(userId, request(rooms(), null, null, 20, groups("zones/downstairs")));
+
+        FieldsException refused = catchThrowableOfType(FieldsException.class, () -> service.save(userId,
+            request(rooms(), null, null, 20, groups("zones/downstairs", "rooms/atrium"))));
+
+        assertThat(refused.fields()).containsOnlyKeys("hueGroups");
+    }
+
+    @Test
+    void anEmptyEntryAmongTheLightsIsAFaultOfThatFieldNotOfTheServer() {
+        FieldsException refused = catchThrowableOfType(FieldsException.class, () -> service.save(userId,
+            request(rooms(), null, null, 20, Arrays.asList((SettingsRequest.GroupRef) null))));
+
+        assertThat(refused.fields()).containsOnlyKeys("hueGroups");
+    }
+
+    @Test
+    void asManyRoomsAsAreAllowedAreNotRefusedForTheirNumber() {
+        String[] many = java.util.stream.IntStream.range(0, SettingsShape.MOST_CHOICES)
+            .mapToObj(i -> "r" + i).toArray(String[]::new);
+        when(sonos.catalogue()).thenReturn(Optional.of(new org.gregochr.liminal.homecontrol.SonosCatalogue(
+            Arrays.stream(many).map(key -> Catalogues.room(key, key)).toList(), List.of())));
+
+        SettingsView saved = service.save(userId, request(rooms(many), null, null, 20, groups()));
+
+        assertThat(saved.sonosRooms()).hasSize(SettingsShape.MOST_CHOICES);
     }
 }
