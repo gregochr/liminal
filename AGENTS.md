@@ -47,14 +47,15 @@ author's own libraries, served from a `file://` Maven repository declared in
 ## What CI already enforces — don't spend findings here
 
 - **Backend**: `./mvnw clean verify` — compile, Surefire unit tests, Failsafe,
-  JaCoCo merge and threshold check (bundle rule plus a per-class floor), ArchUnit rules and dependency analysis.
+  JaCoCo merge and threshold check (95% lines / 90% branches, bundle and per class), ArchUnit rules and dependency analysis.
 - **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint,
   `npm audit --omit=dev --audit-level=high`, `vite build`.
 - **Docker**: the image is built on every PR (non-root user, HEALTHCHECK, pinned bases).
 - **Lint**: actionlint, hadolint, yamllint (strict) and ShellCheck on every PR.
 - **CodeQL**: `security-and-quality` for `java-kotlin` and
   `javascript-typescript`, gated on error-severity results.
-- **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` and `session.*` at 85 (STRONGER).
+- **PIT** on every PR and weekly, in parts: `service`, `controller`, `config`, `homecontrol` and `session`, each at 85
+  (STRONGER).
 - **Weekly**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
 
 Style, formatting, import order, and lint-rule violations are therefore not
@@ -98,11 +99,8 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres; Testcontainers
   is not a dependency (it was unused and removed).
   Measured 2026-12-15: 573 unit tests, 34 integration tests, 62 frontend tests.
-- **Coverage.** The JaCoCo gate is a bundle rule (80% lines and branches) plus a per-class
-  floor (0.21 / 0.00), with all controllers and more excluded; the bundle measures 83.7% / 80.1%,
-  and 30 of 71 classes are below the per-class standard (95% lines / 90% branches). PIT scores
-  70% on `service.*` (829 mutations) with a threshold of 70; `homecontrol.*` has its own threshold of 85.
-  These gates are being ratcheted up to the standard; do not report them as broken, and never suggest lowering them.
+- **Coverage.** The JaCoCo gate is 95% lines and 90% branches, as a bundle rule and on every class, with only
+  `LiminalApplication` excluded. PIT's threshold is 85 in every part. Never suggest lowering them.
 - **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
   version of this file listed it as open.
 - **"Push notification on alarm failure"** — `NotificationService`'s failure

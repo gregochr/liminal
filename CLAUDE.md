@@ -524,15 +524,10 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
   **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
   **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
-- **Coverage gate** — JaCoCo enforces 80% line and branch coverage as a **bundle** rule plus a
-  **per-class floor** frozen at the lowest class today (0.21 lines / 0.00 branches; see "Coverage
-  thresholds" below), with all controllers and more excluded. Measured 2026-12-15: bundle 83.7% lines
-  / 80.1% branches, and **30 of 71 classes are below the target of 95% lines / 90% branches per
-  class**. That target is the standard (see "Engineering standards"); the gates are being ratcheted
-  up to it. **Raise them, never lower them.**
-- **Mutation testing** — PIT runs on every PR and weekly, in two scopes: `org.gregochr.liminal.service`
-  with the default mutators and a **mutation threshold of 70** (829 mutations, 70% measured 2026-12-15), and
-  `org.gregochr.liminal.homecontrol` and `.session` with the STRONGER mutators and a threshold of 85.
+- **Coverage gate** — JaCoCo enforces 95% line and 90% branch coverage, as a **bundle** rule and on **every
+  class** (see "Coverage thresholds" below). Only `LiminalApplication` is excluded. **Never lower them.**
+- **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a
+  **mutation threshold of 85** (see "PIT scope").
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
@@ -552,8 +547,8 @@ an API test.
 |--------|---------|
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
-| `jacoco-maven-plugin` | Coverage report + 80% line/branch gate on `verify` |
-| `pitest-maven` | Mutation testing: the service layer, and `homecontrol` and `session` under `-Ppit-homecontrol` |
+| `jacoco-maven-plugin` | Coverage report + 95% line / 90% branch gate, bundle and per class, on `verify` |
+| `pitest-maven` | Mutation testing, in parts chosen by the `pit-` profiles |
 
 ### Test dependencies
 | Dependency | Scope | Purpose |
@@ -581,7 +576,8 @@ was removed when dependency analysis began failing the build. Add it back with t
   `HueFadeStepJobFiringIT` fire each through the real Quartz scheduler and Spring context to prove it.
 
 - Checkstyle runs in `validate` with home-control's style rules (`build-config/checkstyle.xml`) and fails the build.
-  The size and complexity limits are not enabled yet. A new public type or method in `src/main` needs Javadoc.
+  Size and complexity limits are enabled: file 500 lines, method 60, cyclomatic complexity 12, NPath 200, 7 parameters.
+  `ClassFanOutComplexity` 25 waits for `session/SessionEngine`, which is at 27. A new public type or method in `src/main` needs Javadoc.
 
 - SpotBugs with FindSecBugs runs in `verify` at effort Max, threshold High, `failOnError`, the same settings as
   home-control. `build-config/spotbugs-exclude.xml` is empty; every entry needs a written reason and the owner's say-so.
@@ -592,22 +588,13 @@ Two rules run in `verify` (`pom.xml`, the `check` execution):
 
 | Rule | Lines | Branches | Properties |
 |---|---|---|---|
-| `BUNDLE` (the whole project) | 0.80 | 0.80 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
-| `CLASS` (every class on its own) | 0.21 | 0.00 | `jacoco.class.line.coverage`, `jacoco.class.branch.coverage` |
+| `BUNDLE` (the whole project) | 0.95 | 0.90 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
+| `CLASS` (every class on its own) | 0.95 | 0.90 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
 
-The per-class rule was added on 2026-12-15 and **frozen at the lowest class measured** (today
-`SonosPlaybackService`: 21.4% lines, 0% branches), so no class can get worse. The standard is **95%
-lines / 90% branches per class**; the floor is ratcheted up towards it in later PRs and is never
-lowered. Re-measure with `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
+This is home-control's standard. It is never lowered. Re-measure with `target/site/jacoco/jacoco.csv` after
+`./mvnw verify`.
 
-Excluded from coverage: `LiminalApplication.java`, `model/*`, `repository/*` (JPA
-boilerplate) — **and also every `controller/*`, `SecurityConfig`, `RestTemplateConfig`,
-`VapidProperties`, `SpotifyProperties`, `PlaybackService` and `PlaybackSource`.**
-
-That second group is worth knowing about: the REST and auth surface is not measured at
-all, so the real figure for shipped code is below the headline number. Check `pom.xml`
-for the authoritative list rather than trusting this paragraph. These exclusions predate the
-uplift and are to be removed (with tests) rather than added to.
+Excluded from coverage: `LiminalApplication.java` only. Check `pom.xml` rather than trusting this paragraph.
 
 ### Frontend coverage
 
@@ -617,24 +604,28 @@ functions 30, lines 44 (measured 2026-12-15: 41.26 / 40.23 / 30.96 / 44.86). The
 the floor only goes up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
-Two scopes, one run each, so that neither score can hide the other's. Thresholds are in `pom.xml` and are ratcheted
-up, never down.
+PIT runs in parts, one run each, so that no score can hide another's. Every part uses the STRONGER mutators and a
+threshold of 85, set in `pom.xml` and ratcheted up, never down.
 
-| Scope | Mutators | Threshold | Command |
-|---|---|---|---|
-| `service.*` | DEFAULTS | 70 | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` |
-| `homecontrol.*`, `session.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
+| Part (profile) | Mutates | Killed / total, local, 2026-12-25 |
+|---|---|---|
+| `pit-service-alarm` | `service.alarm` | 374 / 376 (99%) |
+| `pit-service-rest` | every other `service` class | 819 / 826 (99%) |
+| `pit-web` | `controller`, `config` | 90 / 90 (100%) |
+| `pit-homecontrol` | `homecontrol`, `session` | not re-measured |
 
-Both run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
-`pact` and left out of PIT, which must never rewrite the committed pact files.
+Run one with `./mvnw -Ppit-web test-compile org.pitest:pitest-maven:mutationCoverage`. A new `service` class outside
+`service.alarm` falls into `pit-service-rest`. `PitPartsTest` fails the build if a class in these packages is in no
+part or in two, or if a part is not run by one job in each workflow.
 
-Expand to controllers once service coverage is solid.
+All parts run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are
+tagged `pact` and left out of PIT, which must never rewrite the committed pact files.
 
 ### GitHub Actions pipeline
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes; SonarCloud scan and quality gate, with both coverage reports |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, every part; SonarCloud scan and quality gate, with both coverage reports |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |
@@ -923,7 +914,7 @@ Two structural causes behind several of the above, worth fixing at the root:
 - [x] Dockerised deployment with Cloudflare Tunnel
 - [x] End-to-end tested with real Sonos hardware
 - [x] GitHub Actions CI pipeline — see "Testing & CI" for the current, much larger set
-- [x] unit tests passing (573 at 2026-12-15), JaCoCo 80% line/branch bundle gate met
+- [x] unit tests passing (573 at 2026-12-15), JaCoCo 80% line/branch bundle gate met (since raised, see "Coverage thresholds")
 
 ### Also built since (was V0.2 / V2 on the roadmap)
 - [x] **Sleep flow** — `SleepService`, `/api/sleep/**`, curve-based wind-down with bounded
