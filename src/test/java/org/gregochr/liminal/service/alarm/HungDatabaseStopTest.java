@@ -31,8 +31,21 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
 
     @BeforeEach
     void makeService() {
-        service = new AlarmService(alarms, mock(UserRepository.class), schedule, mock(AlarmRules.class), locks,
-            engine, ledger, told::add, clock, manager, bound);
+        service = service(bound);
+    }
+
+    private AlarmService service(StoreBound store) {
+        return new AlarmService(alarms, mock(UserRepository.class), schedule, mock(AlarmRules.class), locks,
+            engine, ledger, told::add, clock, manager, store);
+    }
+
+    /**
+     * For a Stop that meets a lock somebody else holds: the store is waited for long, so that it is the wait for the
+     * lock that runs out. With both equally short, the abandoned store call could still be given the lock later and
+     * stop the engine a second time.
+     */
+    private void waitForTheLockRatherThanTheStore() {
+        service = service(TestBounds.generous());
     }
 
     @Test
@@ -51,6 +64,7 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
 
     @Test
     void aStopIsNotStuckBehindALockThatAHungCallHolds() throws Exception {
+        waitForTheLockRatherThanTheStore();
         engine.sessions.put(4L, List.of(FakeEngine.wake(1, SessionPhase.values()[0])));
         List<StopOutcome> answered = new ArrayList<>();
         locks.lock(1).lock();
@@ -65,6 +79,7 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
 
     @Test
     void anAlarmStoppedWhileItsReadHangsAndBeforeTheEngineHadItDoesNotRing() throws Exception {
+        waitForTheLockRatherThanTheStore();
         when(alarms.findById(1L)).thenAnswer(call -> held(Optional.of(alarm(AlarmType.RECURRING))));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
