@@ -35,7 +35,7 @@ class HueServicePactTest {
 
     @Test
     void thePactHasItsRequestsAndItsMessages() {
-        Wire.hasExactly(PACT, List.of(HuePacts.DUSK, HuePacts.WAKE, HuePacts.REPOST, HuePacts.DELETE,
+        Wire.assertHasExactly(PACT, List.of(HuePacts.DUSK, HuePacts.WAKE, HuePacts.REPOST, HuePacts.DELETE,
             HuePacts.DELETE_ENDED, HuePacts.OFF, HuePacts.CATALOGUE, HuePacts.STATE, HuePacts.LIGHT,
             HuePacts.COMMAND, HuePacts.SNAPSHOT, HuePacts.RAMPING, HuePacts.STRUGGLING, HuePacts.NO_RAMP,
             HuePacts.OVERRIDDEN, HuePacts.EXTERNAL, HuePacts.FAILED, HuePacts.SUCCEEDED));
