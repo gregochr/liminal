@@ -262,7 +262,8 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 
 ### Alarms (clock icon)
 - Alarms grouped by day of week, with the wake favourite, volumes, ramp and recurrence
-- Add and edit form; refuses a past one-off and a repeating alarm without days, and shows the server's field errors
+- Add and edit form; refuses a repeating alarm without days and shows the server's field errors, among them the server's
+  refusal of a past one-off (the device's clock is not asked)
 - Notes a room's volume cap below the target, and the 01:00 to 01:59 Sunday clock-change limit
 
 ### Settings (cog icon)
@@ -378,7 +379,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope, behind a job that warms their Maven cache; SonarCloud scan and quality gate, with both coverage reports |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope; SonarCloud scan and quality gate, with both coverage reports. A job warms the Maven cache the PIT and SonarCloud jobs restore |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly, and on PRs that change it, `pom.xml` or the npm manifests | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |
