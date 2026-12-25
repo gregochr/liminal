@@ -225,8 +225,9 @@ class EvidenceTest extends EngineFixture {
         assertThat(hue.ramps).isEmpty();
     }
 
-    @Test
-    void aSecondPressCountsFromItsOwnTime() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSecondPressCountsFromItsOwnTime(boolean workerFirst) {
         startSleep(sleep(ONE, List.of()));
         minutes(1);
         engine.stopSleep(USER);
@@ -234,6 +235,10 @@ class EvidenceTest extends EngineFixture {
         sonos.other(LOUNGE, "pause", FakeApi.JSON.createObjectNode());
         seconds(10);
         putOn("radio_one");
+        if (workerFirst) {
+            // The worker may run before stop has returned.
+            sim.eager(" stop ");
+        }
 
         engine.stopSleep(USER);
         seconds(20);

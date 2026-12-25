@@ -7,7 +7,6 @@ import org.gregochr.liminal.homecontrol.StopSignal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -161,10 +160,10 @@ final class WakeSeek {
         }
     }
 
-    /** How loud it is to be now: music got back after a loss is where the curve has got to. */
     /**
-     * The volume the music comes back at: the saved fade's, as a person's nudge moved it, and after the fade what
-     * the room was last heard at if that is below the target.
+     * The volume the music comes back at: where the saved fade has got to, as a person's nudge moved it, and once
+     * its end has passed where it was going. A room turned down after that keeps its level, if it is below what it
+     * could have reached: its own cap may hold it lower than the target with nobody's doing.
      */
     private int level() {
         Instant started = session.musicStartedAt();
@@ -172,11 +171,15 @@ final class WakeSeek {
         if (since == null) {
             return planned;
         }
-        List<Note> notes = session.roomsHeld().stream().map(room -> session.note(SessionState.music(room))).toList();
-        return notes.stream().map(note -> note.reached(calls.now())).filter(Objects::nonNull).findFirst()
-            .or(() -> notes.stream().map(Note::heard).filter(Objects::nonNull).findFirst()
-                .filter(heard -> heard < planned))
+        return session.musicFade().map(note -> note.reached(calls.now()))
+            .or(() -> session.roomsHeld().stream().filter(room -> turnedDown(room, planned))
+                .map(room -> session.note(SessionState.music(room)).heard()).findFirst())
             .orElse(planned);
+    }
+
+    private boolean turnedDown(String room, int planned) {
+        Integer heard = session.note(SessionState.music(room)).heard();
+        return heard != null && heard < Math.min(planned, goal.cap(room));
     }
 
     private void unmuteThenPlay(ServiceState state, List<String> use, List<String> mine) {

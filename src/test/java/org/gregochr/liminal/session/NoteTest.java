@@ -34,4 +34,10 @@ class NoteTest {
         assertThat(Note.read("")).isEmpty();
         assertThat(Note.write(Map.of())).isEmpty();
     }
+
+    @Test
+    void aLineThatCannotBeReadIsPassedOverAndTheRestAreKept() {
+        assertThat(Note.read("sonos:lounge;not-a-number;;;\nsonos:bed1;12;9;;"))
+            .containsOnly(Map.entry("sonos:bed1", new Note(12, 9, null, null, null)));
+    }
 }

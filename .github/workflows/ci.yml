@@ -147,8 +147,9 @@ jobs:
           echo "This check reports success so branch protection is satisfied."
 
   # ── Mutation testing ────────────────────────────────────────────────────────
-  # PIT on every pull request, one job per scope so that neither score hides the other's. Each run fails below its
-  # own threshold (pom.xml): the service layer at 70, the home-control clients at 85. pitest.yml runs both weekly.
+  # PIT on every pull request, one job per scope so that no score hides another's. Each run fails below its own
+  # threshold (pom.xml): the service layer at 70, the home-control clients and each part of the session engine at 85.
+  # pitest.yml runs them all weekly.
   mutation:
     needs: changes
     name: PIT — ${{ matrix.scope }}
@@ -163,6 +164,18 @@ jobs:
             profile: ''
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
+          - scope: session-stop
+            profile: '-Ppit-session,pit-session-stop'
+          - scope: session-fade
+            profile: '-Ppit-session,pit-session-fade'
+          - scope: session-engine
+            profile: '-Ppit-session,pit-session-engine'
+          - scope: session-wake
+            profile: '-Ppit-session,pit-session-wake'
+          - scope: session-sleep
+            profile: '-Ppit-session,pit-session-sleep'
+          - scope: session-rest
+            profile: '-Ppit-session,pit-session-rest'
     env:
       DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
       PROFILE: ${{ matrix.profile }}

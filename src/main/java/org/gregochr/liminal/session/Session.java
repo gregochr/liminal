@@ -4,6 +4,7 @@ import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
 
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -184,6 +185,13 @@ final class Session {
         return notes.getOrDefault(what, Note.NONE);
     }
 
+    /** What is kept of the room whose saved fade is the newest: a nudge, or a move to another room, starts it anew. */
+    Optional<Note> musicFade() {
+        return plan.rooms().stream().map(room -> note(SessionState.music(room)))
+            .filter(note -> note.ramp() != null && note.ramp().startAt() != null)
+            .max(Comparator.comparing(note -> note.ramp().startAt()));
+    }
+
     /** Keeps what was seen of a fade on a room or light, saving it if it is new. */
     void note(String what, UnaryOperator<Note> change) {
         Note before = note(what);
@@ -237,8 +245,7 @@ final class Session {
         }
     }
 
-    /** Tells the user, once, that something could not be stopped, however many find that. */
-    /** Says that something could not be quietened, once for each press and each reason. */
+    /** Says that something could not be quietened: to the screens, and once for each press and reason by push. */
     void couldNotStop(String reason, String what, String target) {
         if (unstopped.add(target)) {
             tell(screens -> screens.progress(view.get()));
@@ -262,6 +269,21 @@ final class Session {
         return now.dropped() ? List.of() : unstopped.stream().filter(now::owns).toList();
     }
 
+    /**
+     * The lights of its plan that no stop still owes: those landed, and those never asked for. A stop owes a light
+     * it gave up on, and one it was sent to and has not seen done, which is all that is known after a restart.
+     */
+    Set<String> notOwed() {
+        List<String> gaveUp = unstopped();
+        return saved(record -> {
+            boolean asked = record.getStoppedAt() != null && record.isStopLights();
+            List<String> landed = Records.list(record.getLanded());
+            return plan.hueGroups().stream().map(group -> SessionState.light(group.path()))
+                .filter(name -> !gaveUp.contains(name) && (!asked || landed.contains(name)))
+                .collect(Collectors.toSet());
+        });
+    }
+
     /** An alert that several parts would raise: the user hears it once. */
     void alertOnce(String title, String body) {
         if (told.add(title)) {
@@ -281,7 +303,8 @@ final class Session {
             && (now.rooms().isEmpty() || now.stopped() && notStopped.isEmpty());
         Integer target = plan instanceof WakePlan wake ? wake.levels().target() : null;
         SessionView seen = view.get();
-        if (progress == Shown.Progress.ENDED) {
+        // Over, or over and being stopped again.
+        if (progress == Shown.Progress.ENDED || now.endedAt() != null) {
             // When it really ended, which for one cut short is not when it was to.
             seen = new SessionView(seen.id(), seen.userId(), seen.volume(), seen.startAt(), now.endedAt(),
                 seen.failures());

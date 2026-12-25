@@ -48,7 +48,7 @@ final class WakeGoal {
     }
 
     /** The room's volume cap, from the catalogue once it can be read. */
-    private int cap(String room) {
+    int cap(String room) {
         if (caps.isEmpty()) {
             sonos.catalogue().ifPresent(catalogue -> caps = catalogue.rooms().stream()
                 .filter(entry -> entry.volumeCap() != null)
