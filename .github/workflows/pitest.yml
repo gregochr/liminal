@@ -37,8 +37,10 @@ jobs:
             profile: '-Ppit-session,pit-session-fade'
           - scope: session-engine
             profile: '-Ppit-session,pit-session-engine'
-          - scope: session-wake
-            profile: '-Ppit-session,pit-session-wake'
+          - scope: session-seek
+            profile: '-Ppit-session,pit-session-seek'
+          - scope: session-keep
+            profile: '-Ppit-session,pit-session-keep'
           - scope: session-sleep
             profile: '-Ppit-session,pit-session-sleep'
           - scope: session-run

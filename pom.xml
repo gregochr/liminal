@@ -934,9 +934,15 @@
             </properties>
         </profile>
         <profile>
-            <id>pit-session-wake</id>
+            <id>pit-session-seek</id>
             <properties>
-                <pit.targetClasses>org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*</pit.targetClasses>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-keep</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*</pit.targetClasses>
             </properties>
         </profile>
         <profile>
