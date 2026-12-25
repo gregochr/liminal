@@ -22,6 +22,9 @@ spring:
     open-in-view: false
 
   quartz:
+    # Spring finds a scheduler's database by its name, and keeps the contexts of earlier tests running: with one name
+    # they would take each other's firings.
+    scheduler-name: liminal-test-${random.uuid}
     job-store-type: jdbc
     auto-startup: false
     jdbc:
@@ -30,7 +33,6 @@ spring:
     properties:
       org.quartz.jobStore.isClustered: false
       org.quartz.scheduler.instanceId: liminal
-      org.quartz.scheduler.idleWaitTime: 2000
       org.quartz.threadPool.makeThreadsDaemons: true
 
 jwt:

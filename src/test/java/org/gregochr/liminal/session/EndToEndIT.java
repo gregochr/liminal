@@ -133,6 +133,7 @@ class EndToEndIT {
             .initializers(this::standIn)
             .run("--server.port=0", "--liminal.timezone=UTC", "--spring.jpa.hibernate.ddl-auto=update",
                 "--spring.datasource.url=jdbc:h2:mem:" + database + ";DB_CLOSE_DELAY=-1",
+                "--spring.quartz.scheduler-name=" + database,
                 "--home-control.sonos-url=" + sonos.http.url(), "--home-control.hue-url=" + hue.http.url());
     }
 

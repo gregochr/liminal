@@ -45,6 +45,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -70,6 +72,8 @@ abstract class SchedulingStoreContract {
             "--spring.jpa.hibernate.ddl-auto=update", "--home-control.sonos-url=http://127.0.0.1:1",
             "--home-control.hue-url=http://127.0.0.1:1"));
         args.addAll(database(database));
+        // Spring finds a scheduler's database by its name: one name for two databases sends one app into the other's.
+        args.add("--spring.quartz.scheduler-name=" + database);
         return new SpringApplicationBuilder(LiminalApplication.class, FakeEngineConfig.class)
             .profiles("test")
             .run(args.toArray(String[]::new));
@@ -252,11 +256,26 @@ abstract class SchedulingStoreContract {
     }
 
     @Test
-    void quartzLooksAgainSoonAfterFindingNothing() {
-        try (ConfigurableApplicationContext app = start(fresh())) {
-            assertThat(app.getEnvironment()
-                .getProperty("spring.quartz.properties.org.quartz.scheduler.idleWaitTime", Integer.class))
-                .isLessThanOrEqualTo(2000);
+    void anAppRunningBesideAnotherWithItsOwnDatabaseGetsEveryFiringOfItsOwn() throws Exception {
+        try (ConfigurableApplicationContext first = start(fresh());
+                ConfigurableApplicationContext second = start(fresh())) {
+            AlarmService alarms = first.getBean(AlarmService.class);
+            long userId = user(first);
+            Set<Long> set = new HashSet<>();
+            for (int i = 0; i < 20; i++) {
+                set.add(alarms.create(userId, oneOff(now().plusDays(1))).getId());
+            }
+            for (long id : set) {
+                startsAt(first, id, Instant.now().minusSeconds(5));
+            }
+
+            Set<Long> rung = new HashSet<>();
+            for (int i = 0; i < 20; i++) {
+                rung.add(nextFiring(first).alarmId());
+            }
+
+            assertThat(rung).isEqualTo(set);
+            assertThat(second.getBean(FakeEngine.class).firings).isEmpty();
         }
     }
 
@@ -295,6 +314,25 @@ abstract class SchedulingStoreContract {
 
             assertThat(trigger(app, id)).isNotNull();
             assertThat(trigger(app, id).getStartTime()).isEqualTo(before.getStartTime());
+        }
+    }
+
+    @Test
+    void aOneOffsNewDateThatCannotBeScheduledLeavesTheOldDateAndItsTrigger() throws Exception {
+        try (ConfigurableApplicationContext app = start(fresh())) {
+            AlarmService alarms = app.getBean(AlarmService.class);
+            long userId = user(app);
+            LocalDateTime due = now().plusDays(1);
+            long id = alarms.create(userId, oneOff(due)).getId();
+            Date before = trigger(app, id).getStartTime();
+            sql(app, refuseNewRows("QRTZ_SIMPLE_TRIGGERS"));
+
+            assertThatThrownBy(() -> alarms.update(userId, id, oneOff(due.plusDays(2))))
+                .isInstanceOf(RuntimeException.class);
+
+            assertThat(app.getBean(AlarmRepository.class).findById(id).orElseThrow().getDate())
+                .isEqualTo(due.toLocalDate());
+            assertThat(trigger(app, id).getStartTime()).isEqualTo(before);
         }
     }
 

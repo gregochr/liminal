@@ -16,6 +16,14 @@ class DatabaseTimeoutsTest {
         return new YamlPropertySourceLoader().load(file, new ClassPathResource(file)).getFirst();
     }
 
+    /** Quartz is woken before an alarm's row is committed: this is how soon it looks again. Read from the file that
+     * is shipped, not from an app under test, which could set it for itself. */
+    @Test
+    void quartzLooksAgainSoonAfterFindingNothing() throws IOException {
+        assertThat(read("application.yml")
+            .getProperty("spring.quartz.properties.org.quartz.scheduler.idleWaitTime")).isEqualTo(2000);
+    }
+
     @Test
     void aConnectionIsWaitedForBrieflyAndASilentOneGivenUp() throws IOException {
         assertThat(read("application.yml").getProperty("spring.datasource.hikari.connection-timeout"))
