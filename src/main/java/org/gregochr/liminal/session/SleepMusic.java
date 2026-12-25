@@ -153,7 +153,7 @@ final class SleepMusic {
                 new EndActions(session, calls).pause(mine);
                 return;
             }
-            if (!calls.rest(Fade.TICK)) {
+            if (!calls.rest(Fade.EVERY)) {
                 return;
             }
         }

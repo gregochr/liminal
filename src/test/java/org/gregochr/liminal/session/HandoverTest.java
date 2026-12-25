@@ -77,10 +77,10 @@ class HandoverTest extends EngineFixture {
         startSleep(sleep(List.of("lounge"), List.of()));
         minutes(1);
 
-        engine.startSleep(sleep(List.of("lounge"), List.of()));
+        startSleep(new SleepPlan(USER + 1, List.of("lounge"), "radio_one", List.of(), 30, "logarithmic"));
         minutes(1);
 
-        assertThat(engine.sessions(USER)).hasSize(1);
+        assertThat(sonos.ramps.get(LOUNGE).key).startsWith("sleep-" + (USER + 1) + "-");
         assertThat(applied("pause")).isEmpty();
     }
 }

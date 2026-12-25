@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  */
 final class Fade {
 
-    static final Duration TICK = Duration.ofSeconds(5);
+    static final Duration EVERY = Duration.ofSeconds(5);
 
     static final Duration RETRY = Duration.ofSeconds(15);
 
@@ -41,7 +41,7 @@ final class Fade {
 
     private static final Duration LATE = Duration.ofSeconds(10);
 
-    private static final int STRUGGLING = 5;
+    private static final int TELL_AFTER = 5;
 
     /** How far a light may be from where its fade was last seen, and still be as the fade left it. */
     static final int LEEWAY = 2;
@@ -281,7 +281,7 @@ final class Fade {
         RampRequest asSeen = asSeen(ramp);
         session.note(target.name(), note -> note.posted(asSeen, ramp.commandId(),
             target.followed().get().epoch()));
-        if (ramp.failures() >= STRUGGLING && !struggling) {
+        if (ramp.failures() >= TELL_AFTER && !struggling) {
             struggling = true;
             session.alert("Fade struggling", "liminal is having trouble fading " + target.what() + ".");
         } else if (ramp.failures() == 0 && struggling) {

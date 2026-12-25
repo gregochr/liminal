@@ -80,7 +80,7 @@ final class WakeKeep {
             if (!calls.now().isBefore(end) && over(end)) {
                 return Result.END;
             }
-            if (!calls.rest(Fade.TICK)) {
+            if (!calls.rest(Fade.EVERY)) {
                 return Result.LEFT;
             }
         }
