@@ -36,6 +36,11 @@ function withAlarm(list, saved) {
   return list.some(a => a.id === saved.id) ? list.map(a => (a.id === saved.id ? saved : a)) : [...list, saved];
 }
 
+// Changes when an alarm starts or stops ringing, moves on, or is snoozed.
+function alarmKey({ wakes, snoozes }) {
+  return [...wakes.map(w => `${w.alarmId}:${w.phase}`), ...snoozes.map(s => `${s.alarmId}:snoozed`)].sort((a, b) => a.localeCompare(b)).join(',');
+}
+
 // Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
 // what was loaded.
 function SignedIn({ onLogout }) {
@@ -100,9 +105,10 @@ function SignedIn({ onLogout }) {
     return () => { cancelled = true; };
   }, [loadAttempt, notify, retryLoad, stamp]);
 
-  // The list is read again after a change, and when the set of ringing alarms changes: the server switches off
-  // a one-off that has rung. The key is null until the first state.
-  const wakeKey = live.state ? live.state.wakes.map(wake => wake.alarmId).sort((a, b) => a - b).join(',') : null;
+  // The list is read again after a change, and when what the state says of an alarm changes: the server switches
+  // off a one-off that has rung. It may do so late, with nothing in the state to show it, so the list is also read
+  // when the alarms are opened and when the page comes back into view. The key is null until the first state.
+  const wakeKey = live.state ? alarmKey(live.state) : null;
   const [listVersion, setListVersion] = useState(0);
   const refreshAlarms = useCallback(() => setListVersion(n => n + 1), []);
   const alarmActions = useAlarmActions(({ saved, removed }) => {
@@ -110,6 +116,19 @@ function SignedIn({ onLogout }) {
     setAlarmList(list => (removed ? list.filter(a => a.id !== removed) : withAlarm(list, saved)));
     refreshAlarms();
   });
+
+  const showScreen = (next) => {
+    setScreen(next);
+    if (next === 'alarms') refreshAlarms();
+  };
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshAlarms();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshAlarms]);
 
   useEffect(() => {
     if (loading || (wakeKey === null && listVersion === 0)) return undefined;
@@ -167,7 +186,7 @@ function SignedIn({ onLogout }) {
           onLogout={onLogout}
         />
       )}
-      <BottomNav screen={screen} setScreen={setScreen} />
+      <BottomNav screen={screen} setScreen={showScreen} />
     </div>
   );
 }

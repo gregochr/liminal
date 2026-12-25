@@ -22,6 +22,7 @@ export function setToken(t) {
 
 async function request(method, path, body) {
   const headers = {};
+  const sentWith = token;
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
@@ -32,8 +33,11 @@ async function request(method, path, body) {
   });
 
   if (res.status === 401) {
-    setToken(null);
-    if (onAuthError) onAuthError();
+    // A late answer to an earlier token must not sign out whoever has signed in since.
+    if (token === sentWith) {
+      setToken(null);
+      if (onAuthError) onAuthError();
+    }
     throw new Error('Unauthorized');
   }
 
