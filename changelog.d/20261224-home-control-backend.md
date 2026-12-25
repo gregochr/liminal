@@ -12,6 +12,12 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 - **Events**: `GET /api/events` sends the whole picture (`state`) and `sleep:failed`/`wake:failed`.
 - **Deploying**: a new database volume, and `LIMINAL_SUBNET` and `LIMINAL_GATEWAY` in `.env`. The app refuses to start
   under `prod` without the two home-control addresses.
+  **Required: set a new `JWT_SECRET`.** Ids start again at 1 in the new database, so an old sign-in must not survive it.
+- **Sign-in**: a token is refused unless a stored user still has its id and its name; a database that cannot be asked
+  within a second lets the signed token through, so Stop still works.
+- **Screens**: every browser of a user keeps the last stored part read when the database is down, volume steps no longer
+  restart database reads, a sleep's Stop is shown at once, and a stop that failed says whether it was a speaker or
+  lights.
 
 - **Stop** reaches the engine before any lock or the database. A change to an alarm, its settings or alerts is shown on
   the open screens at once; a database that is down or slow does not hold back a ringing alarm on them.
@@ -30,3 +36,18 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
   stop of it lands; a later press tries its lights again even once the session is over.
 - **What a person is told**: a failure to play is a plain sentence, a session cut short says when it really ended, and
   a refused alarm field says what to choose. Spring makes no default user.
+
+### Fixed — a database that hangs does not hold an alarm that is firing, or its Stop
+
+As an alarm fires, is stopped or is snoozed, the app waits at most five seconds for the alarm's lock and for each read
+of the database or the schedule. An alarm that cannot be read in that time rings. A Stop answers with what the speakers
+and lights did.
+Stopping the wake of an alarm that has been deleted answers with what the stop did, not that there is no such alarm.
+What a person stops, switches off, deletes or un-snoozes is remembered until the database or the schedule can be told:
+a stopped snooze does not ring, a ringing wake is stopped though the alarm cannot be had, and a Stop that lands late
+leaves a later firing or snooze alone.
+A sleep whose light could not be turned off stays on the screens, with its Stop, until a later one works, also a sleep
+of lights alone or one whose speakers an alarm has since taken.
+A Snooze pressed just as an alarm starts is kept: the firing replaces only a snooze that was already waiting.
+That an alarm has no music to play is said only as it starts, so not for one stopped while its settings were read.
+A snooze that cannot be looked up as it fires rings, and a one-off switched off late is shown on the open screens.

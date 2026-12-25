@@ -46,7 +46,7 @@ final class FakeSonos extends FakeApi {
     /** How long after a restart the favourites are away: the read at start-up may fail (FavouritesCache). */
     Duration favouritesLate = FAVOURITES_LATE;
 
-    private Instant favouritesFrom = Instant.MIN;
+    Instant favouritesFrom = Instant.MIN;
 
     final Map<String, Room> rooms = new LinkedHashMap<>();
 

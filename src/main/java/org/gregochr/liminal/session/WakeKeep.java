@@ -47,6 +47,7 @@ final class WakeKeep {
     private Instant strangeSince;
     private Instant regroupedSince;
     private Instant sounded;
+    private Instant settled = Instant.MAX;
     private boolean ready;
 
     WakeKeep(Session session, Calls calls) {
@@ -62,6 +63,7 @@ final class WakeKeep {
 
     Result until(Instant started, Instant end) {
         Instant fadeEnd = started.plus(Duration.ofMinutes(plan.levels().rampMinutes()));
+        settled = settledFrom(started, fadeEnd);
         while (true) {
             // The rooms and the permission to act on them are read at once.
             SessionState now = session.state();
@@ -84,6 +86,11 @@ final class WakeKeep {
                 return Result.LEFT;
             }
         }
+    }
+
+    /** Once the fade is over, and the state has caught up with its last step, a lower volume is somebody's. */
+    private Instant settledFrom(Instant started, Instant fadeEnd) {
+        return (plan.levels().rises() ? fadeEnd : started).plus(EVENT_LAG);
     }
 
     /** Past its time a fade is still followed to its end, but no longer posted. */
@@ -111,7 +118,7 @@ final class WakeKeep {
         boolean regrouped = !online.isEmpty() && !Rooms.ours(state, lead, mine);
         regroupedSince = since(regroupedSince, regrouped);
         if (lasted(regroupedSince)) {
-            session.alert("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
+            session.alertMusic("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
             return Result.LEFT;
         }
         return listen(state, mine, online, doing, regrouped);
@@ -127,7 +134,7 @@ final class WakeKeep {
         strangeSince = since(strangeSince, other || unnamed && Rooms.tellsNames(calls.ports().sonos()));
         if (lasted(strangeSince)) {
             if (!other) {
-                session.alert("Wake-up left alone", "Something else is playing, and has been left alone.");
+                session.alertMusic("Wake-up left alone", "Something else is playing, and has been left alone.");
             }
             return Result.LEFT;
         }
@@ -139,7 +146,7 @@ final class WakeKeep {
         return lasted(silentSince) ? silenced(state, mine) : null;
     }
 
-    /** Keeps when the music sounded, and at what volume each room had it. */
+    /** Keeps when the music sounded, and after the fade at what volume each room had it. */
     private void hear(ServiceState state, List<String> online) {
         sounded = calls.now();
         Instant last = session.saved(record -> record.getSoundedAt());
@@ -147,8 +154,11 @@ final class WakeKeep {
             Instant now = sounded;
             session.remember(record -> record.setSoundedAt(now));
         }
-        online.stream().filter(room -> Rooms.doing(state, room, plan.favourite()) == Rooms.Doing.OURS).forEach(
-            room -> session.note(SessionState.music(room), note -> note.heard(Rooms.volume(state, room))));
+        // While the fade is still rising, a level is just how far it has got.
+        if (!sounded.isBefore(settled)) {
+            online.stream().filter(room -> Rooms.doing(state, room, plan.favourite()) == Rooms.Doing.OURS).forEach(
+                room -> session.note(SessionState.music(room), note -> note.heard(Rooms.volume(state, room))));
+        }
     }
 
     private Result silenced(ServiceState state, List<String> mine) {
@@ -210,6 +220,9 @@ final class WakeKeep {
     }
 
     private Fade fade(String room, Instant started) {
+        // The fade goes with the wake to another room, with any nudges a person has given it.
+        session.musicFade().ifPresent(
+            latest -> session.note(SessionState.music(room), note -> note.carrying(latest.ramp())));
         WakePlan.Levels levels = plan.levels();
         RampRequest request = new RampRequest(session.id().musicKey(), "wake", BigDecimal.valueOf(levels.start()),
             BigDecimal.valueOf(levels.target()), null, null,

@@ -29,7 +29,9 @@ class EngineScreensTest {
         screens.progress(view(SessionKind.WAKE));
         screens.ended(view(SessionKind.WAKE));
 
-        verify(news, times(3)).changed(3);
+        verify(news, times(2)).changed(3);
+        // A step of the volume changes nothing stored.
+        verify(news).moved(3);
         verifyNoMoreInteractions(news);
     }
 

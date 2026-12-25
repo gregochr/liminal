@@ -1,16 +1,20 @@
 package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.CommandResult;
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.ResourceState;
 import org.gregochr.liminal.homecontrol.ServiceState;
 import org.gregochr.liminal.model.SavedSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
@@ -18,6 +22,8 @@ import java.util.function.Consumer;
  * answer, that other music plays, that the group is not ours or that it is quiet, drops a stop.
  */
 final class Stopping {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Stopping.class);
 
     static final Duration LIMIT = Duration.ofSeconds(60);
 
@@ -58,22 +64,43 @@ final class Stopping {
         }
     }
 
-    /** Starts the thread for a target that has been counted. */
+    /**
+     * Starts the thread for a target that has been counted. Should there be none to be had, or should it fail, the
+     * user is told, whoever waits is answered, and the target is free for a later press.
+     */
     void work(String name, Consumer<StopOutcome> heard) {
-        session.ports().spawner().spawn(session.id().musicKey() + " stop " + name, () -> {
-            try {
-                do {
-                    session.change(now -> now.with(now.stops().trying(name)));
-                    StopOutcome outcome = name.startsWith("sonos:")
-                        ? pause(name.substring("sonos:".length()), heard)
-                        : darken(HueGroup.parse(name.substring("hue:".length())));
-                    record(name, outcome);
-                    heard.accept(outcome);
-                } while (session.change(now -> now.with(now.stops().done(name))).stops().again().contains(name));
-            } finally {
-                session.partEnded();
-            }
-        });
+        if (!Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " stop " + name,
+                () -> contained(name, heard))) {
+            gaveUp(name, heard);
+            session.quietingEnded();
+        }
+    }
+
+    private void contained(String name, Consumer<StopOutcome> heard) {
+        Object finished = Contained.call(Executors.callable(() -> quieten(name, heard), Boolean.TRUE), LOG,
+            "Something could not be quietened");
+        if (finished == null) {
+            gaveUp(name, heard);
+        }
+        session.quietingEnded();
+    }
+
+    private void quieten(String name, Consumer<StopOutcome> heard) {
+        do {
+            session.change(now -> now.with(now.stops().trying(name)));
+            StopOutcome outcome = name.startsWith("sonos:")
+                ? pause(name.substring("sonos:".length()), heard)
+                : darken(HueGroup.parse(name.substring("hue:".length())));
+            record(name, outcome);
+            heard.accept(outcome);
+        } while (session.change(now -> now.with(now.stops().done(name))).stops().again().containsKey(name));
+    }
+
+    private void gaveUp(String name, Consumer<StopOutcome> heard) {
+        session.change(now -> now.with(now.stops().trying(name).done(name)));
+        session.couldNotStop("FAILED", name.startsWith("sonos:") ? "the music"
+            : "the lights in " + HueGroup.parse(name.substring("hue:".length())).key(), name);
+        heard.accept(StopOutcome.COULD_NOT_STOP);
     }
 
     /** Keeps what has been dealt with, so that a restart sends only what has not. */
@@ -85,11 +112,13 @@ final class Stopping {
             session.quietened(name);
         }
         Stops.Reason reason = session.state().stops().working().get(name);
-        if (reason.mode() == Mode.LEFTOVER) {
+        boolean dealt = outcome != StopOutcome.COULD_NOT_STOP;
+        if (reason.mode() == Mode.LEFTOVER || dealt) {
             session.saved(record -> Records.list(record.getLeftOver())).stream()
                 .filter(entry -> entry.startsWith(name + "="))
                 .forEach(entry -> session.keep(SavedSession::getLeftOver, SavedSession::setLeftOver, entry, false));
-        } else if (session.state().stopped() && outcome != StopOutcome.COULD_NOT_STOP) {
+        }
+        if (reason.mode() != Mode.LEFTOVER && session.state().stopped() && dealt) {
             session.keep(SavedSession::getLanded, SavedSession::setLanded, name, true);
         }
     }
@@ -159,7 +188,7 @@ final class Stopping {
         if (result != null && landed(fresh, room, verdict, result)) {
             return Optional.of(StopOutcome.STOPPING);
         }
-        return Optional.ofNullable(drop(verdict, mode, result != null));
+        return Optional.ofNullable(drop(verdict, reason(room), result != null));
     }
 
     private boolean chosenSince(Optional<ServiceState> fresh, String room, Instant since) {
@@ -173,12 +202,17 @@ final class Stopping {
             && newer.state().endedAt() == null && !newer.halt().stopped();
     }
 
-    private static StopOutcome drop(Verdict verdict, Mode mode, boolean sent) {
+    /** The newest reason for a room's stop. */
+    private Stops.Reason reason(String room) {
+        return session.state().stops().working().get(SessionState.music(room));
+    }
+
+    private static StopOutcome drop(Verdict verdict, Stops.Reason why, boolean sent) {
         if (verdict == Verdict.OTHER_MUSIC) {
             return StopOutcome.OTHER_MUSIC;
         }
         // A leftover room is still grouped with the taken ones until the newer session has regrouped them.
-        if (verdict == Verdict.REGROUPED && mode != Mode.LEFTOVER) {
+        if (verdict == Verdict.REGROUPED && why.mode() != Mode.LEFTOVER && why.newer() == null) {
             return StopOutcome.REGROUPED;
         }
         return verdict == Verdict.QUIET && !sent ? StopOutcome.QUIET : null;
@@ -198,7 +232,17 @@ final class Stopping {
         if (doing == Rooms.Doing.OTHER) {
             return Verdict.OTHER_MUSIC;
         }
-        return doing == Rooms.Doing.OURS || faded(state, room) ? Verdict.SOUNDING : silent(state, room, doing);
+        return doing == Rooms.Doing.OURS || faded(state, room) || unnameable(room, doing, mode) ? Verdict.SOUNDING
+            : silent(state, room, doing);
+    }
+
+    /**
+     * Sound with no name, in a room we sent a play to, while the service lists no favourites to name it by: somebody
+     * pressing Stop asks for silence.
+     */
+    private boolean unnameable(String room, Rooms.Doing doing, Mode mode) {
+        return mode == Mode.LIVE && doing == Rooms.Doing.UNNAMED && session.state().played().contains(room)
+            && !Rooms.tellsNames(calls.ports().sonos());
     }
 
     /** Not to be taken as quiet: a play we sent is still to run, or the service cannot yet name what sounds. */

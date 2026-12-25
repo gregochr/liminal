@@ -14,7 +14,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class StopRequest {
 
     private final CompletableFuture<StopOutcome> outcome = new CompletableFuture<>();
-    private final AtomicInteger waiting = new AtomicInteger();
+    /** Rooms still to answer, and one more until every session the press stops has had its rooms counted. */
+    private final AtomicInteger waiting = new AtomicInteger(1);
     private volatile StopOutcome dropped = StopOutcome.QUIET;
 
     /**
@@ -41,7 +42,7 @@ final class StopRequest {
                 .map(SessionState::light).filter(name -> !done.contains(name))
                 .forEach(name -> targets.put(name, why));
         }
-        // All are counted before the first thread starts: none can answer for the others.
+        // Counted before the first thread starts: none can answer for the others.
         waiting.addAndGet(music);
         Set<String> fresh = session.stop(targets);
         Stopping stopping = new Stopping(session);
@@ -69,9 +70,7 @@ final class StopRequest {
                 if (result != StopOutcome.STOPPING && result != StopOutcome.QUIET) {
                     dropped = result;
                 }
-                if (waiting.decrementAndGet() == 0) {
-                    outcome.complete(dropped);
-                }
+                answered();
             }
         };
     }
@@ -80,9 +79,15 @@ final class StopRequest {
     CompletableFuture<StopOutcome> outcome(boolean found) {
         if (!found) {
             outcome.complete(StopOutcome.NO_SESSION);
-        } else if (waiting.get() == 0) {
-            outcome.complete(dropped);
+        } else {
+            answered();
         }
         return outcome;
+    }
+
+    private void answered() {
+        if (waiting.decrementAndGet() == 0) {
+            outcome.complete(dropped);
+        }
     }
 }

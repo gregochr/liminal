@@ -67,7 +67,7 @@ abstract class SchedulingStoreContract {
     /** The statement that makes the database refuse any new row in a table. */
     abstract String refuseNewRows(String table);
 
-    private ConfigurableApplicationContext start(String database) {
+    ConfigurableApplicationContext start(String database) {
         List<String> args = new ArrayList<>(List.of("--server.port=0", "--liminal.timezone=UTC",
             "--spring.jpa.hibernate.ddl-auto=update", "--home-control.sonos-url=http://127.0.0.1:1",
             "--home-control.hue-url=http://127.0.0.1:1"));
@@ -246,7 +246,7 @@ abstract class SchedulingStoreContract {
             long userId = user(app);
             long id = app.getBean(AlarmService.class)
                 .create(userId, daily(now().toLocalTime().plusHours(11))).getId();
-            app.getBean(AlarmSchedule.class).snooze(id, userId, Instant.now().plusSeconds(86_400));
+            app.getBean(AlarmSchedule.class).snooze(id, userId, Instant.now().plusSeconds(86_400), Instant.now());
             makeUnreadable(app, "snooze-" + id);
 
             app.getBean(ScheduleCheck.class).run();
@@ -389,7 +389,8 @@ abstract class SchedulingStoreContract {
             assertThat(firing.alarmId()).isEqualTo(id);
             assertThat(firing.userId()).isEqualTo(userId);
             assertThat(firing.due()).isEqualTo(lastDue);
-            second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1));
+            second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1),
+                Instant.now());
             assertThat(nextFiring(second).due()).isEqualTo(lastDue.plusSeconds(1));
             assertThat(trigger(second, id).getNextFireTime()).isAfter(new Date());
         }

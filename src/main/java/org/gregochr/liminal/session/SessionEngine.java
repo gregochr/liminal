@@ -1,11 +1,8 @@
 package org.gregochr.liminal.session;
 
 import java.util.Optional;
-import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -14,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executors;
 
 /**
  * Starts, stops and takes up sessions. Nothing here waits for a service: each session's work is on its own threads.
@@ -28,11 +24,6 @@ public final class SessionEngine {
     /** The least time a wake taken up late has to get going. */
     static final Duration LATE_DEADLINE = Duration.ofMinutes(3);
 
-    /** How long an ended session is kept. */
-    private static final Duration KEPT = Duration.ofDays(30);
-
-    private static final Logger LOG = LoggerFactory.getLogger(SessionEngine.class);
-
     private final SessionContext context;
     private final Registry registry = new Registry();
     private final SessionRunner runner = new SessionRunner();
@@ -41,6 +32,7 @@ public final class SessionEngine {
     /** Stops pressed before the saved sessions were read, to be carried out as they are. */
     private final Map<Owner, Instant> stopsToCarryOut = new HashMap<>();
     private final StopSignal retrying = new StopSignal();
+    private final SavedSessions records;
 
     /** What was asked to stop, and by whom: checked against whose the session turns out to be. */
     private record Owner(SessionKind kind, long id, long userId) {
@@ -56,6 +48,7 @@ public final class SessionEngine {
      */
     public SessionEngine(SessionPorts ports, Alerts alerts, SessionObserver observer, SessionStore store) {
         this.context = new SessionContext(ports, alerts, observer, store);
+        this.records = new SavedSessions(context);
     }
 
     /**
@@ -125,7 +118,10 @@ public final class SessionEngine {
             left.rooms().stream().filter(left.played()::contains).forEach(room -> {
                 older.keep(SavedSession::getLeftOver, SavedSession::setLeftOver,
                     SessionState.music(room) + "=" + newer.id().key(), true);
-                leftOver(older, SessionState.music(room), newer);
+                String target = SessionState.music(room);
+                if (askLeftOver(older, target, newer)) {
+                    new Stopping(older).work(target, ignored -> { });
+                }
             });
         }
         older.save();
@@ -173,13 +169,14 @@ public final class SessionEngine {
         List<Session> found = sessions.stream().filter(registry.all()::contains)
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
-            boolean running = session.state().running();
-            // Lights a stop gave up on are tried again, though the session is over.
-            boolean lights = running || session.unstopped().stream().anyMatch(name -> name.startsWith("hue:"));
+            boolean atWork = session.state().atWork();
+            boolean again = session.state().stopped();
+            // Whether the lights are part of the stop is settled by the first press, and stays so.
+            boolean lights = again ? session.saved(record -> record.isStopLights()) : atWork;
             // In memory before anything is sent, and saved after, so that a slow database delays no call.
-            session.pressed(now);
-            session.remember(record -> record.setStopLights(lights));
-            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights, Set.of());
+            session.pressed(now, lights);
+            request.send(session, atWork ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights,
+                session.landedLights());
         }
         return request.outcome(!found.isEmpty());
     }
@@ -204,19 +201,7 @@ public final class SessionEngine {
     }
 
     private boolean load() {
-        List<SavedSession> records = Contained.call(() -> context.store()
-            .openOrEndedSince(context.ports().now().minus(Registry.STILL_STOPPABLE)), LOG,
-            "The saved sessions could not be read; it is tried again");
-        if (records == null) {
-            return false;
-        }
-        // The newest first: a room two of them name is the later one's.
-        records.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt(record)), LOG,
-            "A saved session could not be taken up again"));
-        allRead();
-        Contained.call(Executors.callable(() -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))),
-            LOG, "Old sessions could not be deleted");
-        return true;
+        return records.takeUp(this::adopt, this::allRead);
     }
 
     private synchronized void allRead() {
@@ -259,25 +244,26 @@ public final class SessionEngine {
             }
             return;
         }
-        resumeLeftOver(session, record);
+        // Counted now and started last: none can find itself alone, and save an end before the parts are counted.
+        List<String> left = askLeftOver(session, record);
         if (record.getStoppedAt() != null) {
             finishStopping(session, record);
         } else if (!ended) {
             resumeOrEnd(session, record);
         }
+        left.forEach(target -> new Stopping(session).work(target, ignored -> { }));
     }
 
-    /** Goes on waiting for the rooms a newer session had left behind. */
-    private void resumeLeftOver(Session session, SavedSession record) {
-        Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
-            .filter(entry -> session.state().owns(entry[0])).forEach(entry -> leftOver(session, entry[0],
-                registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)));
+    /** Goes on waiting for the rooms a newer session had left behind: counts them, and says which need a thread. */
+    private List<String> askLeftOver(Session session, SavedSession record) {
+        return Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
+            .filter(entry -> session.state().owns(entry[0])).filter(entry -> askLeftOver(session, entry[0],
+                registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)))
+            .map(entry -> entry[0]).toList();
     }
 
-    private static void leftOver(Session older, String target, Session newer) {
-        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
-            new Stopping(older).work(target, ignored -> { });
-        }
+    private static boolean askLeftOver(Session older, String target, Session newer) {
+        return older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target);
     }
 
     private void finishStopping(Session session, SavedSession record) {

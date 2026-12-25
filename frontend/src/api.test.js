@@ -93,6 +93,22 @@ describe('api calls of STEP-9G 3.9', () => {
     expect(getToken()).toBeNull()
   })
 
+  it('leaves a newer sign-in alone when an earlier request is refused late', async () => {
+    const onAuth = vi.fn()
+    setAuthErrorHandler(onAuth)
+    setToken('old')
+    let answer
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(resolve => { answer = resolve })))
+    const call = config.get()
+
+    setToken('new')
+    answer(new Response('', { status: 401 }))
+
+    await expect(call).rejects.toThrow('Unauthorized')
+    expect(onAuth).not.toHaveBeenCalled()
+    expect(getToken()).toBe('new')
+  })
+
   it('sends the token and the body', async () => {
     setToken('jwt')
     respond(200, {})

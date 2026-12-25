@@ -103,7 +103,7 @@ describe('TransitionsScreen: what is playing comes from state', () => {
     expect(screen.getByText('Sleep fade has finished', { selector: '.sleep-label' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '07:00 alarm' })).toHaveTextContent('Alarm fade has finished')
     expect(screen.getByRole('region', { name: '07:00 alarm' }))
-      .toHaveTextContent(`Fade ended at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if music is still playing`)
+      .toHaveTextContent(`Fade ended at ${clockTime('2026-12-24T07:30:00Z')} \u00b7 Stop is here if anything is still on`)
     expect(screen.getByRole('button', { name: 'Start sleep' })).toBeEnabled()
   })
 
@@ -291,6 +291,17 @@ describe('TransitionsScreen: stop everything while live updates are off', () => 
     expect(await screen.findByText('Stop sent.')).toBeInTheDocument()
     expect(sleepApi.stop).toHaveBeenCalledTimes(1)
     expect(alarmsApi.stop.mock.calls).toEqual([[7], [8]])
+  })
+
+  // Deleted while ringing, so it is no longer in the list; its wake is still in the state.
+  it('also stops a wake whose alarm is no longer listed, asking once for each', async () => {
+    sleepApi.stop.mockResolvedValue({ outcome: 'NO_SESSION' })
+    alarmsApi.stop.mockResolvedValue({ outcome: 'STOPPING' })
+    show(liveState({ wakes: [wake(7), wake(9)] }), { down: true })
+
+    await press('Stop everything')
+
+    expect(alarmsApi.stop.mock.calls).toEqual([[7], [8], [9]])
   })
 
   it('says when there was nothing', async () => {

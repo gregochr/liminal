@@ -24,11 +24,16 @@ final class Silence {
 
     void heardAfter(Duration unheard) {
         Duration limit = session.plan() instanceof WakePlan ? WAKE : SLEEP;
-        if (!told && unheard.compareTo(limit) >= 0) {
+        // Told only while anything of it is still the session's: a newer one may have taken it during the wait.
+        if (!told && unheard.compareTo(limit) >= 0 && held()) {
             told = true;
             session.alert("Cannot check " + what, "liminal has not been able to reach the service that fades "
                 + what + ". Please check it.");
         }
+    }
+
+    private boolean held() {
+        return "the music".equals(what) ? !session.roomsHeld().isEmpty() : !session.state().lights().isEmpty();
     }
 
     /** Whether to stop waiting for a fade that cannot be seen. */

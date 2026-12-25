@@ -4,7 +4,6 @@ import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
-import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.service.settings.SettingsService;
 import org.gregochr.liminal.service.settings.SettingsView;
 import org.gregochr.liminal.session.WakePlan;
@@ -34,7 +33,6 @@ class StoredWakePlansTest {
 
     @Mock private AlarmRepository alarms;
     @Mock private SettingsService settings;
-    @Mock private NotificationService notifications;
     @Mock private EngineNews news;
     @InjectMocks private StoredWakePlans plans;
 
@@ -57,7 +55,7 @@ class StoredWakePlansTest {
 
         assertThat(plans.wake(7, DUE)).contains(new WakePlan(3, 7, DUE, List.of("lounge", "bed"), "radio",
             List.of(HueGroup.parse("rooms/lamps")), new WakePlan.Levels(10, 40, 20)));
-        verifyNoInteractions(notifications, news);
+        verifyNoInteractions(news);
     }
 
     @Test
@@ -67,7 +65,7 @@ class StoredWakePlansTest {
 
         assertThat(plans.wake(7, DUE)).contains(new WakePlan(3, 7, DUE, List.of(), null,
             List.of(HueGroup.parse("rooms/lamps")), new WakePlan.Levels(10, 40, 20)));
-        verifyNoInteractions(notifications, news);
+        verifyNoInteractions(news);
     }
 
     @ParameterizedTest
@@ -76,11 +74,14 @@ class StoredWakePlansTest {
         alarm();
         chosen(true, noRoom ? List.of() : List.of("lounge"), noRoom, true);
 
-        assertThat(plans.wake(7, DUE)).hasValueSatisfying(plan -> {
-            assertThat(plan.rooms()).isEmpty();
-            assertThat(plan.hueGroups()).hasSize(1);
-        });
-        verify(notifications).alert(3, "No wake-up music", NO_MUSIC);
+        WakePlan plan = plans.wake(7, DUE).orElseThrow();
+
+        assertThat(plan.rooms()).isEmpty();
+        assertThat(plan.hueGroups()).hasSize(1);
+        assertThat(plan.lacking()).isEqualTo(NO_MUSIC);
+        // Nothing is said by the read: whether the wake is still wanted is not its to know.
+        verifyNoInteractions(news);
+        plans.startingWithout(plan);
         verify(news).wakeFailed(3, 7, NO_MUSIC);
     }
 
@@ -90,7 +91,7 @@ class StoredWakePlansTest {
         chosen(true, List.of(), true, false);
 
         assertThat(plans.wake(7, DUE)).isEmpty();
-        verifyNoInteractions(notifications, news);
+        verifyNoInteractions(news);
     }
 
     @Test

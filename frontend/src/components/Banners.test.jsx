@@ -42,8 +42,8 @@ describe('Banners', () => {
 
 describe('Banners: a stop that gave up', () => {
   it.each([
-    ['Lounge', 'Lounge'],
-    ['lounge', 'lounge'],
+    ['the Bedroom speaker', 'the Bedroom speaker'],
+    ['the lounge lights', 'the lounge lights'],
     [null, 'a room or light'],
   ])('is an alert naming %s', (name, said) => {
     render(<Banners banners={[{ kind: 'STOP_FAILED', name }]} down={false} unsaved={false} />)
