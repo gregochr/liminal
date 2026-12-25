@@ -83,9 +83,9 @@ public class AlarmService {
     /** Changes an alarm. A wake that is running is left alone unless the change switches the alarm off. */
     public Alarm update(long userId, long id, Alarm wanted) {
         return locks.with(id, () -> {
-            owned(userId, id);
-            rules.check(wanted);
             boolean off = Boolean.FALSE.equals(wanted.getEnabled());
+            ownedOrStop(userId, id, off);
+            rules.check(wanted);
             try {
                 return transactions.execute(status -> {
                     Alarm alarm = owned(userId, id);
@@ -109,7 +109,7 @@ public class AlarmService {
     /** Switches an alarm on or off. Off also cancels its snooze and stops its wake. */
     public Alarm setEnabled(long userId, long id, boolean enabled) {
         return locks.with(id, () -> {
-            Alarm before = owned(userId, id);
+            Alarm before = ownedOrStop(userId, id, !enabled);
             if (enabled) {
                 before.setEnabled(true);
                 rules.check(before);
@@ -137,7 +137,7 @@ public class AlarmService {
     /** Deletes an alarm with its snooze, and stops its wake. */
     public void delete(long userId, long id) {
         locks.run(id, () -> {
-            owned(userId, id);
+            ownedOrStop(userId, id, true);
             try {
                 transactions.executeWithoutResult(status -> {
                     alarms.delete(owned(userId, id));
@@ -201,13 +201,13 @@ public class AlarmService {
         CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
             : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
         if (held) {
-            ledger.stopped(id, pressed);
+            ledger.stopped(userId, id, pressed);
         }
         try {
             transactions.executeWithoutResult(status -> alarms.markStopped(id, userId, pressed));
             return locks.with(id, () -> {
                 owned(userId, id);
-                ledger.stopped(id, clock.instant());
+                ledger.stopped(userId, id, clock.instant());
                 return first.thenCombine(cancelAndStop(userId, id), AlarmService::both);
             });
         } catch (DataAccessException | TransactionException e) {
@@ -250,6 +250,23 @@ public class AlarmService {
     private static StopOutcome calledOff(StopOutcome engineSaid) {
         return engineSaid == StopOutcome.NO_SESSION || engineSaid == StopOutcome.QUIET
             ? StopOutcome.STOPPING : engineSaid;
+    }
+
+    /**
+     * The alarm, before a change to it. If it cannot be read and the change would stop its wake, a wake the engine
+     * knows to be this user's is stopped all the same: the failure of one does not skip the other.
+     */
+    private Alarm ownedOrStop(long userId, long id, boolean stops) {
+        try {
+            return owned(userId, id);
+        } catch (DataAccessException | TransactionException e) {
+            if (stops && holds(userId, id, false)) {
+                log.warn("The database failed as an alarm was changed; its wake is stopped — alarmId={}", id);
+                engine.stopWake(userId, id);
+                news.changed(userId);
+            }
+            throw e;
+        }
     }
 
     private Alarm owned(long userId, long id) {

@@ -112,6 +112,41 @@ class StopWithoutDatabaseTest {
 
         assertThatThrownBy(() -> service.stop(1, 7)).isInstanceOf(DataAccessResourceFailureException.class);
 
-        assertThat(ledger.stoppedSince(7, Instant.EPOCH)).isFalse();
+        assertThat(ledger.stoppedSince(1, 7, Instant.EPOCH)).isFalse();
+    }
+
+    /** Every change that stops a ringing wake: switching it off both ways, and deleting it. */
+    private List<Runnable> changesThatStop() {
+        Alarm off = Alarm.builder().id(7L).enabled(false).build();
+        return List.of(() -> service.update(1, 7, off), () -> service.setEnabled(1, 7, false),
+            () -> service.delete(1, 7));
+    }
+
+    @Test
+    void switchingOffOrDeletingARingingAlarmStopsItThoughItCannotBeRead() {
+        databaseDown();
+        engine.sessions.put(1L, List.of(FakeEngine.wake(7, SessionPhase.RUNNING)));
+
+        for (Runnable change : changesThatStop()) {
+            assertThatThrownBy(change::run).isInstanceOf(DataAccessResourceFailureException.class);
+        }
+
+        assertThat(engine.calls).containsExactly("stopWake 7", "stopWake 7", "stopWake 7");
+    }
+
+    @Test
+    void aChangeThatCannotBeReadStopsNoWakeNotShownToBeTheirsAndNoneItWouldNotHaveStopped() {
+        databaseDown();
+        engine.sessions.put(2L, List.of(FakeEngine.wake(7, SessionPhase.RUNNING)));
+        for (Runnable change : changesThatStop()) {
+            assertThatThrownBy(change::run).isInstanceOf(DataAccessResourceFailureException.class);
+        }
+        engine.sessions.put(1L, List.of(FakeEngine.wake(7, SessionPhase.RUNNING)));
+        assertThatThrownBy(() -> service.setEnabled(1, 7, true))
+            .isInstanceOf(DataAccessResourceFailureException.class);
+        assertThatThrownBy(() -> service.update(1, 7, Alarm.builder().id(7L).enabled(true).build()))
+            .isInstanceOf(DataAccessResourceFailureException.class);
+
+        assertThat(engine.calls).isEmpty();
     }
 }

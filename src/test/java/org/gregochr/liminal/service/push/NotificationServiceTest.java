@@ -15,6 +15,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -27,9 +28,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
 /** Subscriptions against a real database, with a push service that answers as it is told. */
 @DataJpaTest
@@ -74,7 +79,7 @@ class NotificationServiceTest {
         PushProperties hosts = new PushProperties();
         hosts.setAllowedHosts(List.of("push.example.test"));
         service = new NotificationService(subscriptions, users, sender, new ObjectMapper(), Runnable::run,
-            new PushAddresses(hosts), told::add);
+            new PushAddresses(hosts), told::add, new KnownDevices(subscriptions));
         sam = user("sam");
         alex = user("alex");
     }
@@ -101,6 +106,64 @@ class NotificationServiceTest {
     private String allLogged() {
         return output.getAll().lines().filter(line -> line.contains("NotificationService"))
             .reduce("", String::concat);
+    }
+
+    /** A service whose database reads fail from the time it is told to. */
+    private NotificationService failingReads(AtomicBoolean down, KnownDevices[] known) {
+        PushSubscriptionRepository reads = mock(PushSubscriptionRepository.class, delegatesTo(subscriptions));
+        doAnswer(call -> {
+            if (down.get()) {
+                throw new DataAccessResourceFailureException("down");
+            }
+            return subscriptions.findByUserId(sam);
+        }).when(reads).findByUserId(sam);
+        PushProperties hosts = new PushProperties();
+        hosts.setAllowedHosts(List.of("push.example.test"));
+        known[0] = new KnownDevices(reads);
+        return new NotificationService(reads, users, sender, new ObjectMapper(), Runnable::run,
+            new PushAddresses(hosts), told::add, known[0]);
+    }
+
+    @Test
+    void theLastKnownDevicesAreToldWhileTheDatabaseCannotBeRead() {
+        service.subscribe(sam, request(ENDPOINT, "key"));
+        AtomicBoolean down = new AtomicBoolean();
+        NotificationService failing = failingReads(down, new KnownDevices[1]);
+        assertThat(failing.deliver(sam, "one", "read")).isEqualTo(1);
+        down.set(true);
+
+        assertThat(failing.deliver(sam, "two", "remembered")).isEqualTo(1);
+        assertThat(allLogged()).doesNotContain("secret-token");
+    }
+
+    @Test
+    void devicesAreKnownFromStartUpThoughNeverReadSince() {
+        service.subscribe(sam, request(ENDPOINT, "key"));
+        KnownDevices[] known = new KnownDevices[1];
+        NotificationService failing = failingReads(new AtomicBoolean(true), known);
+        known[0].load();
+
+        assertThat(failing.deliver(sam, "Alarm failed", "x")).isEqualTo(1);
+    }
+
+    @Test
+    void aDeviceSignedOutGoneOrTakenByAnotherIsForgottenToo() {
+        String gone = ENDPOINT + "-gone";
+        String taken = ENDPOINT + "-taken";
+        AtomicBoolean down = new AtomicBoolean();
+        NotificationService failing = failingReads(down, new KnownDevices[1]);
+        failing.subscribe(sam, request(ENDPOINT, "key"));
+        failing.subscribe(sam, request(gone, "key"));
+        failing.subscribe(sam, request(taken, "key"));
+        answers.put(gone, 410);
+        assertThat(failing.deliver(sam, "one", "read")).isEqualTo(2);
+        failing.unsubscribe(sam, ENDPOINT);
+        failing.subscribe(alex, request(taken, "key"));
+        down.set(true);
+        payloads.clear();
+
+        assertThat(failing.deliver(sam, "two", "remembered")).isZero();
+        assertThat(payloads).isEmpty();
     }
 
     @Test

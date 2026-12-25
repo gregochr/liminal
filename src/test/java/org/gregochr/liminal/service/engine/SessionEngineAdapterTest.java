@@ -72,7 +72,7 @@ class SessionEngineAdapterTest {
     @Test
     void aWakeIsStoppedThroughItsFiringsAndTheScreensTold() {
         CompletableFuture<StopOutcome> stopped = CompletableFuture.completedFuture(StopOutcome.STOPPING);
-        when(wakes.stop(7)).thenReturn(stopped);
+        when(wakes.stop(3, 7)).thenReturn(stopped);
 
         assertThat(adapter.stopWake(3, 7)).isSameAs(stopped);
         verify(news).changed(3);

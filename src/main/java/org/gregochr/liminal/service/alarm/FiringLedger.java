@@ -16,8 +16,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class FiringLedger {
 
     private final Map<Long, Integer> inFlight = new ConcurrentHashMap<>();
-    private final Map<Long, Instant> stopped = new ConcurrentHashMap<>();
+    private final Map<Stopper, Instant> stopped = new ConcurrentHashMap<>();
     private final Map<Long, Instant> owed = new ConcurrentHashMap<>();
+
+    /** Who stopped which alarm: one user's stop says nothing about another's. */
+    private record Stopper(long userId, long alarmId) {
+    }
 
     void began(long alarmId) {
         inFlight.merge(alarmId, 1, Integer::sum);
@@ -31,13 +35,13 @@ public class FiringLedger {
         return inFlight.containsKey(alarmId);
     }
 
-    void stopped(long alarmId, Instant at) {
-        stopped.put(alarmId, at);
+    void stopped(long userId, long alarmId, Instant at) {
+        stopped.put(new Stopper(userId, alarmId), at);
     }
 
-    /** Whether the alarm was stopped at or after the time a firing was due. */
-    boolean stoppedSince(long alarmId, Instant due) {
-        Instant at = stopped.get(alarmId);
+    /** Whether its owner stopped the alarm at or after the time a firing was due. */
+    boolean stoppedSince(long userId, long alarmId, Instant due) {
+        Instant at = stopped.get(new Stopper(userId, alarmId));
         return at != null && !at.isBefore(due);
     }
 

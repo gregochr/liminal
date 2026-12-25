@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.LocalTime;
+import java.time.ZoneId;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -113,10 +114,38 @@ class JpaSessionStoreTest {
     }
 
     @Test
+    void aOneOffSetForLaterTheSameDayIsLeftToRingWhenASnoozeOfItRings() {
+        Alarm later = alarm(AlarmType.ONE_OFF);
+        later.setDate(LocalDate.ofInstant(STARTED, ZoneOffset.UTC));
+        later.setWakeTime(LocalTime.of(7, 30));
+        alarms.save(later);
+        SavedSession snoozed = record("wake-1-1", SessionKind.WAKE, later.getId());
+        snoozed.setStartedAt(STARTED.plusSeconds(540));
+
+        store.add(snoozed);
+
+        assertThat(alarms.findById(later.getId())).get().extracting(Alarm::getEnabled).isEqualTo(true);
+    }
+
+    @Test
+    void theTimeOfAOneOffIsReadInTheConfiguredZone() {
+        // 07:00 UTC is 08:00 in Paris: the alarm of 07:30 there has had its time.
+        Alarm once = alarm(AlarmType.ONE_OFF);
+        once.setDate(LocalDate.ofInstant(STARTED, ZoneOffset.UTC));
+        once.setWakeTime(LocalTime.of(7, 30));
+        alarms.save(once);
+
+        new JpaSessionStore(sessions, alarms, manager, ZoneId.of("Europe/Paris"))
+            .add(record("wake-1-1", SessionKind.WAKE, once.getId()));
+
+        assertThat(alarms.findById(once.getId())).get().extracting(Alarm::getEnabled).isEqualTo(false);
+    }
+
+    @Test
     void theSaveAndTheDisablingAreOneTransaction() {
         AlarmRepository failing = mock(AlarmRepository.class);
-        when(failing.disableIfOfType(7L, AlarmType.ONE_OFF, LocalDate.ofInstant(STARTED, ZoneOffset.UTC)))
-            .thenThrow(new IllegalStateException("database down"));
+        when(failing.disableIfOfType(7L, AlarmType.ONE_OFF, LocalDate.ofInstant(STARTED, ZoneOffset.UTC),
+            LocalTime.of(7, 0))).thenThrow(new IllegalStateException("database down"));
         SessionStore broken = new JpaSessionStore(sessions, failing, manager, ZoneOffset.UTC);
 
         assertThatThrownBy(() -> broken.add(record("wake-7-1", SessionKind.WAKE, 7))).hasMessage("database down");
@@ -174,7 +203,7 @@ class JpaSessionStoreTest {
             other.executeWithoutResult(inner -> alarms.findById(once.getId()).orElseThrow()
                 .setWakeTime(LocalTime.of(8, 0)));
             assertThat(read.getWakeTime()).isEqualTo(LocalTime.of(7, 0));
-            alarms.disableIfOfType(once.getId(), AlarmType.ONE_OFF, LocalDate.of(2100, 1, 1));
+            alarms.disableIfOfType(once.getId(), AlarmType.ONE_OFF, LocalDate.of(2100, 1, 1), LocalTime.MIDNIGHT);
         });
 
         assertThat(alarms.findById(once.getId())).get().satisfies(alarm -> {

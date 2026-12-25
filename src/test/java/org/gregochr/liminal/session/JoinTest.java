@@ -67,11 +67,11 @@ class JoinTest extends EngineFixture {
     void aFiringStoppedBeforeItsSettingsAreReadIsCancelledAndThereWasSomethingToStop() {
         CompletableFuture<Fired> firing = runs.fire(ALARM, USER, NOW);
 
-        CompletableFuture<StopOutcome> outcome = runs.stop(ALARM);
+        CompletableFuture<StopOutcome> outcome = runs.stop(USER, ALARM);
 
         assertThat(firing).isCompletedWithValue(Fired.CANCELLED);
         assertThat(outcome).isCompletedWithValue(StopOutcome.STOPPING);
-        assertThat(runs.stop(ALARM)).isCompletedWithValue(StopOutcome.NO_SESSION);
+        assertThat(runs.stop(USER, ALARM)).isCompletedWithValue(StopOutcome.NO_SESSION);
     }
 
     @Test
@@ -79,7 +79,7 @@ class JoinTest extends EngineFixture {
         WakeRuns[] stopping = new WakeRuns[1];
         stopping[0] = new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
             (alarmId, firedAt) -> {
-                stopping[0].stop(alarmId);
+                stopping[0].stop(USER, alarmId);
                 return Optional.empty();
             });
 
@@ -106,7 +106,7 @@ class JoinTest extends EngineFixture {
         seconds(5);
         assertThat(firing).isNotDone();
 
-        runs.stop(ALARM);
+        runs.stop(USER, ALARM);
 
         assertThat(firing).isCompletedWithValue(Fired.CANCELLED);
         store.failures = 0;
@@ -182,6 +182,49 @@ class JoinTest extends EngineFixture {
         assertThat(sonos.room("bed1").playback).isNotEqualTo("PLAYING");
         assertThat(applied("play")).hasSize(1);
         assertThat(store.get(WAKE_KEY).getStoppedAt()).isNotNull();
+    }
+
+    @Test
+    void anotherUsersStopBeforeTheSessionsAreReadLeavesTheWakePlaying() {
+        startWake(wake());
+        seconds(30);
+        restartWithTheDatabaseDown(3);
+
+        engine.stopWake(USER + 1, ALARM);
+        minutes(1);
+
+        assertThat(engine.loaded()).isTrue();
+        assertThat(applied("pause")).isEmpty();
+        assertThat(sonos.room("lounge").playback).isEqualTo("PLAYING");
+        assertThat(store.get(WAKE_KEY).getStoppedAt()).isNull();
+    }
+
+    @Test
+    void itsOwnersStopBeforeTheSessionsAreReadIsCarriedOutThoughAnotherAskedToo() {
+        startWake(wake());
+        seconds(30);
+        restartWithTheDatabaseDown(3);
+
+        engine.stopWake(USER, ALARM);
+        engine.stopWake(USER + 1, ALARM);
+        minutes(1);
+
+        assertThat(sonos.room("lounge").playback).isNotEqualTo("PLAYING");
+        assertThat(store.get(WAKE_KEY).getStoppedAt()).isNotNull();
+    }
+
+    @Test
+    void anotherUsersStopTouchesNeitherARunningWakeNorOneStillBeingRead() {
+        startWake(wake());
+        seconds(30);
+        assertThat(engine.stopWake(USER + 1, ALARM)).isCompletedWithValue(StopOutcome.NO_SESSION);
+        CompletableFuture<Fired> firing = runs.fire(ALARM + 1, USER, ports.now());
+
+        runs.stop(USER + 1, ALARM + 1);
+
+        assertThat(firing).isNotDone();
+        assertThat(runs.waking(USER)).extracting(WakeRuns.Waking::alarmId).containsExactly(ALARM + 1);
+        assertThat(applied("pause")).isEmpty();
     }
 
     @Test

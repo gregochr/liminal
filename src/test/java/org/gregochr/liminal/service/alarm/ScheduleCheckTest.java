@@ -38,6 +38,7 @@ import static org.mockito.Mockito.when;
 class ScheduleCheckTest {
 
     private static final java.time.LocalDate DISABLED_ON = java.time.LocalDate.of(2020, 1, 1);
+    private static final LocalTime DISABLED_AT = LocalTime.of(7, 0);
     private final AlarmRepository alarms = mock(AlarmRepository.class);
     private final FiringLedger ledger = new FiringLedger();
     private Scheduler quartz;
@@ -178,7 +179,8 @@ class ScheduleCheckTest {
         once.setDate(java.time.LocalDate.of(2020, 1, 1));
         stored(once);
         ledger.owe(1, Instant.parse("2020-01-01T07:00:00Z"));
-        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON)).thenThrow(new IllegalStateException())
+        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT))
+            .thenThrow(new IllegalStateException())
             .thenAnswer(call -> {
                 once.setEnabled(false);
                 return 1;

@@ -35,10 +35,12 @@ public class NotificationService {
     private final Executor executor;
     private final PushAddresses addresses;
     private final UserNews news;
+    private final KnownDevices devices;
 
     /** Makes it. */
     public NotificationService(PushSubscriptionRepository subscriptions, UserRepository users, PushSender sender,
-            ObjectMapper json, Executor backgroundExecutor, PushAddresses addresses, UserNews news) {
+            ObjectMapper json, Executor backgroundExecutor, PushAddresses addresses, UserNews news,
+            KnownDevices devices) {
         this.subscriptions = subscriptions;
         this.users = users;
         this.sender = sender;
@@ -46,6 +48,7 @@ public class NotificationService {
         this.executor = backgroundExecutor;
         this.addresses = addresses;
         this.news = news;
+        this.devices = devices;
     }
 
     /** The server's public key, or null when alerts are not set up. */
@@ -72,7 +75,7 @@ public class NotificationService {
                 .endpoint(request.endpoint()).build());
         subscription.setP256dh(request.keys().p256dh());
         subscription.setAuth(request.keys().auth());
-        subscriptions.save(subscription);
+        devices.keep(userId, subscriptions.save(subscription));
         news.changed(userId);
         log.info("Push subscription kept — userId={}", userId);
     }
@@ -94,8 +97,15 @@ public class NotificationService {
 
     /** Forgets this user's subscription for an endpoint, if there is one. */
     public void unsubscribe(long userId, String endpoint) {
+        // Out of memory first: one signed out while the database is down is not told anything either.
+        if (devices.holds(userId, endpoint)) {
+            devices.forget(endpoint);
+        }
         subscriptions.findByEndpoint(endpoint).stream().filter(mine -> mine.getUser().getId() == userId)
-            .forEach(subscriptions::delete);
+            .forEach(mine -> {
+                devices.forget(endpoint);
+                subscriptions.delete(mine);
+            });
         news.changed(userId);
     }
 
@@ -122,7 +132,7 @@ public class NotificationService {
             return 0;
         }
         byte[] payload = payload(title, body);
-        List<CompletableFuture<Boolean>> sent = subscriptions.findByUserId(userId).stream()
+        List<CompletableFuture<Boolean>> sent = devices.of(userId).stream()
             .map(device -> CompletableFuture.supplyAsync(() -> push(userId, device, payload), executor))
             .toList();
         int delivered = (int) sent.stream().filter(CompletableFuture::join).count();
@@ -130,6 +140,17 @@ public class NotificationService {
             log.warn("An alert reached no device — userId={}, title={}", userId, title);
         }
         return delivered;
+    }
+
+    private void gone(long userId, PushSubscription device) {
+        devices.forget(device.getEndpoint());
+        try {
+            subscriptions.delete(device);
+            news.changed(userId);
+        } catch (RuntimeException e) {
+            log.warn("A subscription that is gone could not be deleted — userId={}: {}", userId,
+                e.getClass().getSimpleName());
+        }
     }
 
     private byte[] payload(String title, String body) {
@@ -152,8 +173,7 @@ public class NotificationService {
             }
             if (status == 404 || status == 410) {
                 log.info("A push subscription is gone and is deleted — userId={}, status={}", userId, status);
-                subscriptions.delete(device);
-                news.changed(userId);
+                gone(userId, device);
             } else {
                 log.warn("A push was not accepted — userId={}, status={}", userId, status);
             }

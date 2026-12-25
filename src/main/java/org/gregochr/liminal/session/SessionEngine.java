@@ -12,9 +12,11 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.stream.Stream;
 
 /**
  * Starts, stops and takes up sessions. Nothing here waits for a service: each session's work is on its own threads.
@@ -40,9 +42,12 @@ public final class SessionEngine {
     private volatile boolean loaded;
     /** Stops pressed before the saved sessions were read, to be carried out as they are. */
     private final Map<Owner, Instant> stopsToCarryOut = new HashMap<>();
+    /** For a caller that knows whose an alarm is without saying. */
+    private static final long ANYONE = 0;
     private final StopSignal retrying = new StopSignal();
 
-    private record Owner(SessionKind kind, long id) {
+    /** What was asked to stop, and by whom: checked against whose the session turns out to be. */
+    private record Owner(SessionKind kind, long id, long userId) {
     }
 
     /**
@@ -143,21 +148,28 @@ public final class SessionEngine {
      * @return what it came to
      */
     public synchronized CompletableFuture<StopOutcome> stopSleep(long userId) {
-        return stop(SessionKind.SLEEP, userId);
+        return stop(SessionKind.SLEEP, userId, userId);
     }
 
     /** Stops or snoozes an alarm's wake: pauses the music and cancels the light fades, leaving the lights. */
     synchronized CompletableFuture<StopOutcome> stopWake(long alarmId) {
-        return stop(SessionKind.WAKE, alarmId);
+        return stop(SessionKind.WAKE, alarmId, ANYONE);
+    }
+
+    /** As {@link #stopWake(long)}, for one user: another's wake of that number is not touched. */
+    synchronized CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
+        return stop(SessionKind.WAKE, alarmId, userId);
     }
 
     /** Before the saved sessions are read, a stop is remembered, and is never told there was nothing to stop. */
-    private CompletableFuture<StopOutcome> stop(SessionKind kind, long ownerId) {
+    private CompletableFuture<StopOutcome> stop(SessionKind kind, long ownerId, long userId) {
+        List<Session> theirs = registry.of(kind, ownerId).stream()
+            .filter(session -> userId == ANYONE || session.plan().userId() == userId).toList();
         if (loaded) {
-            return stop(registry.of(kind, ownerId));
+            return stop(theirs);
         }
-        stopsToCarryOut.put(new Owner(kind, ownerId), context.ports().now());
-        return stop(registry.of(kind, ownerId))
+        stopsToCarryOut.put(new Owner(kind, ownerId, userId), context.ports().now());
+        return stop(theirs)
             .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
     }
 
@@ -224,7 +236,9 @@ public final class SessionEngine {
 
     /** Marks a saved session as stopped, if that was asked for before it was read. */
     private boolean stoppedUnread(SessionId id, SavedSession record) {
-        Instant pressed = stopsToCarryOut.get(new Owner(id.kind(), id.ownerId()));
+        Instant pressed = Stream.of(record.getUserId(), ANYONE)
+            .map(userId -> stopsToCarryOut.get(new Owner(id.kind(), id.ownerId(), userId)))
+            .filter(Objects::nonNull).findFirst().orElse(null);
         if (pressed == null || record.getStoppedAt() != null || record.getStartedAt().isAfter(pressed)) {
             return false;
         }

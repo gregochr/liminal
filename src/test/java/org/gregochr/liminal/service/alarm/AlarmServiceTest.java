@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.quartz.CronTrigger;
+import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
@@ -157,6 +158,19 @@ class AlarmServiceTest {
     }
 
     @Test
+    void aTimeIsKeptToTheMinuteAndTheScheduleIsMarkedWithWhatIsKept() throws SchedulerException {
+        Alarm wanted = weekly();
+        wanted.setWakeTime(LocalTime.of(7, 30, 12, 345_678_912));
+
+        long id = service.create(sam, wanted).getId();
+
+        Alarm kept = alarms.findById(id).orElseThrow();
+        assertThat(kept.getWakeTime()).isEqualTo(LocalTime.of(7, 30));
+        assertThat(quartz.getJobDetail(JobKey.jobKey("alarm-" + id, "alarms")).getJobDataMap()
+            .getString("fingerprint")).contains("|07:30|");
+    }
+
+    @Test
     void changingReschedulesAndLeavesARunningWakeAlone() throws SchedulerException {
         long id = service.create(sam, weekly()).getId();
         Alarm later = weekly();
@@ -291,7 +305,7 @@ class AlarmServiceTest {
 
         assertThat(schedule.snoozedUntil(id)).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake " + id);
-        assertThat(ledger.stoppedSince(id, NOW)).isTrue();
+        assertThat(ledger.stoppedSince(sam, id, NOW)).isTrue();
     }
 
     @ParameterizedTest

@@ -53,4 +53,15 @@ class AlarmJobTest {
 
         verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(7000), true, "mark"));
     }
+
+    @Test
+    void aRecoveredAlarmCarriesNoMarkSoThatItRingsWhateverItHasBeenMovedTo() throws SchedulerException {
+        data(Map.of("snooze", false,
+            Scheduler.FAILED_JOB_ORIGINAL_TRIGGER_SCHEDULED_FIRETIME_IN_MILLISECONDS, "7000"));
+        when(context.isRecovering()).thenReturn(true);
+
+        new AlarmJob(firing).execute(context);
+
+        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(7000), false, null));
+    }
 }

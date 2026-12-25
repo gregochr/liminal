@@ -3,6 +3,7 @@ package org.gregochr.liminal.service.alarm;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.support.RamQuartz;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.quartz.CronScheduleBuilder;
@@ -61,6 +62,34 @@ class AlarmScheduleTest {
         org.mockito.ArgumentCaptor<JobDetail> jobs = org.mockito.ArgumentCaptor.forClass(JobDetail.class);
         verify(quartz).scheduleJob(jobs.capture(), triggers.capture(), ArgumentMatchers.eq(true));
         assertThat(triggers.getValue()).extracting(Trigger::getStartTime).containsExactly(due);
+    }
+
+    @Test
+    void savingAnAlarmAgainLeavesAFiringThatIsDueToBeTaken() throws SchedulerException {
+        Scheduler real = RamQuartz.create();
+        try {
+            AlarmSchedule kept = new AlarmSchedule(real, times,
+                mock(org.springframework.transaction.PlatformTransactionManager.class));
+            Alarm alarm = alarm();
+            kept.set(alarm);
+            Date due = new Date(0);
+            org.quartz.spi.OperableTrigger overdue = (org.quartz.spi.OperableTrigger) real
+                .getTrigger(Jobs.alarmTrigger(1));
+            overdue.setNextFireTime(due);
+            overdue.setStartTime(due);
+            real.rescheduleJob(Jobs.alarmTrigger(1), overdue);
+            Date before = real.getTrigger(Jobs.alarmTrigger(1)).getNextFireTime();
+
+            alarm.setStartVolume(3);
+            kept.set(alarm);
+
+            assertThat(real.getTrigger(Jobs.alarmTrigger(1)).getNextFireTime()).isEqualTo(before);
+            alarm.setWakeTime(LocalTime.of(8, 0));
+            kept.set(alarm);
+            assertThat(real.getTrigger(Jobs.alarmTrigger(1)).getNextFireTime()).isAfter(before);
+        } finally {
+            real.shutdown();
+        }
     }
 
     @SuppressWarnings("unchecked")

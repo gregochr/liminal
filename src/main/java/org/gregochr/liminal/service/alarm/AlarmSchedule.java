@@ -74,10 +74,14 @@ public class AlarmSchedule {
         });
     }
 
-    /** Schedules an enabled alarm afresh, or removes a disabled one's schedule. */
+    /**
+     * Makes an alarm's schedule what the alarm now says. An enabled one whose schedule is already right is left alone:
+     * a firing that is due but not yet taken is not thrown away by saving something else about it. A disabled one's
+     * schedule is removed.
+     */
     public void set(Alarm alarm) {
         if (Boolean.TRUE.equals(alarm.getEnabled())) {
-            put(alarm, null);
+            repair(alarm);
         } else {
             removeAlarm(alarm.getId());
         }
@@ -184,7 +188,7 @@ public class AlarmSchedule {
         JobDetail job = scheduler.getJobDetail(Jobs.alarmJob(alarm.getId()));
         if (job == null || trigger == null
                 || !times.fingerprint(alarm).equals(job.getJobDataMap().getString(Jobs.FINGERPRINT))) {
-            log.warn("An alarm's schedule was missing or out of date and is rebuilt — alarmId={}", alarm.getId());
+            log.info("An alarm has no schedule, or one that is out of date; it is built — alarmId={}", alarm.getId());
             put(alarm, null);
         } else if (scheduler.getTriggerState(trigger.getKey()) == Trigger.TriggerState.ERROR) {
             log.warn("An alarm's trigger was in error and is rebuilt — alarmId={}", alarm.getId());

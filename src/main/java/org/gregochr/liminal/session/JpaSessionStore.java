@@ -1,7 +1,7 @@
 package org.gregochr.liminal.session;
 
 import java.time.ZoneId;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.SavedSession;
 import org.gregochr.liminal.repository.AlarmRepository;
@@ -49,9 +49,9 @@ public final class JpaSessionStore implements SessionStore {
             }
             sessions.save(session);
             if (SessionKind.WAKE.name().equals(session.getKind())) {
-                // One whose date has been set ahead since this firing is left to ring then.
-                alarms.disableIfOfType(session.getOwnerId(), AlarmType.ONE_OFF,
-                    LocalDate.ofInstant(session.getStartedAt(), zone));
+                // One that has been set for later than this firing was due is left to ring then.
+                LocalDateTime due = LocalDateTime.ofInstant(session.getStartedAt(), zone);
+                alarms.disableIfOfType(session.getOwnerId(), AlarmType.ONE_OFF, due.toLocalDate(), due.toLocalTime());
             }
             return true;
         }));

@@ -56,7 +56,7 @@ public class SessionEngineAdapter implements Engine {
 
     @Override
     public CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
-        CompletableFuture<StopOutcome> outcome = wakes.stop(alarmId);
+        CompletableFuture<StopOutcome> outcome = wakes.stop(userId, alarmId);
         news.changed(userId);
         return outcome;
     }

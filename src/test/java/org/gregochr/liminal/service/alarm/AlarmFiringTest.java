@@ -39,6 +39,7 @@ import static org.mockito.Mockito.when;
 class AlarmFiringTest {
 
     private static final java.time.LocalDate DISABLED_ON = java.time.LocalDate.of(2026, 3, 2);
+    private static final LocalTime DISABLED_AT = LocalTime.of(7, 0);
     private static final Instant NOW = Instant.parse("2026-03-02T12:00:00Z");
     private static final Instant TODAY = Instant.parse("2026-03-02T07:00:00Z");
 
@@ -126,14 +127,14 @@ class AlarmFiringTest {
         CompletableFuture<Void> job;
         try {
             job = queued(due(TODAY, false));
-            ledger.stopped(1, NOW);
+            ledger.stopped(9, 1, NOW);
         } finally {
             locks.lock(1).unlock();
         }
         job.get(5, TimeUnit.SECONDS);
 
         assertThat(engine.firings).isEmpty();
-        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
     }
 
     @Test
@@ -164,7 +165,7 @@ class AlarmFiringTest {
     @Test
     void anEarlierStopDoesNotSilenceALaterFiring() {
         stored(AlarmType.RECURRING, true);
-        ledger.stopped(1, TODAY.minusSeconds(1));
+        ledger.stopped(9, 1, TODAY.minusSeconds(1));
 
         firing.run(due(TODAY, false));
 
@@ -174,7 +175,7 @@ class AlarmFiringTest {
     @Test
     void aOneOffThatCouldNotBeSwitchedOffIsRememberedAndAFiringIsNoLongerInFlight() {
         stored(AlarmType.ONE_OFF, true);
-        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON))
+        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT))
             .thenThrow(new DataAccessResourceFailureException("x"));
 
         firing.run(due(TODAY, false));
@@ -193,7 +194,7 @@ class AlarmFiringTest {
             assertThat(fired.userId()).isEqualTo(4);
             assertThat(fired.due()).isEqualTo(TODAY);
         });
-        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
     }
 
     @Test
@@ -284,7 +285,7 @@ class AlarmFiringTest {
 
         firing.run(due(TODAY, false));
 
-        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
     }
 
     @Test
@@ -294,13 +295,60 @@ class AlarmFiringTest {
 
         firing.run(due(TODAY, false));
 
-        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
+    }
+
+    /** A firing of the schedule built from the alarm as it is now. */
+    private static AlarmFiring.Due scheduled(Alarm alarm) {
+        return new AlarmFiring.Due(1, 4, TODAY, false, AlarmTimesTest.times("UTC").fingerprint(alarm));
+    }
+
+    @Test
+    void anAlarmMovedAsItFellDueDoesNotRingAtItsOldTime()
+            throws InterruptedException, ExecutionException, TimeoutException {
+        for (AlarmType type : AlarmType.values()) {
+            Alarm alarm = stored(type, true);
+            AlarmFiring.Due due = scheduled(alarm);
+            locks.lock(1).lock();
+            CompletableFuture<Void> job;
+            try {
+                job = queued(due);
+                alarm.setWakeTime(LocalTime.of(9, 0));
+                alarm.setDate(LocalDate.of(2026, 3, 3));
+            } finally {
+                locks.lock(1).unlock();
+            }
+            job.get(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(engine.firings).isEmpty();
+    }
+
+    @Test
+    void anAlarmChangedInAllButItsTimeStillRings() {
+        Alarm alarm = stored(AlarmType.RECURRING, true);
+        AlarmFiring.Due due = scheduled(alarm);
+        alarm.setTargetVolume(12);
+
+        firing.run(due);
+
+        assertThat(engine.firings).hasSize(1);
+    }
+
+    @Test
+    void anotherUsersStopDoesNotKeepAnAlarmFromRinging() {
+        Alarm alarm = stored(AlarmType.RECURRING, true);
+        ledger.stopped(5, 1, NOW);
+
+        firing.run(scheduled(alarm));
+
+        assertThat(engine.firings).hasSize(1);
     }
 
     @Test
     void aOneOffThatCannotBeSwitchedOffDoesNotFailTheJob() {
         stored(AlarmType.ONE_OFF, true);
-        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON))
+        when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT))
             .thenThrow(new DataAccessResourceFailureException("x"));
 
         firing.run(due(TODAY, false));
@@ -322,10 +370,10 @@ class AlarmFiringTest {
         other.get(5, TimeUnit.SECONDS);
         assertThat(job).isNotDone();
         assertThat(ledger.inFlight(1)).isTrue();
-        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms, never()).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
 
         fired.settled().complete(FiringResult.SAVED);
         job.get(5, TimeUnit.SECONDS);
-        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON);
+        verify(alarms).disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT);
     }
 }

@@ -111,7 +111,7 @@ class WakeRunsTest extends EngineFixture {
         slow.fire(ALARM, USER, NOW);
         seconds(20);
 
-        slow.stop(ALARM);
+        slow.stop(USER, ALARM);
         minutes(5);
 
         assertThat(sonos.sent).isEmpty();

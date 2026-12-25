@@ -6,6 +6,7 @@ import org.gregochr.liminal.service.FieldsException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,7 +53,9 @@ public class AlarmRules {
         to.setAlarmType(from.getAlarmType());
         to.setDays(new ArrayList<>(recurring ? times.weekOrder(from.getDays()) : List.of()));
         to.setDate(recurring ? null : from.getDate());
-        to.setWakeTime(from.getWakeTime());
+        // To the minute. A schedule is marked with the time it was built from, and a database may keep less of a time
+        // than it is given: the alarm read back would then look moved, and would not ring.
+        to.setWakeTime(from.getWakeTime() == null ? null : from.getWakeTime().truncatedTo(ChronoUnit.MINUTES));
         to.setStartVolume(from.getStartVolume());
         to.setTargetVolume(from.getTargetVolume());
         to.setRampDurationMinutes(from.getRampDurationMinutes());

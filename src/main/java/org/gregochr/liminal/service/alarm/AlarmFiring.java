@@ -52,7 +52,8 @@ public class AlarmFiring {
      * @param userId whose it was when it was scheduled, used if the alarm cannot be read
      * @param due when it was due
      * @param snooze whether it is a snooze, which rings whether or not the alarm is enabled
-     * @param mark for a snooze, which one it is
+     * @param mark for a snooze, which one it is; for an alarm, what its schedule was built from, or null for a firing
+     *     recovered after a restart
      */
     public record Due(long alarmId, long userId, Instant due, boolean snooze, String mark) {
     }
@@ -87,7 +88,7 @@ public class AlarmFiring {
             return ring(firing, firing.userId());
         }
         if (alarm.isEmpty() || stoppedSince(alarm.get(), firing)
-                || !firing.snooze() && !stillDue(alarm.get(), firing)) {
+                || !firing.snooze() && (moved(alarm.get(), firing) || !stillDue(alarm.get(), firing))) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
         return ring(firing, alarm.get().getUser().getId());
@@ -99,12 +100,22 @@ public class AlarmFiring {
      */
     private boolean cancelled(Due firing) {
         return firing.snooze() ? !schedule.snoozeStands(firing.alarmId(), firing.mark())
-            : ledger.stoppedSince(firing.alarmId(), firing.due());
+            : ledger.stoppedSince(firing.userId(), firing.alarmId(), firing.due());
     }
 
     /** Whether the saved record says it was stopped at or after the time it fell due, before a restart perhaps. */
     private static boolean stoppedSince(Alarm alarm, Due firing) {
         return alarm.getStoppedAt() != null && !alarm.getStoppedAt().isBefore(firing.due());
+    }
+
+    /** Whether the alarm has been set for another time since the schedule that fired was built. */
+    private boolean moved(Alarm alarm, Due firing) {
+        boolean moved = firing.mark() != null && !times.fingerprint(alarm).equals(firing.mark());
+        if (moved) {
+            log.info("An alarm was moved as it fell due and does not ring at its old time — alarmId={}",
+                firing.alarmId());
+        }
+        return moved;
     }
 
     /** An enabled alarm, and not one of several missed firings of which only the last counts. */

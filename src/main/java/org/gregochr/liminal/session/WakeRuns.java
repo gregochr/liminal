@@ -111,17 +111,19 @@ public final class WakeRuns {
     /**
      * Stops or snoozes an alarm's wake; also for an alarm that is disabled or deleted.
      *
+     * @param userId who asks: another user's wake is not touched
      * @param alarmId the alarm
      * @return what it came to
      */
-    public synchronized CompletableFuture<StopOutcome> stop(long alarmId) {
-        Firing firing = pending.remove(alarmId);
-        if (firing == null) {
-            return engine.stopWake(alarmId);
+    public synchronized CompletableFuture<StopOutcome> stop(long userId, long alarmId) {
+        Firing firing = pending.get(alarmId);
+        if (firing == null || firing.userId() != userId) {
+            return engine.stopWake(userId, alarmId);
         }
+        pending.remove(alarmId);
         firing.cancel();
         // There was something to stop, though no session held it yet.
-        return engine.stopWake(alarmId)
+        return engine.stopWake(userId, alarmId)
             .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
     }
 

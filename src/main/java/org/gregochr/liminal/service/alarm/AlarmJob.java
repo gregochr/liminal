@@ -21,7 +21,12 @@ public class AlarmJob extends QuartzJobBean {
     protected void executeInternal(JobExecutionContext context) {
         JobDataMap data = context.getMergedJobDataMap();
         firing.run(new AlarmFiring.Due(data.getLong(Jobs.ALARM_ID), data.getLong(Jobs.USER_ID), due(context),
-            data.getBoolean(Jobs.SNOOZE), data.getString(Jobs.FINGERPRINT)));
+            data.getBoolean(Jobs.SNOOZE), mark(context, data)));
+    }
+
+    /** A recovered alarm rings whatever it has been moved to since: it is the firing that was cut short. */
+    private static String mark(JobExecutionContext context, JobDataMap data) {
+        return context.isRecovering() && !data.getBoolean(Jobs.SNOOZE) ? null : data.getString(Jobs.FINGERPRINT);
     }
 
     /** A recovered firing runs on a trigger of Quartz's own, which carries the time the first one was due. */
