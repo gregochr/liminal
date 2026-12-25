@@ -22,3 +22,7 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 
 - **The engine** is joined in: a Stop pressed while liminal is still starting is carried out, an ended session can be
   stopped from the screens for an hour, and music that cannot be started is shown as well as pushed.
+- **Alarm times** are kept to the minute. A snooze that rings leaves alone a one-off since set for later that day, an
+  alarm moved as it falls due does not ring at its old time, and saving an alarm again keeps a firing that is due.
+- **A database that is down**: switching off or deleting a ringing alarm still stops it, and alerts go to the devices
+  last known. A Stop counts only for the alarm's owner.
