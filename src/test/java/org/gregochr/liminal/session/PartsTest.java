@@ -259,6 +259,6 @@ class PartsTest extends Bench {
             .containsExactly(LAMP);
 
         assertThat(session.ask(Map.of(LAMP, new Stops.Reason(Stopping.Mode.LIVE, null)))).isEmpty();
-        assertThat(session.state().parts()).isEqualTo(1);
+        assertThat(session.state().quieting()).isEqualTo(1);
     }
 }

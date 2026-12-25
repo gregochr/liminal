@@ -129,11 +129,15 @@ public final class SessionEngine {
         List<Session> found = sessions.stream().filter(registry.all()::contains)
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
-            boolean running = session.state().running();
+            boolean atWork = session.state().atWork();
+            boolean again = session.state().stopped();
+            // Whether the lights are part of the stop is settled by the first press, and stays so.
+            boolean lights = again ? session.saved(record -> record.isStopLights()) : atWork;
             // In memory before anything is sent, and saved after, so that a slow database delays no call.
             session.pressed(now);
-            session.remember(record -> record.setStopLights(running));
-            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, running, Set.of());
+            session.remember(record -> record.setStopLights(lights));
+            request.send(session, atWork ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights,
+                session.landedLights());
         }
         return request.outcome(!found.isEmpty());
     }

@@ -106,15 +106,22 @@ final class Session {
         return unapplied;
     }
 
-    /** A person has stopped it: nothing of its own waits any longer, its first save included. */
     /** Keeps when a person pressed Stop, before anything is sent: whoever sends it counts from then. */
     void pressed(Instant when) {
+        boolean again = state.get().stopped();
         unapplied.clear();
         notStopped.clear();
         synchronized (saved) {
             saved.setStoppedAt(when);
-            saved.setLanded("");
+            // A light an earlier press has turned off is not owed another: somebody may have turned it on since.
+            saved.setLanded(again ? String.join(",", landedLights()) : "");
         }
+    }
+
+    /** The lights whose stop has landed, by the names a stop knows them by. */
+    Set<String> landedLights() {
+        return saved(record -> Records.list(record.getLanded())).stream().filter(name -> name.startsWith("hue:"))
+            .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /** Ends what the parts are doing, and counts the threads that will quieten these, in one change. */
@@ -266,9 +273,18 @@ final class Session {
 
     void partEnded() {
         Instant now = ports().now();
-        SessionState before = change(current -> current.partEnded(now));
+        ended(change(current -> current.partEnded(now)), now);
+    }
+
+    /** A thread that was quietening a room or light is done. */
+    void quietingEnded() {
+        Instant now = ports().now();
+        ended(change(current -> current.quietingEnded(now)), now);
+    }
+
+    private void ended(SessionState before, Instant now) {
         // A shutdown never saves an end: what it interrupts is found again.
-        if (before.parts() == 1 && before.endedAt() == null && !abandoned) {
+        if (before.parts() + before.quieting() == 1 && before.endedAt() == null && !abandoned) {
             remember(record -> record.setEndedAt(now));
             tell(screens -> screens.ended(view.get()));
         }
