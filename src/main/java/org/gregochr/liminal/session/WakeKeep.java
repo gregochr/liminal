@@ -118,7 +118,7 @@ final class WakeKeep {
         boolean regrouped = !online.isEmpty() && !Rooms.ours(state, lead, mine);
         regroupedSince = since(regroupedSince, regrouped);
         if (lasted(regroupedSince)) {
-            session.alert("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
+            session.alertMusic("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
             return Result.LEFT;
         }
         return listen(state, mine, online, doing, regrouped);
@@ -134,7 +134,7 @@ final class WakeKeep {
         strangeSince = since(strangeSince, other || unnamed && Rooms.tellsNames(calls.ports().sonos()));
         if (lasted(strangeSince)) {
             if (!other) {
-                session.alert("Wake-up left alone", "Something else is playing, and has been left alone.");
+                session.alertMusic("Wake-up left alone", "Something else is playing, and has been left alone.");
             }
             return Result.LEFT;
         }
