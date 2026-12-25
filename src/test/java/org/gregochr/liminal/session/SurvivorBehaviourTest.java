@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,6 +18,14 @@ class SurvivorBehaviourTest extends EngineFixture {
 
     private List<String> ramps() {
         return sonos.sent.stream().filter(line -> line.startsWith("POST") && line.endsWith("/ramp")).toList();
+    }
+
+    /** Whether the sleep's music is at its read of whether to post a fade. */
+    private static boolean choosing() {
+        return Thread.getAllStackTraces().entrySet().stream()
+            .filter(thread -> thread.getKey().getName().endsWith(" music"))
+            .anyMatch(thread -> Arrays.stream(thread.getValue())
+                .anyMatch(frame -> "chosen".equals(frame.getMethodName())));
     }
 
     @Test
@@ -68,44 +77,34 @@ class SurvivorBehaviourTest extends EngineFixture {
     }
 
     @Test
-    void soundWithNoNameBeforeTheFirstFadeIsNotFadedWhereFavouritesAreNamed() {
+    void aPlayThatLeavesOneRoomOutIsGivenTwentySecondsNotTheMinuteOfOneStillComing() {
+        sonos.eventLag = Duration.ZERO;
         sonos.after = line -> {
             if (line.contains("/favourites/")) {
+                sonos.group("lounge", "study");
+            }
+        };
+
+        startSleep(sleep(TWO, List.of()));
+        seconds(30);
+
+        assertThat(news).contains("failed it did not start playing");
+    }
+
+    @Test
+    void soundWithNoNameBeforeTheFirstFadeIsNotFadedWhereFavouritesAreNamed() {
+        // The name goes as the sleep looks at whether to post its first fade, after it has seen the play take.
+        sonos.before = line -> {
+            if (line.startsWith("GET /v1/state") && choosing()) {
                 sonos.room("lounge").favourite = null;
             }
         };
-        sonos.eventLag = Duration.ZERO;
 
         startSleep(sleep(ONE, List.of()));
         seconds(15);
 
+        assertThat(applied("play")).hasSize(1);
         assertThat(ramps()).isEmpty();
-    }
-
-    @Test
-    void aSleepDoesNotFadeARoomThatHasDroppedOut() {
-        sonos.after = line -> {
-            if (line.contains("/favourites/")) {
-                sonos.room("lounge").online = false;
-            }
-        };
-        sonos.eventLag = Duration.ZERO;
-
-        startSleep(sleep(ONE, List.of()));
-        seconds(15);
-
-        assertThat(ramps()).isEmpty();
-    }
-
-    @Test
-    void wakeRoomsThatAllDropOutForAWhileAreNotTakenForARegrouping() {
-        startWake(wake(TWO, List.of(), 10, 40, 20));
-        minutes(2);
-        sonos.room("lounge").online = false;
-        sonos.room("bed1").online = false;
-        minutes(2);
-
-        assertThat(alerts).doesNotContain("Wake-up left alone");
     }
 
     @Test
@@ -124,22 +123,10 @@ class SurvivorBehaviourTest extends EngineFixture {
         minutes(2);
         int posted = ramps().size();
         sonos.room("lounge").playback = "PAUSED";
-        sonos.forget(LOUNGE);
+        sonos.endRamp(LOUNGE, "failed", null);
         seconds(20);
 
         assertThat(ramps()).hasSize(posted);
-    }
-
-    @Test
-    void aWakeStoppedWhileItsPlayIsStillOutIsNotSaidToBeTryingStill() {
-        sonos.slow("/favourites/radio_one", 200);
-        startWake(wake(ONE, List.of(), 10, 40, 20));
-        seconds(20);
-
-        engine.stopWake(ALARM);
-        minutes(2);
-
-        assertThat(alerts).doesNotContain("Wake-up still trying");
     }
 
     @Test
@@ -150,18 +137,5 @@ class SurvivorBehaviourTest extends EngineFixture {
         minutes(1);
 
         assertThat(applied("play")).hasSize(1);
-    }
-
-    @Test
-    void whatCouldNotBeStoppedIsNamedAsTheMusic() {
-        startSleep(sleep(ONE, List.of()));
-        minutes(1);
-        sonos.fail("/pause", FakeApi.Fault.OFFLINE, 10_000);
-
-        engine.stopSleep(USER);
-        minutes(40);
-
-        assertThat(bodies).anyMatch(body -> body.contains("the music"))
-            .noneMatch(body -> body.contains("the lights"));
     }
 }

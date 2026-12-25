@@ -238,6 +238,7 @@ class ContainedRunsTest extends EngineFixture {
         refuse(" stop ");
 
         stopThatGivesUp();
+        assertThat(bodies).singleElement().asString().contains("could not stop the music");
 
         refuseNothing();
         aLaterPressPauses();
