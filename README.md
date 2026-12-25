@@ -95,6 +95,11 @@ The database is not published on the host. To look inside it:
 docker compose exec db psql -U liminal -d liminal
 ```
 
+The database is PostgreSQL 18, in the volume `liminal-pgdata-home-control`. A volume that an older major wrote is not
+upgraded: the container stops with an error that names the data it found, and leaves it as it is. Before the first
+start, `docker volume ls` should not list a volume of that name; one from a trial run can be removed with
+`docker volume rm`, which deletes what is in it.
+
 ## More
 
 - [`CLAUDE.md`](CLAUDE.md): design, API, engineering standards and known gaps

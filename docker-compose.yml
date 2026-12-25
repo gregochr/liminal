@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     environment:
       POSTGRES_DB: liminal
@@ -9,7 +9,9 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set to a random value}
     # Not published on the host. To look inside: docker compose exec db psql -U liminal -d liminal
     volumes:
-      - liminal-pgdata-home-control:/var/lib/postgresql/data
+      # From PostgreSQL 18 the image keeps its data in a subdirectory named for the major, so the volume is mounted
+      # here. A volume of an older major stops the container with an error and its data is left as it is.
+      - liminal-pgdata-home-control:/var/lib/postgresql
 
   app:
     build: .
@@ -45,7 +47,7 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
 
   cloudflare-tunnel:
-    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
 

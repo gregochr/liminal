@@ -21,11 +21,11 @@
     <properties>
         <java.version>25</java.version>
         <jacoco.version>0.8.16</jacoco.version>
-        <pitest.version>1.30.2</pitest.version>
+        <pitest.version>1.31.1</pitest.version>
         <pitest-junit5.version>1.2.3</pitest-junit5.version>
         <jjwt.version>0.13.0</jjwt.version>
         <archunit.version>1.5.1</archunit.version>
-        <dependency-check.version>13.0.0</dependency-check.version>
+        <dependency-check.version>13.1.0</dependency-check.version>
         <httpclient.version>4.5.13</httpclient.version>
         <httpcore.version>4.4.16</httpcore.version>
         <jose4j.version>0.9.7</jose4j.version>
