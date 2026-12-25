@@ -75,6 +75,22 @@ class JoinTest extends EngineFixture {
     }
 
     @Test
+    void aStopThatArrivesAsTheSettingsAreFoundEmptyIsNotFollowedByAFailedAlarm() {
+        WakeRuns[] stopping = new WakeRuns[1];
+        stopping[0] = new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
+            (alarmId, firedAt) -> {
+                stopping[0].stop(alarmId);
+                return Optional.empty();
+            });
+
+        CompletableFuture<Fired> firing = stopping[0].fire(ALARM, USER, NOW);
+        seconds(5);
+
+        assertThat(firing).isCompletedWithValue(Fired.CANCELLED);
+        assertThat(alerts).isEmpty();
+    }
+
+    @Test
     void aFiringReplacedByALaterOneIsCancelled() {
         CompletableFuture<Fired> first = runs.fire(ALARM, USER, NOW.minusSeconds(30));
         CompletableFuture<Fired> second = runs.fire(ALARM, USER, NOW);
