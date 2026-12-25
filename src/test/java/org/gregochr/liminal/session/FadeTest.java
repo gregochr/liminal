@@ -476,4 +476,39 @@ class FadeTest extends Bench {
 
         assertThat(posted).containsExactly(request(null, null));
     }
+
+    @Test
+    void aBrokenFadeLeavesTheLevelsReadThen() {
+        assertThat(gone(ended("failed", null, null)).tick(() -> true)).isEqualTo(Fade.Status.PENDING);
+
+        assertThat(observed).containsExactly("4");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, RUNNING", "true, TAKEN"})
+    void aChangeFromOutsideSinceTheLastLookIsAPersonsOnlyAtALight(boolean light, Fade.Status expected) {
+        keep(30, "command-0");
+        reads.lookup = ended("cancelled", "external-change", null);
+
+        assertThat(fade(light, request(null, null)).tick(() -> true)).isEqualTo(expected);
+    }
+
+    @Test
+    void whatIsKeptOfALatePostSaysWhenItStarted() {
+        seconds(150);
+
+        fade(false, request(BigDecimal.TEN, null)).tick(() -> true);
+
+        assertThat(session.note(TARGET).ramp().startAt()).isEqualTo(NOW);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10, 600000", "11, 589000"})
+    void aFadeNoMoreThanTenSecondsLateIsAsAsked(long late, long duration) {
+        seconds(late);
+
+        fade().tick(() -> true);
+
+        assertThat(posted).singleElement().extracting(RampRequest::durationMs).isEqualTo(duration);
+    }
 }
