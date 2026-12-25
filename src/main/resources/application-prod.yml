@@ -15,6 +15,13 @@ spring:
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:liminal}
     password: ${DB_PASSWORD:liminal}
+    hikari:
+      # A second line behind the bounds in the session engine: a database that hangs, rather than fails, gives its
+      # threads back. Quartz uses this datasource too; its statements and row locks take milliseconds here.
+      connection-timeout: 5000
+      data-source-properties:
+        connectTimeout: 5
+        socketTimeout: 30
 
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect

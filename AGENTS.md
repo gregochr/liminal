@@ -54,7 +54,7 @@ author's own libraries, served from a `file://` Maven repository declared in
 - **Lint**: actionlint, hadolint, yamllint (strict) and ShellCheck on every PR.
 - **CodeQL**: `security-and-quality` for `java-kotlin` and
   `javascript-typescript`, gated on error-severity results.
-- **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` at 85 (STRONGER).
+- **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` and `session.*` at 85 (STRONGER).
 - **Weekly**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
 
 Style, formatting, import order, and lint-rule violations are therefore not

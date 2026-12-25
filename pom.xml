@@ -53,10 +53,12 @@
         <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>
         <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down.
              PIT runs once per scope, so that neither scope's score can hide the other's: the service layer with the
-             values below, and the home-control clients with the pit-homecontrol profile's. -->
+             values below, and the home-control clients and session engine with the pit-homecontrol profile's. -->
         <pit.mutation.threshold>70</pit.mutation.threshold>
         <pit.targetClasses>org.gregochr.liminal.service.*</pit.targetClasses>
         <pit.targetTests>org.gregochr.liminal.service.*</pit.targetTests>
+        <!-- Left out of targetClasses; matches nothing unless a part of a scope sets it. -->
+        <pit.excludedClasses>org.gregochr.liminal.no-such-package.*</pit.excludedClasses>
         <pit.mutators>DEFAULTS</pit.mutators>
 
         <!-- SonarCloud (CI-based scan in ci.yml's sonar job; the token comes from the SONAR_TOKEN secret,
@@ -849,14 +851,11 @@
                     </dependency>
                 </dependencies>
                 <configuration>
-                    <!-- The service layer by default; the pit-homecontrol profile points these at the home-control
-                         clients. -->
-                    <targetClasses>
-                        <param>${pit.targetClasses}</param>
-                    </targetClasses>
-                    <targetTests>
-                        <param>${pit.targetTests}</param>
-                    </targetTests>
+                    <!-- The service layer by default; the pit-homecontrol and pit-session profiles point these at the
+                         home-control clients and the session engine. Comma-separated lists are split. -->
+                    <targetClasses>${pit.targetClasses}</targetClasses>
+                    <excludedClasses>${pit.excludedClasses}</excludedClasses>
+                    <targetTests>${pit.targetTests}</targetTests>
                     <!-- The Pact consumer tests write the committed pact files, which a mutant must never do. -->
                     <excludedGroups>
                         <excludedGroup>pact</excludedGroup>
@@ -889,8 +888,13 @@
     </build>
 
     <profiles>
-        <!-- PIT over the home-control clients, at home-control's bar: STRONGER mutators and 85%.
-             ./mvnw -Ppit-homecontrol test-compile org.pitest:pitest-maven:mutationCoverage -->
+        <!-- PIT over the home-control clients, and in parts over the session engine, at home-control's bar: STRONGER
+             mutators and 85%, which every part checks on its own. ci.yml and pitest.yml run one job a part. As one
+             run, the two packages outlasted the job's time limit. A new session class falls into pit-session-rest;
+             PitPartsTest fails the build if any class is in no part or in two, or a part is run by no job. A list
+             stays on one line: a line break inside it would become part of a name.
+             ./mvnw -Ppit-homecontrol test-compile org.pitest:pitest-maven:mutationCoverage
+             ./mvnw -Ppit-session,pit-session-fade test-compile org.pitest:pitest-maven:mutationCoverage -->
         <profile>
             <id>pit-homecontrol</id>
             <properties>
@@ -898,6 +902,66 @@
                 <pit.targetTests>org.gregochr.liminal.homecontrol.*</pit.targetTests>
                 <pit.mutators>STRONGER</pit.mutators>
                 <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+        <!-- What every part of the session engine shares. A part is chosen by a second profile, declared below this
+             one so that its classes win. -->
+        <profile>
+            <id>pit-session</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.*</pit.targetClasses>
+                <pit.targetTests>org.gregochr.liminal.session.*</pit.targetTests>
+                <pit.mutators>STRONGER</pit.mutators>
+                <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-stop</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.Stopping,org.gregochr.liminal.session.Stopping$*,org.gregochr.liminal.session.Stops,org.gregochr.liminal.session.Stops$*,org.gregochr.liminal.session.StopRequest,org.gregochr.liminal.session.StopRequest$*,org.gregochr.liminal.session.StopOutcome,org.gregochr.liminal.session.StopOutcome$*,org.gregochr.liminal.session.Silence,org.gregochr.liminal.session.Silence$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-fade</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.Fade,org.gregochr.liminal.session.Fade$*,org.gregochr.liminal.session.Lights,org.gregochr.liminal.session.Lights$*,org.gregochr.liminal.session.Gap,org.gregochr.liminal.session.Gap$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-engine</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.SessionEngine,org.gregochr.liminal.session.SessionEngine$*,org.gregochr.liminal.session.Session,org.gregochr.liminal.session.Session$*,org.gregochr.liminal.session.Registry,org.gregochr.liminal.session.Registry$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-seek</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-keep</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-sleep</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.SleepMusic,org.gregochr.liminal.session.SleepMusic$*,org.gregochr.liminal.session.SleepPlan,org.gregochr.liminal.session.SleepPlan$*,org.gregochr.liminal.session.EndActions,org.gregochr.liminal.session.EndActions$*,org.gregochr.liminal.session.Rooms,org.gregochr.liminal.session.Rooms$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-run</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.SessionRunner,org.gregochr.liminal.session.SessionRunner$*,org.gregochr.liminal.session.Calls,org.gregochr.liminal.session.Calls$*,org.gregochr.liminal.session.Reply,org.gregochr.liminal.session.Reply$*,org.gregochr.liminal.session.Persons,org.gregochr.liminal.session.Persons$*,org.gregochr.liminal.session.StoreRead,org.gregochr.liminal.session.StoreRead$*,org.gregochr.liminal.session.SavedSessions,org.gregochr.liminal.session.SavedSessions$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <!-- Every session class no other part names. -->
+        <profile>
+            <id>pit-session-rest</id>
+            <properties>
+                <pit.excludedClasses>org.gregochr.liminal.session.Stopping,org.gregochr.liminal.session.Stopping$*,org.gregochr.liminal.session.Stops,org.gregochr.liminal.session.Stops$*,org.gregochr.liminal.session.StopRequest,org.gregochr.liminal.session.StopRequest$*,org.gregochr.liminal.session.StopOutcome,org.gregochr.liminal.session.StopOutcome$*,org.gregochr.liminal.session.Silence,org.gregochr.liminal.session.Silence$*,org.gregochr.liminal.session.Fade,org.gregochr.liminal.session.Fade$*,org.gregochr.liminal.session.Lights,org.gregochr.liminal.session.Lights$*,org.gregochr.liminal.session.Gap,org.gregochr.liminal.session.Gap$*,org.gregochr.liminal.session.SessionEngine,org.gregochr.liminal.session.SessionEngine$*,org.gregochr.liminal.session.Session,org.gregochr.liminal.session.Session$*,org.gregochr.liminal.session.Registry,org.gregochr.liminal.session.Registry$*,org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*,org.gregochr.liminal.session.SleepMusic,org.gregochr.liminal.session.SleepMusic$*,org.gregochr.liminal.session.SleepPlan,org.gregochr.liminal.session.SleepPlan$*,org.gregochr.liminal.session.EndActions,org.gregochr.liminal.session.EndActions$*,org.gregochr.liminal.session.Rooms,org.gregochr.liminal.session.Rooms$*,org.gregochr.liminal.session.SessionRunner,org.gregochr.liminal.session.SessionRunner$*,org.gregochr.liminal.session.Calls,org.gregochr.liminal.session.Calls$*,org.gregochr.liminal.session.Reply,org.gregochr.liminal.session.Reply$*,org.gregochr.liminal.session.Persons,org.gregochr.liminal.session.Persons$*,org.gregochr.liminal.session.StoreRead,org.gregochr.liminal.session.StoreRead$*,org.gregochr.liminal.session.SavedSessions,org.gregochr.liminal.session.SavedSessions$*</pit.excludedClasses>
             </properties>
         </profile>
     </profiles>

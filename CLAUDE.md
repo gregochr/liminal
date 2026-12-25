@@ -221,7 +221,9 @@ org.gregochr.liminal
 │   ├── VapidProperties.java
 │   └── HomeControlProperties.java      # where sonos-service and hue-service are
 ├── homecontrol/                        # clients of the home-control services; used by service and config only,
-│                                       # depends on no other layer. Nothing uses it yet
+│                                       # depends on no other layer. Only session uses it yet
+├── session/                            # the sleep and wake engine over homecontrol: sessions, the stop rules,
+│                                       # the outcome table, sessions saved whole and taken up again. Not used by the app yet
 ├── controller/
 │   ├── AlarmController.java            # CRUD + snooze/stop
 │   ├── SleepController.java            # /api/sleep/**
@@ -541,7 +543,7 @@ All pickers use **pending state** — selections highlight immediately but nothi
   up to it. **Raise them, never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly, in two scopes: `org.gregochr.liminal.service`
   with the default mutators and a **mutation threshold of 70** (829 mutations, 70% measured 2026-12-15), and
-  `org.gregochr.liminal.homecontrol` with the STRONGER mutators and a threshold of 85.
+  `org.gregochr.liminal.homecontrol` and `.session` with the STRONGER mutators and a threshold of 85.
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
@@ -562,7 +564,7 @@ an API test.
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
 | `jacoco-maven-plugin` | Coverage report + 80% line/branch gate on `verify` |
-| `pitest-maven` | Mutation testing: the service layer, and `homecontrol` under `-Ppit-homecontrol` |
+| `pitest-maven` | Mutation testing: the service layer, and `homecontrol` and `session` under `-Ppit-homecontrol` |
 
 ### Test dependencies
 | Dependency | Scope | Purpose |
@@ -576,10 +578,11 @@ was removed when dependency analysis began failing the build. Add it back with t
 ### Architecture and dependency rules
 
 - `ArchitectureTest` (ArchUnit) runs with the unit tests: controller → service → repository → model
-  only (`config` sits above services, `properties` below them; `homecontrol` is used by `service` and `config` only
-  and depends on no other layer); controllers never touch repositories;
-  `model` depends on nothing else; no package cycles; every class lives in a known package; no
-  `System.out`/`System.err`. Fix a violation by moving code, never by loosening the rule.
+  only (`config` sits above services, `properties` below them; `session` sits above `homecontrol`, the
+  repositories and the model; `homecontrol` is used by `session`, `service` and `config` only and depends on no
+  other layer); controllers never touch repositories; `model` depends on nothing else; no package cycles; every
+  class lives in a known package; no `System.out`/`System.err`. Fix a violation by moving code, never by loosening
+  the rule.
 - `maven-dependency-plugin:analyze-only` runs in `verify` with `failOnWarning`: every artifact the code
   imports is declared, every declared one is used, test-only ones are test-scoped. The only ignores are
   starters, JDBC drivers and runtime halves of an API (bytecode analysis cannot see them), each an exact
@@ -631,7 +634,7 @@ up, never down.
 | Scope | Mutators | Threshold | Command |
 |---|---|---|---|
 | `service.*` | DEFAULTS | 70 | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` |
-| `homecontrol.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
+| `homecontrol.*`, `session.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
 
 Both run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
 `pact` and left out of PIT, which must never rewrite the committed pact files.

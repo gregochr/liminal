@@ -7,17 +7,17 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 /** A clock that moves only when a test says so. */
-final class MutableClock extends Clock {
+public final class MutableClock extends Clock {
 
-    static final Instant START = Instant.parse("2026-12-14T22:00:00Z");
+    public static final Instant START = Instant.parse("2026-12-14T22:00:00Z");
 
     private volatile Instant now = START;
 
-    void advance(Duration by) {
+    public void advance(Duration by) {
         now = now.plus(by);
     }
 
-    Duration elapsed() {
+    public Duration elapsed() {
         return Duration.between(START, now);
     }
 

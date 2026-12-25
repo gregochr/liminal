@@ -1,7 +1,10 @@
 package org.gregochr.liminal.repository;
 
+import java.time.LocalDate;
 import org.gregochr.liminal.model.Alarm;
+import org.gregochr.liminal.model.AlarmType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import java.util.List;
@@ -40,4 +43,17 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      */
     @Query("select distinct a from Alarm a left join fetch a.days where a.enabled = true")
     List<Alarm> findEnabledWithDays();
+
+    /**
+     * Disables an alarm of one type by that one column, so that an edit made meanwhile is not written over.
+     *
+     * @param id the alarm
+     * @param type only if it is of this type
+     * @param fired only if its date is not after this one
+     * @return how many were changed
+     */
+    @Modifying
+    @Query("update Alarm a set a.enabled = false where a.id = :id and a.alarmType = :type "
+        + "and (a.date is null or a.date <= :fired)")
+    int disableIfOfType(Long id, AlarmType type, LocalDate fired);
 }
