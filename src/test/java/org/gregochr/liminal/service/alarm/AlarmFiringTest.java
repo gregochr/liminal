@@ -83,7 +83,7 @@ class AlarmFiringTest {
 
     /** A snooze that is stored, as one that fires is, and its firing. */
     private AlarmFiring.Due snoozeDue() {
-        schedule.snooze(1, 4, TODAY);
+        schedule.snooze(1, 4, TODAY, TODAY.minusSeconds(540));
         return due(TODAY, true);
     }
 
@@ -104,7 +104,7 @@ class AlarmFiringTest {
             throws InterruptedException, ExecutionException, TimeoutException {
         stored(AlarmType.RECURRING, true);
         for (Runnable calledOff : List.<Runnable>of(() -> schedule.cancelSnooze(1),
-                () -> schedule.snooze(1, 4, NOW.plusSeconds(540)))) {
+                () -> schedule.snooze(1, 4, NOW.plusSeconds(540), NOW))) {
             AlarmFiring.Due due = snoozeDue();
             locks.lock(1).lock();
             CompletableFuture<Void> job;
@@ -128,7 +128,7 @@ class AlarmFiringTest {
         CompletableFuture<Void> job;
         try {
             job = queued(due(TODAY, false));
-            ledger.stopped(9, 1, NOW);
+            ledger.callOff(9, 1, NOW);
         } finally {
             locks.lock(1).unlock();
         }
@@ -166,7 +166,7 @@ class AlarmFiringTest {
     @Test
     void anEarlierStopDoesNotSilenceALaterFiring() {
         stored(AlarmType.RECURRING, true);
-        ledger.stopped(9, 1, TODAY.minusSeconds(1));
+        ledger.callOff(9, 1, TODAY.minusSeconds(1));
 
         firing.run(due(TODAY, false));
 
@@ -252,7 +252,7 @@ class AlarmFiringTest {
     @Test
     void aFiringCancelsAWaitingSnooze() {
         stored(AlarmType.RECURRING, true);
-        schedule.snooze(1, 4, NOW.plusSeconds(60));
+        schedule.snooze(1, 4, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         firing.run(due(TODAY, false));
 
@@ -348,7 +348,7 @@ class AlarmFiringTest {
     @Test
     void anotherUsersStopDoesNotKeepAnAlarmFromRinging() {
         Alarm alarm = stored(AlarmType.RECURRING, true);
-        ledger.stopped(5, 1, NOW);
+        ledger.callOff(5, 1, NOW);
 
         firing.run(scheduled(alarm));
 
@@ -391,7 +391,7 @@ class AlarmFiringTest {
     void aFiringThatShouldNotRingIsNotToldAsAFailure() {
         stored(AlarmType.RECURRING, false);
         firing.run(due(TODAY, false));
-        ledger.stopped(9, 1, NOW);
+        ledger.callOff(9, 1, NOW);
         firing.run(due(TODAY, false));
 
         assertThat(engine.firings).isEmpty();

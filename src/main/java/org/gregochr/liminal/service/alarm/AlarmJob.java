@@ -20,8 +20,15 @@ public class AlarmJob extends QuartzJobBean {
     @Override
     protected void executeInternal(JobExecutionContext context) {
         JobDataMap data = context.getMergedJobDataMap();
-        firing.run(new AlarmFiring.Due(data.getLong(Jobs.ALARM_ID), data.getLong(Jobs.USER_ID), due(context),
-            data.getBoolean(Jobs.SNOOZE), mark(context, data)));
+        boolean snooze = data.getBoolean(Jobs.SNOOZE);
+        Instant due = due(context);
+        firing.run(new AlarmFiring.Due(data.getLong(Jobs.ALARM_ID), data.getLong(Jobs.USER_ID), due, snooze,
+            mark(context, data), asked(data, snooze, due)));
+    }
+
+    private static Instant asked(JobDataMap data, boolean snooze, Instant due) {
+        return snooze && data.containsKey(Jobs.SET) ? Instant.parse(data.getString(Jobs.SET))
+            : AlarmFiring.Due.unsaid(snooze, due);
     }
 
     /** A recovered alarm rings whatever it has been moved to since: it is the firing that was cut short. */

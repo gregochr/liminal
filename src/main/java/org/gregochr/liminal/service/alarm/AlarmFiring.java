@@ -58,8 +58,20 @@ public class AlarmFiring {
      * @param snooze whether it is a snooze, which rings whether or not the alarm is enabled
      * @param mark for a snooze, which one it is; for an alarm, what its schedule was built from, or null for a firing
      *     recovered after a restart
+     * @param asked when what is firing was asked for, which a later call-off reaches: the time due for an alarm, the
+     *     time it was set for a snooze
      */
-    public record Due(long alarmId, long userId, Instant due, boolean snooze, String mark) {
+    public record Due(long alarmId, long userId, Instant due, boolean snooze, String mark, Instant asked) {
+
+        /** A firing whose job does not say when it was asked for. */
+        public Due(long alarmId, long userId, Instant due, boolean snooze, String mark) {
+            this(alarmId, userId, due, snooze, mark, unsaid(snooze, due));
+        }
+
+        /** A snooze that does not say was set the length of a snooze before it rings. */
+        static Instant unsaid(boolean snooze, Instant due) {
+            return snooze ? due.minus(AlarmService.SNOOZE) : due;
+        }
     }
 
     /**
@@ -125,11 +137,11 @@ public class AlarmFiring {
      * somebody deleted or replaced.
      */
     private boolean cancelled(Due firing) {
-        return stopped(firing) || firing.snooze() && !snoozeStands(firing);
+        return calledOff(firing) || firing.snooze() && !snoozeStands(firing);
     }
 
-    private boolean stopped(Due firing) {
-        return ledger.stoppedSince(firing.userId(), firing.alarmId(), firing.due());
+    private boolean calledOff(Due firing) {
+        return ledger.calledOff(firing.userId(), firing.alarmId(), firing.snooze(), firing.asked());
     }
 
     private boolean snoozeStands(Due firing) {
@@ -143,7 +155,7 @@ public class AlarmFiring {
 
     /** Whether the saved record says it was stopped at or after the time it fell due, before a restart perhaps. */
     private static boolean stoppedSince(Alarm alarm, Due firing) {
-        return alarm.getStoppedAt() != null && !alarm.getStoppedAt().isBefore(firing.due());
+        return FiringLedger.covers(alarm.getStoppedAt(), firing.asked());
     }
 
     /** Whether the alarm has been set for another time since the schedule that fired was built. */
@@ -169,12 +181,14 @@ public class AlarmFiring {
      * reaches the engine after the firing does.
      */
     private CompletableFuture<FiringResult> ring(Due firing, long userId) {
-        if (stopped(firing)) {
+        if (calledOff(firing)) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
+        // Before the hand-over: a stop that lands late then knows to leave this one be.
+        ledger.rang(userId, firing.alarmId(), firing.due());
         log.info("Alarm fired — alarmId={}, due={}, snooze={}", firing.alarmId(), firing.due(), firing.snooze());
         CompletableFuture<FiringResult> fired = engine.fire(firing.alarmId(), userId, firing.due());
-        if (stopped(firing)) {
+        if (calledOff(firing)) {
             engine.stopWake(userId, firing.alarmId());
         }
         cancelWaitingSnooze(firing);

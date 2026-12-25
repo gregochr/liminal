@@ -25,24 +25,27 @@ public class ScheduleCheck {
     private final FiringLedger ledger;
     private final OneOffs oneOffs;
     private final Clock clock;
+    private final StoreBound store;
     private final Set<Long> failing = ConcurrentHashMap.newKeySet();
 
     /** Makes it. */
     public ScheduleCheck(AlarmRepository alarms, AlarmSchedule schedule, AlarmLocks locks, FiringLedger ledger,
-            OneOffs oneOffs, Clock clock) {
+            OneOffs oneOffs, Clock clock, StoreBound store) {
         this.alarms = alarms;
         this.schedule = schedule;
         this.locks = locks;
         this.ledger = ledger;
         this.oneOffs = oneOffs;
         this.clock = clock;
+        this.store = store;
     }
 
     /** Checks everything; one alarm that fails does not keep the others from being checked. */
     public void run() {
         clearLeftovers();
+        cancelOwedSnoozes();
         Set<Long> ids = new HashSet<>(schedule.alarmIds());
-        alarms.findEnabledWithDays().forEach(alarm -> ids.add(alarm.getId()));
+        store.get(alarms::findEnabledWithDays).forEach(alarm -> ids.add(alarm.getId()));
         int failed = 0;
         for (long id : ids) {
             try {
@@ -70,12 +73,28 @@ public class ScheduleCheck {
         }
     }
 
+    /** The snoozes a person called off that could not then be cancelled; one set since is left. */
+    private void cancelOwedSnoozes() {
+        ledger.cancelsOwed().forEach((owner, at) -> {
+            try {
+                locks.run(owner.alarmId(), () -> {
+                    schedule.cancelSnoozeSetBy(owner.alarmId(), owner.userId(), at);
+                    ledger.cancelled(owner.userId(), owner.alarmId(), at);
+                });
+            } catch (RuntimeException e) {
+                log.warn("A snooze that was called off is still to be cancelled — alarmId={}: {}", owner.alarmId(),
+                    e.getClass().getSimpleName());
+            }
+        });
+    }
+
     /** An alarm being got going is left alone: its job is in use, and it is checked again in a few minutes. */
     private void check(long id) {
         if (ledger.inFlight(id) || !settled(id)) {
             return;
         }
-        Optional<Alarm> alarm = alarms.findById(id);
+        // Bounded: the alarm's lock is held, and a stop waits for it.
+        Optional<Alarm> alarm = store.get(() -> alarms.findById(id));
         alarm.filter(found -> Boolean.TRUE.equals(found.getEnabled()))
             .ifPresentOrElse(schedule::repair, () -> schedule.removeAlarm(id));
         if (alarm.isPresent()) {

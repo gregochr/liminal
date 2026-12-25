@@ -193,6 +193,9 @@ class BackendApiIT {
         expect(call("DELETE", path, null), 404, "{'error':'There is no such alarm.'}");
         token = mine;
         expect(call("DELETE", path, null), 204, null);
+        // Still waking, as far as the engine knows: the stop says what it did.
+        expect(call("POST", path + "/stop", null), 200, "{'outcome':'QUIET'}");
+        engine.sessions.clear();
         expect(call("POST", path + "/stop", null), 404, null);
     }
 

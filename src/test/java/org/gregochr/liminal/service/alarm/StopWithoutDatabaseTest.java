@@ -113,7 +113,9 @@ class StopWithoutDatabaseTest {
 
         assertThatThrownBy(() -> service.stop(1, 7)).isInstanceOf(DataAccessResourceFailureException.class);
 
-        assertThat(ledger.stoppedSince(1, 7, Instant.EPOCH)).isFalse();
+        // The press is kept all the same, and counts against this user's own alarm only.
+        assertThat(ledger.calledOff(1, 7, false, Instant.EPOCH)).isTrue();
+        assertThat(ledger.calledOff(2, 7, false, Instant.EPOCH)).isFalse();
     }
 
     /** Every change that stops a ringing wake: switching it off both ways, and deleting it. */
@@ -132,8 +134,9 @@ class StopWithoutDatabaseTest {
             assertThatThrownBy(change::run).isInstanceOf(DataAccessResourceFailureException.class);
         }
 
-        assertThat(engine.calls).containsExactly("stopWake 7", "stopWake 7", "stopWake 7");
-        assertThat(told).containsExactly(1L, 1L, 1L);
+        // Before the lock, and again under it.
+        assertThat(engine.calls).hasSize(6).containsOnly("stopWake 7");
+        assertThat(told).hasSize(6).containsOnly(1L);
     }
 
     @Test
@@ -160,6 +163,6 @@ class StopWithoutDatabaseTest {
 
         service.stop(1, 7).join();
 
-        assertThat(ledger.stoppedSince(1, 7, fellDue)).isTrue();
+        assertThat(ledger.calledOff(1, 7, false, fellDue)).isTrue();
     }
 }

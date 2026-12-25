@@ -174,7 +174,8 @@ class AlarmScheduleTest {
             once.setAlarmType(AlarmType.ONE_OFF);
             once.setDate(java.time.LocalDate.of(2030, 1, 1));
             kept.set(once);
-            kept.snooze(1, 4, java.time.Instant.parse("2030-01-01T07:09:00Z"));
+            kept.snooze(1, 4, java.time.Instant.parse("2030-01-01T07:09:00Z"),
+                java.time.Instant.parse("2030-01-01T07:00:00Z"));
 
             for (org.quartz.TriggerKey key : List.of(Jobs.alarmTrigger(1), Jobs.snoozeTrigger(1))) {
                 assertThat(real.getTrigger(key).getMisfireInstruction())

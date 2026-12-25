@@ -36,3 +36,7 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 As an alarm fires, is stopped or is snoozed, the app waits at most five seconds for the alarm's lock and for each read
 of the database or the schedule. An alarm that cannot be read in that time rings. A Stop answers with what the speakers
 and lights did.
+Stopping the wake of an alarm that has been deleted answers with what the stop did, not that there is no such alarm.
+What a person stops, switches off, deletes or un-snoozes is remembered until the database or the schedule can be told:
+a stopped snooze does not ring, a ringing wake is stopped though the alarm cannot be had, and a Stop that lands late
+leaves a later firing or snooze alone.

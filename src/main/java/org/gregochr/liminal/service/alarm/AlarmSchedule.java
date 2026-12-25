@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.quartz.CronScheduleBuilder;
+import org.quartz.JobDataMap;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
@@ -131,6 +132,37 @@ public class AlarmSchedule {
         remove(Jobs.snoozeTrigger(alarmId), Jobs.snoozeJob(alarmId));
     }
 
+    /**
+     * Removes this user's snooze of an alarm if it had been set by then: one set since is left, however late this runs.
+     *
+     * @return whether there was one to remove
+     */
+    public boolean cancelSnoozeSetBy(long alarmId, long userId, Instant by) {
+        return quartz(() -> {
+            JobDetail job = scheduler.getJobDetail(Jobs.snoozeJob(alarmId));
+            if (job == null || job.getJobDataMap().getLong(Jobs.USER_ID) != userId
+                    || setAt(job).filter(set -> set.isAfter(by)).isPresent()) {
+                return false;
+            }
+            delete(Jobs.snoozeTrigger(alarmId), Jobs.snoozeJob(alarmId));
+            return true;
+        });
+    }
+
+    /**
+     * When a snooze was set. One that does not say was set the length of a snooze before it rings; empty if its job
+     * says neither, and such a one is reached by any call-off.
+     */
+    private static Optional<Instant> setAt(JobDetail job) {
+        JobDataMap data = job.getJobDataMap();
+        if (data.containsKey(Jobs.SET)) {
+            return Optional.of(Instant.parse(data.getString(Jobs.SET)));
+        }
+        String mark = data.getString(Jobs.FINGERPRINT);
+        return mark == null || mark.isEmpty() ? Optional.empty()
+            : Optional.of(AlarmFiring.Due.unsaid(true, Instant.parse(mark)));
+    }
+
     /** Which snooze is stored for an alarm, if one is. */
     public Optional<String> snoozeMark(long alarmId) {
         return quartz(() -> Optional.ofNullable(scheduler.getJobDetail(Jobs.snoozeJob(alarmId)))
@@ -222,7 +254,8 @@ public class AlarmSchedule {
             JobDetail job = scheduler.getJobDetail(Jobs.snoozeJob(alarmId));
             boolean[] replaced = new boolean[1];
             Optional<Trigger> trigger = read(Jobs.snoozeTrigger(alarmId), () -> {
-                snooze(alarmId, alarm.getUser().getId(), now);
+                // Set when it was first set, so that a call-off made since still reaches it.
+                snooze(alarmId, alarm.getUser().getId(), now, job == null ? now : setAt(job).orElse(now));
                 replaced[0] = true;
             });
             if (job == null || replaced[0]) {
@@ -260,8 +293,9 @@ public class AlarmSchedule {
     }
 
     /** Puts a snooze that rings at a time, replacing any job of one that is ringing now. */
-    public void snooze(long alarmId, long userId, Instant at) {
+    public void snooze(long alarmId, long userId, Instant at, Instant set) {
         JobDetail job = Jobs.job(Jobs.snoozeJob(alarmId), alarmId, userId, true, at.toString());
+        job.getJobDataMap().put(Jobs.SET, set.toString());
         change(() -> {
             scheduler.unscheduleJob(Jobs.snoozeTrigger(alarmId));
             scheduler.scheduleJob(job, Set.of(snoozeTrigger(alarmId, Date.from(at))), true);

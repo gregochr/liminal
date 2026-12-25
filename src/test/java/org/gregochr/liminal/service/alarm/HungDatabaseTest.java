@@ -239,7 +239,7 @@ class HungDatabaseTest {
         FakeEngine stopped = new FakeEngine() {
             @Override
             public CompletableFuture<FiringResult> fire(long alarmId, long userId, Instant at) {
-                ledger.stopped(userId, alarmId, NOW);
+                ledger.callOff(userId, alarmId, NOW);
                 return super.fire(alarmId, userId, at);
             }
         };
@@ -289,9 +289,9 @@ class HungDatabaseTest {
         when(alarms.findByIdAndUserId(1L, 4L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
         engine.sessions.put(4L, List.of(FakeEngine.wake(1, SessionPhase.RUNNING)));
         org.mockito.Mockito.doAnswer(call -> {
-            ledger.stopped(4, 1, NOW);
+            ledger.callOff(4, 1, NOW);
             return null;
-        }).when(schedule).snooze(1, 4, NOW.plus(AlarmService.SNOOZE));
+        }).when(schedule).snooze(1, 4, NOW.plus(AlarmService.SNOOZE), NOW);
 
         assertThatThrownBy(() -> service.snooze(4, 1)).isInstanceOf(ConflictException.class);
 
