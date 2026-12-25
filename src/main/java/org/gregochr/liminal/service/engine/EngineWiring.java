@@ -17,6 +17,7 @@ import org.gregochr.liminal.session.SessionEngine;
 import org.gregochr.liminal.session.SessionPorts;
 import org.gregochr.liminal.session.SessionStore;
 import org.gregochr.liminal.session.Spawner;
+import org.gregochr.liminal.session.WakePlans;
 import org.gregochr.liminal.session.WakeRuns;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -58,12 +59,18 @@ public class EngineWiring {
         return new SessionEngine(ports, alerts, new EngineScreens(news), store);
     }
 
+    /** A wake's settings, from the alarm and its owner's saved choices. */
+    @Bean
+    public StoredWakePlans wakePlans(AlarmRepository alarms, SettingsService settings,
+            NotificationService notifications, @Lazy EngineNews news) {
+        return new StoredWakePlans(alarms, settings, notifications, news);
+    }
+
     /** A wake from its firing. */
     @Bean(destroyMethod = "")
     public WakeRuns wakeRuns(SessionEngine engine, SessionPorts ports, Alerts alerts, SessionStore store,
-            AlarmRepository alarms, SettingsService settings, NotificationService notifications,
-            @Lazy EngineNews news) {
-        return new WakeRuns(engine, ports, alerts, store, new StoredWakePlans(alarms, settings, notifications, news));
+            WakePlans plans) {
+        return new WakeRuns(engine, ports, alerts, store, plans);
     }
 
     /** The app's view of the engine. */
