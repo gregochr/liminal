@@ -259,7 +259,6 @@ final class Session {
         }
     }
 
-    /** Tells the user, once, that something could not be stopped, however many find that. */
     /** Says that something could not be quietened, once for each press and each reason. */
     void couldNotStop(String reason, String what) {
         if (notStopped.add(reason + what)) {
