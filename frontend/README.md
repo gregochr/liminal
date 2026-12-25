@@ -20,3 +20,10 @@ functions 95. They are never lowered.
 `screens/` the four screens; `components/` shared parts; `session/`, `alarms/` and `settings/` what belongs to
 each screen; `live/` live updates and loading hooks; `notify/` error messages; `push/` alerts; `api.js` and
 `sse.js` talk to the server; `test/` test helpers. `public/push-sw.js` shows alerts from the service worker.
+
+## Known gaps
+
+`npm audit` reports four moderate findings in build tools: `glob` and `minimatch`, through `workbox-build` 7.4.1 and
+`vite-plugin-pwa`. Nothing of theirs ships: `npm audit --omit=dev` is clean. `workbox-build` 7.4.1 is its latest
+release and asks for `glob` ^11, which has no fixed version, and npm's only offer is a forced downgrade to
+`vite-plugin-pwa` 1.1.0. Run the audit again when `workbox-build` has a new release (checked 25 December 2026).
