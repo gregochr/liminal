@@ -88,7 +88,7 @@ final class WakeSeek {
                 return false;
             }
             // Nothing is played over sound: it is waited for, to turn out to be ours.
-            if (strangeSince == null && fresh.isPresent() && round(fresh.get(), mine)) {
+            if (strangeSince == null && fresh.isPresent() && round(fresh.get(), mine, deadline)) {
                 return going();
             }
             if (!calls.now().isBefore(deadline) && !waiting()) {
@@ -132,8 +132,11 @@ final class WakeSeek {
             || transitioningSince != null && calls.since(transitioningSince).compareTo(TO_TRANSITION) < 0;
     }
 
-    /** One round: true when the goal is met, otherwise what can bring it nearer is sent. */
-    private boolean round(ServiceState state, List<String> mine) {
+    /**
+     * One round: true when the goal is met, otherwise what can bring it nearer is sent. Nothing is sent once the
+     * deadline has passed: a play already out is only waited for.
+     */
+    private boolean round(ServiceState state, List<String> mine, Instant deadline) {
         List<String> use = Rooms.onlineOf(state, mine);
         tellOfMissing(use);
         if (use.isEmpty()) {
@@ -146,7 +149,7 @@ final class WakeSeek {
         boolean coming = Rooms.transitioning(state, lead)
             && Rooms.doing(state, lead, plan.favourite()) == Rooms.Doing.OURS;
         transitioningSince = coming ? Optional.ofNullable(transitioningSince).orElse(calls.tick()) : null;
-        if (!waiting()) {
+        if (!waiting() && calls.now().isBefore(deadline)) {
             unmuteThenPlay(state, use, mine);
         }
         return false;

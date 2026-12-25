@@ -52,7 +52,7 @@ class ScheduleCheckTest {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         schedule = new AlarmSchedule(quartz, times, manager);
         check = new ScheduleCheck(alarms, schedule, new AlarmLocks(), ledger,
-            new OneOffs(alarms, times, ledger, manager), new MutableClock());
+            new OneOffs(alarms, times, ledger, manager, TestBounds.generous()), new MutableClock());
     }
 
     @AfterEach
@@ -162,11 +162,11 @@ class ScheduleCheckTest {
     @Test
     void anAlarmBeingGotGoingIsLeftAlone() throws SchedulerException {
         stored(alarm(1, true));
-        ledger.began(1);
+        ledger.began(4, 1);
 
         check.run();
         assertThat(trigger(1)).isNull();
-        ledger.ended(1);
+        ledger.ended(4, 1);
         check.run();
 
         assertThat(trigger(1)).isNotNull();
@@ -237,7 +237,8 @@ class ScheduleCheckTest {
         AlarmTimes times = AlarmTimesTest.times("UTC");
 
         new ScheduleCheck(alarms, watched, new AlarmLocks(), ledger,
-            new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class)), new MutableClock()).run();
+            new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class), TestBounds.generous()),
+            new MutableClock()).run();
 
         org.mockito.Mockito.verify(watched).clearUnreadableLeftovers();
     }

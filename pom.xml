@@ -858,9 +858,15 @@
             </properties>
         </profile>
         <profile>
-            <id>pit-session-wake</id>
+            <id>pit-session-seek</id>
             <properties>
-                <pit.targetClasses>org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*</pit.targetClasses>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*</pit.targetClasses>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-session-keep</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*</pit.targetClasses>
             </properties>
         </profile>
         <profile>
@@ -869,11 +875,17 @@
                 <pit.targetClasses>org.gregochr.liminal.session.SleepMusic,org.gregochr.liminal.session.SleepMusic$*,org.gregochr.liminal.session.SleepPlan,org.gregochr.liminal.session.SleepPlan$*,org.gregochr.liminal.session.EndActions,org.gregochr.liminal.session.EndActions$*,org.gregochr.liminal.session.Rooms,org.gregochr.liminal.session.Rooms$*</pit.targetClasses>
             </properties>
         </profile>
+        <profile>
+            <id>pit-session-run</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.session.SessionRunner,org.gregochr.liminal.session.SessionRunner$*,org.gregochr.liminal.session.Calls,org.gregochr.liminal.session.Calls$*,org.gregochr.liminal.session.Reply,org.gregochr.liminal.session.Reply$*,org.gregochr.liminal.session.Persons,org.gregochr.liminal.session.Persons$*,org.gregochr.liminal.session.StoreRead,org.gregochr.liminal.session.StoreRead$*,org.gregochr.liminal.session.SavedSessions,org.gregochr.liminal.session.SavedSessions$*</pit.targetClasses>
+            </properties>
+        </profile>
         <!-- Every session class no other part names. -->
         <profile>
             <id>pit-session-rest</id>
             <properties>
-                <pit.excludedClasses>org.gregochr.liminal.session.Stopping,org.gregochr.liminal.session.Stopping$*,org.gregochr.liminal.session.Stops,org.gregochr.liminal.session.Stops$*,org.gregochr.liminal.session.StopRequest,org.gregochr.liminal.session.StopRequest$*,org.gregochr.liminal.session.StopOutcome,org.gregochr.liminal.session.StopOutcome$*,org.gregochr.liminal.session.Silence,org.gregochr.liminal.session.Silence$*,org.gregochr.liminal.session.Fade,org.gregochr.liminal.session.Fade$*,org.gregochr.liminal.session.Lights,org.gregochr.liminal.session.Lights$*,org.gregochr.liminal.session.Gap,org.gregochr.liminal.session.Gap$*,org.gregochr.liminal.session.SessionEngine,org.gregochr.liminal.session.SessionEngine$*,org.gregochr.liminal.session.Session,org.gregochr.liminal.session.Session$*,org.gregochr.liminal.session.Registry,org.gregochr.liminal.session.Registry$*,org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*,org.gregochr.liminal.session.SleepMusic,org.gregochr.liminal.session.SleepMusic$*,org.gregochr.liminal.session.SleepPlan,org.gregochr.liminal.session.SleepPlan$*,org.gregochr.liminal.session.EndActions,org.gregochr.liminal.session.EndActions$*,org.gregochr.liminal.session.Rooms,org.gregochr.liminal.session.Rooms$*</pit.excludedClasses>
+                <pit.excludedClasses>org.gregochr.liminal.session.Stopping,org.gregochr.liminal.session.Stopping$*,org.gregochr.liminal.session.Stops,org.gregochr.liminal.session.Stops$*,org.gregochr.liminal.session.StopRequest,org.gregochr.liminal.session.StopRequest$*,org.gregochr.liminal.session.StopOutcome,org.gregochr.liminal.session.StopOutcome$*,org.gregochr.liminal.session.Silence,org.gregochr.liminal.session.Silence$*,org.gregochr.liminal.session.Fade,org.gregochr.liminal.session.Fade$*,org.gregochr.liminal.session.Lights,org.gregochr.liminal.session.Lights$*,org.gregochr.liminal.session.Gap,org.gregochr.liminal.session.Gap$*,org.gregochr.liminal.session.SessionEngine,org.gregochr.liminal.session.SessionEngine$*,org.gregochr.liminal.session.Session,org.gregochr.liminal.session.Session$*,org.gregochr.liminal.session.Registry,org.gregochr.liminal.session.Registry$*,org.gregochr.liminal.session.WakeSeek,org.gregochr.liminal.session.WakeSeek$*,org.gregochr.liminal.session.WakeKeep,org.gregochr.liminal.session.WakeKeep$*,org.gregochr.liminal.session.WakeRuns,org.gregochr.liminal.session.WakeRuns$*,org.gregochr.liminal.session.WakeMusic,org.gregochr.liminal.session.WakeMusic$*,org.gregochr.liminal.session.WakeGoal,org.gregochr.liminal.session.WakeGoal$*,org.gregochr.liminal.session.WakePlan,org.gregochr.liminal.session.WakePlan$*,org.gregochr.liminal.session.WakePlans,org.gregochr.liminal.session.WakePlans$*,org.gregochr.liminal.session.SleepMusic,org.gregochr.liminal.session.SleepMusic$*,org.gregochr.liminal.session.SleepPlan,org.gregochr.liminal.session.SleepPlan$*,org.gregochr.liminal.session.EndActions,org.gregochr.liminal.session.EndActions$*,org.gregochr.liminal.session.Rooms,org.gregochr.liminal.session.Rooms$*,org.gregochr.liminal.session.SessionRunner,org.gregochr.liminal.session.SessionRunner$*,org.gregochr.liminal.session.Calls,org.gregochr.liminal.session.Calls$*,org.gregochr.liminal.session.Reply,org.gregochr.liminal.session.Reply$*,org.gregochr.liminal.session.Persons,org.gregochr.liminal.session.Persons$*,org.gregochr.liminal.session.StoreRead,org.gregochr.liminal.session.StoreRead$*,org.gregochr.liminal.session.SavedSessions,org.gregochr.liminal.session.SavedSessions$*</pit.excludedClasses>
             </properties>
         </profile>
     </profiles>

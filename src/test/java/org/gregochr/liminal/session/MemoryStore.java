@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** A store in memory, which keeps what a database would, and can be made to fail. */
+/** A store in memory, which keeps what a database would, and can be made to fail or, before it locks, to hang. */
 final class MemoryStore implements SessionStore {
 
     final Map<String, SavedSession> saved = new LinkedHashMap<>();
@@ -20,37 +20,47 @@ final class MemoryStore implements SessionStore {
     volatile Runnable before = () -> { };
 
     @Override
-    public synchronized boolean add(SavedSession session) {
+    public boolean add(SavedSession session) {
         check();
-        return saved.putIfAbsent(session.getSessionKey(), session.toBuilder().build()) == null;
+        synchronized (this) {
+            return saved.putIfAbsent(session.getSessionKey(), session.toBuilder().build()) == null;
+        }
     }
 
     @Override
-    public synchronized void update(SavedSession session) {
+    public void update(SavedSession session) {
         check();
-        saved.put(session.getSessionKey(), session.toBuilder().build());
+        synchronized (this) {
+            saved.put(session.getSessionKey(), session.toBuilder().build());
+        }
     }
 
     @Override
-    public synchronized boolean exists(String sessionKey) {
+    public boolean exists(String sessionKey) {
         check();
-        return saved.containsKey(sessionKey);
+        synchronized (this) {
+            return saved.containsKey(sessionKey);
+        }
     }
 
     @Override
-    public synchronized List<SavedSession> openOrEndedSince(Instant since) {
+    public List<SavedSession> openOrEndedSince(Instant since) {
         check();
-        List<SavedSession> found = new ArrayList<>(saved.values().stream()
-            .filter(session -> session.getEndedAt() == null || session.getEndedAt().isAfter(since))
-            .map(session -> session.toBuilder().build()).toList());
-        found.sort(Comparator.comparing(SavedSession::getStartedAt));
-        return found;
+        synchronized (this) {
+            List<SavedSession> found = new ArrayList<>(saved.values().stream()
+                .filter(session -> session.getEndedAt() == null || session.getEndedAt().isAfter(since))
+                .map(session -> session.toBuilder().build()).toList());
+            found.sort(Comparator.comparing(SavedSession::getStartedAt));
+            return found;
+        }
     }
 
     @Override
-    public synchronized void deleteEndedBefore(Instant cutOff) {
+    public void deleteEndedBefore(Instant cutOff) {
         check();
-        saved.values().removeIf(session -> session.getEndedAt() != null && session.getEndedAt().isBefore(cutOff));
+        synchronized (this) {
+            saved.values().removeIf(session -> session.getEndedAt() != null && session.getEndedAt().isBefore(cutOff));
+        }
     }
 
     synchronized SavedSession get(String sessionKey) {

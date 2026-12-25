@@ -67,7 +67,7 @@ abstract class SchedulingStoreContract {
     /** The statement that makes the database refuse any new row in a table. */
     abstract String refuseNewRows(String table);
 
-    private ConfigurableApplicationContext start(String database) {
+    ConfigurableApplicationContext start(String database) {
         List<String> args = new ArrayList<>(List.of("--server.port=0", "--liminal.timezone=UTC",
             "--spring.jpa.hibernate.ddl-auto=update", "--home-control.sonos-url=http://127.0.0.1:1",
             "--home-control.hue-url=http://127.0.0.1:1"));

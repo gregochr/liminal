@@ -22,13 +22,16 @@ public class OneOffs {
     private final AlarmTimes times;
     private final FiringLedger ledger;
     private final TransactionTemplate transactions;
+    private final StoreBound store;
 
     /** Makes it. */
-    public OneOffs(AlarmRepository alarms, AlarmTimes times, FiringLedger ledger, PlatformTransactionManager manager) {
+    public OneOffs(AlarmRepository alarms, AlarmTimes times, FiringLedger ledger, PlatformTransactionManager manager,
+            StoreBound store) {
         this.alarms = alarms;
         this.times = times;
         this.ledger = ledger;
         this.transactions = new TransactionTemplate(manager);
+        this.store = store;
     }
 
     /**
@@ -39,11 +42,11 @@ public class OneOffs {
     boolean retire(long alarmId, Instant due) {
         try {
             LocalDateTime rang = LocalDateTime.ofInstant(due, times.zone());
-            transactions.executeWithoutResult(status -> alarms.findById(alarmId)
+            store.run(() -> transactions.executeWithoutResult(status -> alarms.findById(alarmId)
                 .filter(alarm -> alarm.getAlarmType() == AlarmType.ONE_OFF)
                 .filter(alarm -> !times.oneOffDue(alarm).isAfter(due))
                 .ifPresent(alarm -> alarms.disableIfOfType(alarm.getId(), AlarmType.ONE_OFF,
-                    rang.toLocalDate(), rang.toLocalTime())));
+                    rang.toLocalDate(), rang.toLocalTime()))));
             ledger.paid(alarmId);
             return true;
         } catch (RuntimeException e) {
