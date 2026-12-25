@@ -262,9 +262,9 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 - **Consumer pacts** (`HueServicePactTest`, `SonosServicePactTest`) write `pacts/external`, which home-control verifies.
 - Measured 2026-12-25, all passing: 2243 unit, 70 integration and 378 frontend tests (Vitest).
 - **Coverage gate**: see "Coverage thresholds" below. **Raise the gates, never lower them.**
-- **Mutation testing** — PIT runs on every PR and weekly, in two scopes: `org.gregochr.liminal.service`
-  with the default mutators and a **mutation threshold of 70**, and
-  `org.gregochr.liminal.homecontrol` and `.session` with the STRONGER mutators and a threshold of 85.
+- **Mutation testing** — PIT runs on every PR and weekly: `org.gregochr.liminal.service`
+  with the default mutators and a **mutation threshold of 70**, and `org.gregochr.liminal.homecontrol` and each part
+  of `.session` with the STRONGER mutators and a threshold of 85. See "PIT scope".
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
@@ -279,7 +279,7 @@ A controller test that calls the method directly is not an API test: the JSON th
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
 | `jacoco-maven-plugin` | Coverage report + 80% line/branch gate on `verify` |
-| `pitest-maven` | Mutation testing: the service layer, and `homecontrol` and `session` under `-Ppit-homecontrol` |
+| `pitest-maven` | Mutation testing: the service layer; `homecontrol` under `-Ppit-homecontrol`; `session` in parts under `-Ppit-session` |
 
 ### Test dependencies
 | Dependency | Scope | Purpose |
@@ -336,15 +336,17 @@ job and fails below the thresholds in `frontend/vitest.config.js`, which every f
 branches 90, functions 85, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
-Two scopes, one run each, so that neither score can hide the other's. Thresholds are in `pom.xml` and are ratcheted
-up, never down.
+One run a scope, so that no score can hide another's. The session engine is cut into parts because one run outlasts the
+job's 45-minute limit; `PitPartsTest` fails the build if a class is in no part or in two, or no job runs a part.
+Thresholds are in `pom.xml` and are ratcheted up, never down.
 
 | Scope | Mutators | Threshold | Command |
 |---|---|---|---|
 | `service.*` | DEFAULTS | 70 | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` |
-| `homecontrol.*`, `session.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
+| `homecontrol.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
+| `session.*`, in eight parts | STRONGER | 85 for each part | the same with `-Ppit-session,pit-session-<part>`: `stop`, `fade`, `engine`, `seek`, `keep`, `sleep`, `run`, `rest` |
 
-Both run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
+All run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
 `pact` and left out of PIT, which must never rewrite the committed pact files.
 
 Expand to controllers once service coverage is solid.
@@ -353,7 +355,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, both scopes; SonarCloud scan and quality gate, with both coverage reports |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope, behind a job that warms their Maven cache; SonarCloud scan and quality gate, with both coverage reports |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly, and on PRs that change it, `pom.xml` or the npm manifests | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |

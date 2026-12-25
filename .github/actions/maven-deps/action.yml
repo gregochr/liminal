@@ -13,11 +13,11 @@ outputs:
 runs:
   using: composite
   steps:
-    # The poms, the wrapper, the committed local repository and this file: a change to any of them warms it again.
+    # The pom, the wrapper and this file: a change to any of them warms it again.
     - id: key
       shell: bash
       env:
-        HASH: ${{ hashFiles('pom.xml', '.mvn/**', 'local-repo/**', '.github/actions/maven-deps/action.yml') }}
+        HASH: ${{ hashFiles('pom.xml', '.mvn/**', '.github/actions/maven-deps/action.yml') }}
       run: echo "key=maven-pit-${RUNNER_OS}-${HASH}" >> "$GITHUB_OUTPUT"
 
     - id: m2
