@@ -23,7 +23,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
 
         finishes(() -> firing.run(due(false)));
 
-        rangForItsOwner();
+        assertRangForItsOwner();
         assertThat(ledger.inFlight(1)).isFalse();
     }
 
@@ -37,7 +37,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
             locks.lock(1).unlock();
         }
 
-        rangForItsOwner();
+        assertRangForItsOwner();
         assertThat(ledger.owed(1)).contains(DUE);
         assertThat(ledger.inFlight(1)).isFalse();
     }
@@ -49,7 +49,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
 
         finishes(() -> firing.run(due(true)));
 
-        rangForItsOwner();
+        assertRangForItsOwner();
     }
 
     @Test
@@ -61,7 +61,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
         assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
 
-        rangForItsOwner();
+        assertRangForItsOwner();
         hung.countDown();
         job.get(5, TimeUnit.SECONDS);
     }

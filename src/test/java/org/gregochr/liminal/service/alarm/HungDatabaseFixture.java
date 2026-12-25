@@ -89,7 +89,7 @@ abstract class HungDatabaseFixture {
         started(work).get(5, TimeUnit.SECONDS);
     }
 
-    void rangForItsOwner() {
+    void assertRangForItsOwner() {
         assertThat(engine.firings).singleElement().satisfies(fired -> assertThat(fired.userId()).isEqualTo(4));
     }
 }
