@@ -41,6 +41,8 @@ jobs:
             profile: '-Ppit-session,pit-session-wake'
           - scope: session-sleep
             profile: '-Ppit-session,pit-session-sleep'
+          - scope: session-run
+            profile: '-Ppit-session,pit-session-run'
           - scope: session-rest
             profile: '-Ppit-session,pit-session-rest'
     env:
