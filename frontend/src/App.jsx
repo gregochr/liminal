@@ -38,7 +38,7 @@ function withAlarm(list, saved) {
 
 // Changes when an alarm starts or stops ringing, moves on, or is snoozed.
 function alarmKey({ wakes, snoozes }) {
-  return [...wakes.map(w => `${w.alarmId}:${w.phase}`), ...snoozes.map(s => `${s.alarmId}:snoozed`)].sort().join(',');
+  return [...wakes.map(w => `${w.alarmId}:${w.phase}`), ...snoozes.map(s => `${s.alarmId}:snoozed`)].sort((a, b) => a.localeCompare(b)).join(',');
 }
 
 // Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
