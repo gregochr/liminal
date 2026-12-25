@@ -96,6 +96,11 @@ public class SessionEngineAdapter implements Engine {
     }
 
     @Override
+    public List<String> unstopped(long userId) {
+        return engine.unstopped(userId);
+    }
+
+    @Override
     public void resume() {
         engine.resume();
     }

@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -73,9 +74,13 @@ public class StateAssembler {
      */
     public LiveState build(long userId, LiveState previous) {
         LiveState last = previous == null ? new LiveState(null, List.of(), List.of(), List.of()) : previous;
-        Stored stored = stored(userId, last);
+        // What the engine says is never taken from last time.
+        Stored stored = stored(userId, new LiveState(null, List.of(), last.snoozes(), last.banners().stream()
+            .filter(banner -> banner.kind() != BannerKind.STOP_FAILED).toList()));
         List<EngineSession> sessions = engine.sessions(userId);
-        return new LiveState(sleep(sessions), wakes(sessions), stored.snoozes(), stored.banners());
+        List<LiveState.Banner> wrong = new ArrayList<>(banners.stopFailed(engine.unstopped(userId)));
+        wrong.addAll(stored.banners());
+        return new LiveState(sleep(sessions), wakes(sessions), stored.snoozes(), wrong);
     }
 
     /** What is stored may have changed: a read that is on its way, or done and not yet used, is out of date. */

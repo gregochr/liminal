@@ -38,8 +38,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a random value of at least 32 bytes}
       # sonos-service and hue-service run on this box's own network; the app reaches them at its own network's
       # gateway. LIMINAL_SUBNET and LIMINAL_GATEWAY go in .env, never in the repository.
-      HOME_CONTROL_SONOS_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be set to the gateway of LIMINAL_SUBNET}:8781
-      HOME_CONTROL_HUE_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be set to the gateway of LIMINAL_SUBNET}:8782
+      HOME_CONTROL_SONOS_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be the gateway of LIMINAL_SUBNET}:8781
+      HOME_CONTROL_HUE_URL: http://${LIMINAL_GATEWAY:?LIMINAL_GATEWAY must be the gateway of LIMINAL_SUBNET}:8782
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
 

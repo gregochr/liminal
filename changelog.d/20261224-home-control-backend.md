@@ -26,3 +26,7 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
   alarm moved as it falls due does not ring at its old time, and saving an alarm again keeps a firing that is due.
 - **A database that is down**: switching off or deleting a ringing alarm still stops it, and alerts go to the devices
   last known. A Stop counts only for the alarm's owner.
+- **A Stop that gives up** is also shown on the screens, as a `STOP_FAILED` banner naming the room or light, until a
+  stop of it lands; a later press tries its lights again even once the session is over.
+- **What a person is told**: a failure to play is a plain sentence, a session cut short says when it really ended, and
+  a refused alarm field says what to choose. Spring makes no default user.

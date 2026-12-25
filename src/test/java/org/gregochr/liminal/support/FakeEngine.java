@@ -29,6 +29,7 @@ public class FakeEngine implements Engine {
     public final List<String> calls = new CopyOnWriteArrayList<>();
     public final List<SleepOrder> sleeps = new ArrayList<>();
     public final Map<Long, List<EngineSession>> sessions = new ConcurrentHashMap<>();
+    public final Map<Long, List<String>> unstopped = new ConcurrentHashMap<>();
     public volatile boolean settleAtOnce = true;
     public volatile CompletableFuture<StopOutcome> outcome = CompletableFuture.completedFuture(StopOutcome.QUIET);
     /** What the next stops say, before {@link #outcome} is said again. */
@@ -82,6 +83,11 @@ public class FakeEngine implements Engine {
     public List<EngineSession> sessions(long userId) {
         fail();
         return sessions.getOrDefault(userId, List.of());
+    }
+
+    @Override
+    public List<String> unstopped(long userId) {
+        return unstopped.getOrDefault(userId, List.of());
     }
 
     @Override

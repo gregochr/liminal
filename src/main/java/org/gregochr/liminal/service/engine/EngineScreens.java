@@ -25,7 +25,8 @@ public class EngineScreens implements SessionObserver {
     }
 
     @Override
-    public void failed(SessionView view, String reason) {
+    public void failed(SessionView view, String code) {
+        String reason = FailureSentences.of(code);
         if (view.id().kind() == SessionKind.SLEEP) {
             news.sleepFailed(view.userId(), reason);
         } else {

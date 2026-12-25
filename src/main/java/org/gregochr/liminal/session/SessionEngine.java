@@ -174,10 +174,12 @@ public final class SessionEngine {
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
             boolean running = session.state().running();
+            // Lights a stop gave up on are tried again, though the session is over.
+            boolean lights = running || session.unstopped().stream().anyMatch(name -> name.startsWith("hue:"));
             // In memory before anything is sent, and saved after, so that a slow database delays no call.
             session.pressed(now);
-            session.remember(record -> record.setStopLights(running));
-            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, running, Set.of());
+            session.remember(record -> record.setStopLights(lights));
+            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights, Set.of());
         }
         return request.outcome(!found.isEmpty());
     }
@@ -359,6 +361,18 @@ public final class SessionEngine {
         registry.forget(context.ports().now());
         return registry.all().stream().filter(session -> session.plan().userId() == userId)
             .flatMap(session -> session.shown().stream()).toList();
+    }
+
+    /**
+     * What a stop gave up on for a user and has not since stopped: {@code sonos:<room>} and {@code hue:<path>}.
+     *
+     * @param userId the user
+     * @return them
+     */
+    public synchronized List<String> unstopped(long userId) {
+        registry.forget(context.ports().now());
+        return registry.all().stream().filter(session -> session.plan().userId() == userId)
+            .flatMap(session -> session.unstopped().stream()).distinct().sorted().toList();
     }
 
     /** Ends every session without sending or saving anything more. */
