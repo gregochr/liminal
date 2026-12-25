@@ -207,10 +207,10 @@ class WakeLossTest extends EngineFixture {
                 silence();
             }
         };
-        startWake(wake(BOTH, List.of(), 10, 40, 20));
+        // Plays go out every 20 s: the one at 580 still has time left when the deadline passes at 590.
+        engine.startWake(wake(BOTH, List.of(), 10, 40, 20), NOW.plusSeconds(590));
         seconds(595);
         sonos.after = line -> { };
-        seconds(10);
         sonos.room("lounge").playback = "PLAYING";
         minutes(1);
 
