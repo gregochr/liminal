@@ -192,4 +192,10 @@ class UserServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("User not found");
     }
+
+    @Test
+    void register_refusesANameThatBeginsWithACharacterThatCannotBeKept() {
+        assertThatThrownBy(() -> service.register("\0alice", "Alice", "pass"))
+                .isInstanceOf(FieldsException.class);
+    }
 }

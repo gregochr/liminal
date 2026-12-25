@@ -118,6 +118,7 @@ class AlarmFiringTest extends AlarmFiringFixture {
         firing.run(snoozeDue());
 
         assertThat(engine.firings).isEmpty();
+        verifyNoInteractions(notifications);
     }
 
     @Test

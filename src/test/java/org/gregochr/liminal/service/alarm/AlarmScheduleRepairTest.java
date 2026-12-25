@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.alarm;
 
+import java.time.Instant;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
@@ -16,6 +17,7 @@ import java.time.LocalTime;
 import java.util.Date;
 import java.util.List;
 
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -84,5 +86,22 @@ class AlarmScheduleRepairTest {
         schedule.repair(alarm);
 
         rebuilt(1);
+    }
+
+    @Test
+    void aSnoozeThatIsWaitingAsItShouldIsLeftAlone() throws SchedulerException {
+        JobDetail snooze = Jobs.job(Jobs.snoozeJob(1), 1, 4, true, "");
+        Trigger waiting = TriggerBuilder.newTrigger().withIdentity(Jobs.snoozeTrigger(1)).startAt(new Date(0))
+            .build();
+        when(quartz.getJobDetail(Jobs.snoozeJob(1))).thenReturn(snooze);
+        when(quartz.getTrigger(Jobs.snoozeTrigger(1))).thenReturn(waiting);
+        when(quartz.getTriggerState(Jobs.snoozeTrigger(1))).thenReturn(Trigger.TriggerState.NORMAL);
+
+        schedule.repairSnooze(alarm, Instant.EPOCH);
+
+        verify(quartz).getJobDetail(Jobs.snoozeJob(1));
+        verify(quartz).getTrigger(Jobs.snoozeTrigger(1));
+        verify(quartz).getTriggerState(Jobs.snoozeTrigger(1));
+        verifyNoMoreInteractions(quartz);
     }
 }
