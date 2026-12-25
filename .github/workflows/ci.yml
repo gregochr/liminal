@@ -147,7 +147,8 @@ jobs:
           echo "This check reports success so branch protection is satisfied."
 
   # ── Maven cache for the PIT and SonarCloud jobs ────────────────────────────────────────────
-  # One job downloads what the mutation and SonarCloud jobs need and saves it; they only restore it. See the action for why.
+  # One job downloads what the mutation and SonarCloud jobs need and saves it; they only restore it. See the action
+  # for why.
   deps:
     needs: changes
     name: Maven dependencies (warm cache)
