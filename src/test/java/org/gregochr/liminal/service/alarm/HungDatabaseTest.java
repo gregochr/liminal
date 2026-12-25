@@ -34,7 +34,9 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -60,6 +62,7 @@ class HungDatabaseTest {
     private final CountDownLatch hung = new CountDownLatch(1);
     private final CountDownLatch reached = new CountDownLatch(1);
     private final List<Long> told = new ArrayList<>();
+    private final NotificationService notifications = mock(NotificationService.class);
     private AlarmFiring firing;
     private AlarmService service;
 
@@ -78,8 +81,7 @@ class HungDatabaseTest {
     private AlarmFiring firing(StoreBound store, FakeEngine to) {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, store);
-        return new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, to,
-            mock(NotificationService.class), clock, store);
+        return new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, to, notifications, clock, store);
     }
 
     private static Alarm alarm(AlarmType type) {
@@ -87,9 +89,13 @@ class HungDatabaseTest {
             .days(List.of(DayOfWeek.values())).date(DISABLED_ON).wakeTime(DISABLED_AT).enabled(true).build();
     }
 
-    private <T> T never(T then) throws InterruptedException {
+    private <T> T held(T then) {
         reached.countDown();
-        hung.await();
+        try {
+            hung.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
         return then;
     }
 
@@ -111,7 +117,7 @@ class HungDatabaseTest {
 
     @Test
     void anAlarmWhoseReadHangsRingsForTheUserKeptInItsJob() throws Exception {
-        when(alarms.findById(1L)).thenAnswer(call -> never(Optional.empty()));
+        when(alarms.findById(1L)).thenAnswer(call -> held(Optional.empty()));
 
         finishes(() -> firing.run(due(false)));
 
@@ -132,22 +138,25 @@ class HungDatabaseTest {
         rangForItsOwner();
         assertThat(ledger.owed(1)).contains(DUE);
         assertThat(ledger.inFlight(1)).isFalse();
+        verifyNoInteractions(notifications);
     }
 
     @Test
     void aSnoozeThatCannotBeLookedUpInTimeRings() throws Exception {
-        when(schedule.snoozeStands(1, "mark")).thenAnswer(call -> never(false));
+        when(schedule.snoozeStands(1, "mark")).thenAnswer(call -> held(false));
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
 
         finishes(() -> firing.run(due(true)));
 
         rangForItsOwner();
+        // It is the snooze ringing: there is none waiting for it to replace.
+        verify(schedule, never()).snoozeMark(1);
     }
 
     @Test
     void theEngineIsHandedAFiringBeforeTheWaitingSnoozeIsLookedFor() throws Exception {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
-        when(schedule.snoozeMark(1)).thenAnswer(call -> never(Optional.empty()));
+        when(schedule.snoozeMark(1)).thenAnswer(call -> held(Optional.empty()));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
 
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
@@ -166,13 +175,14 @@ class HungDatabaseTest {
         firing.run(due(false));
 
         verify(schedule).cancelSnooze(1, "waiting");
+        verifyNoInteractions(notifications);
     }
 
     @Test
     void aOneOffWhoseSwitchingOffHangsIsOwed() throws Exception {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.ONE_OFF)));
         when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT))
-            .thenAnswer(call -> never(0));
+            .thenAnswer(call -> held(0));
 
         finishes(() -> firing.run(due(false)));
 
@@ -183,7 +193,7 @@ class HungDatabaseTest {
     @Test
     void aStopWhileTheDatabaseHangsAnswersWithWhatTheEngineSaid() throws Exception {
         engine.sessions.put(4L, List.of(FakeEngine.wake(1, SessionPhase.values()[0])));
-        when(alarms.markStopped(1L, 4L, NOW)).thenAnswer(call -> never(1));
+        when(alarms.markStopped(1L, 4L, NOW)).thenAnswer(call -> held(1));
         List<StopOutcome> answered = new ArrayList<>();
 
         finishes(() -> answered.add(service.stop(4, 1).join()));
@@ -209,7 +219,7 @@ class HungDatabaseTest {
 
     @Test
     void anAlarmStoppedWhileItsReadHangsAndBeforeTheEngineHadItDoesNotRing() throws Exception {
-        when(alarms.findById(1L)).thenAnswer(call -> never(Optional.of(alarm(AlarmType.RECURRING))));
+        when(alarms.findById(1L)).thenAnswer(call -> held(Optional.of(alarm(AlarmType.RECURRING))));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
         assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
@@ -220,6 +230,7 @@ class HungDatabaseTest {
 
         assertThat(engine.firings).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake 1");
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -249,9 +260,28 @@ class HungDatabaseTest {
     }
 
     private void refusedInTime(Runnable asked) throws Exception {
-        when(alarms.findByIdAndUserId(1L, 4L)).thenAnswer(call -> never(Optional.empty()));
+        when(alarms.findByIdAndUserId(1L, 4L)).thenAnswer(call -> held(Optional.empty()));
 
         finishes(() -> assertThatThrownBy(asked::run).isInstanceOf(QueryTimeoutException.class));
+    }
+
+    @Test
+    void aThreadInterruptedAsItWaitsForTheStoreOrALockStaysInterrupted() {
+        for (Runnable wait : List.<Runnable>of(() -> bound.get(() -> held("")), () -> locks.run(1, () -> { }))) {
+            Thread.currentThread().interrupt();
+
+            assertThatThrownBy(wait::run).isInstanceOf(QueryTimeoutException.class);
+            assertThat(Thread.interrupted()).isTrue();
+        }
+    }
+
+    @Test
+    void anAlarmIsInFlightOnlyForItself() {
+        ledger.began(4, 1);
+
+        assertThat(ledger.inFlight(2)).isFalse();
+        assertThat(ledger.inFlight(1)).isTrue();
+        assertThat(ledger.inFlight(5, 1)).isFalse();
     }
 
     @Test
