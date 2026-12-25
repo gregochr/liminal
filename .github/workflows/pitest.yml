@@ -1,6 +1,6 @@
 name: PIT Mutation Testing
 
-# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same two scopes with the
+# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same scopes with the
 # same thresholds (pom.xml).
 #
 # PIT once ran on pull requests with `continue-on-error: true`, which added minutes and could not fail. It now fails
@@ -31,6 +31,18 @@ jobs:
             profile: ''
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
+          - scope: session-stop
+            profile: '-Ppit-session,pit-session-stop'
+          - scope: session-fade
+            profile: '-Ppit-session,pit-session-fade'
+          - scope: session-engine
+            profile: '-Ppit-session,pit-session-engine'
+          - scope: session-wake
+            profile: '-Ppit-session,pit-session-wake'
+          - scope: session-sleep
+            profile: '-Ppit-session,pit-session-sleep'
+          - scope: session-rest
+            profile: '-Ppit-session,pit-session-rest'
     env:
       PROFILE: ${{ matrix.profile }}
 
@@ -44,8 +56,8 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      # Two scopes, both from pom.xml: the service layer, where the ramp arithmetic, fade curves and scheduling live,
-      # and the home-control clients.
+      # The scopes are pom.xml's: the service layer, where the ramp arithmetic, fade curves and scheduling live, the
+      # home-control clients, and the session engine in parts.
       - name: Run PIT
         id: pit
         run: |
