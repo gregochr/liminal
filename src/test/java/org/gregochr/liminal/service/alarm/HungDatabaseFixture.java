@@ -4,7 +4,6 @@ import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.User;
 import org.gregochr.liminal.repository.AlarmRepository;
-import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.gregochr.liminal.support.FakeEngine;
 import org.junit.jupiter.api.AfterEach;
@@ -18,7 +17,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -49,15 +47,11 @@ abstract class HungDatabaseFixture {
     final StoreBound bound = new StoreBound(TestBounds.THREADS, SHORT);
     final CountDownLatch hung = new CountDownLatch(1);
     final CountDownLatch reached = new CountDownLatch(1);
-    final List<Long> told = new ArrayList<>();
     AlarmFiring firing;
-    AlarmService service;
 
     @BeforeEach
     void setUp() {
         firing = firing(bound, engine);
-        service = new AlarmService(alarms, mock(UserRepository.class), schedule, mock(AlarmRules.class), locks,
-            engine, ledger, told::add, clock, manager, bound);
     }
 
     @AfterEach

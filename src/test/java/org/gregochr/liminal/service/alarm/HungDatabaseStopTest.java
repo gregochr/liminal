@@ -1,10 +1,12 @@
 package org.gregochr.liminal.service.alarm;
 
 import org.gregochr.liminal.model.AlarmType;
+import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.ConflictException;
 import org.gregochr.liminal.service.engine.SessionPhase;
 import org.gregochr.liminal.session.StopOutcome;
 import org.gregochr.liminal.support.FakeEngine;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 
@@ -16,11 +18,21 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** A stop or a snooze while the database hangs. */
 class HungDatabaseStopTest extends HungDatabaseFixture {
+
+    private final List<Long> told = new ArrayList<>();
+    private AlarmService service;
+
+    @BeforeEach
+    void makeService() {
+        service = new AlarmService(alarms, mock(UserRepository.class), schedule, mock(AlarmRules.class), locks,
+            engine, ledger, told::add, clock, manager, bound);
+    }
 
     @Test
     void aStopWhileTheDatabaseHangsAnswersWithWhatTheEngineSaid() throws Exception {
