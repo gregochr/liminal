@@ -43,7 +43,7 @@ class LateStopTest extends EngineFixture {
         }
         minutes(minutesLater);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(1);
 
         // The second room of the group may be sent one too: the state still shows it playing just after the first.
@@ -106,7 +106,7 @@ class LateStopTest extends EngineFixture {
 
         engine.resume();
         minutes(1);
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(1);
 
         assertThat(sonos.sent).noneMatch(line -> line.contains("/study/"));

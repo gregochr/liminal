@@ -17,9 +17,9 @@ import java.net.URI;
 @Setter
 public class HomeControlProperties {
 
-    /** sonos-service's base URL. */
-    private URI sonosUrl = URI.create("http://127.0.0.1:8781");
+    /** sonos-service's base URL. No default here: application.yml has one, and prod must not have any. */
+    private URI sonosUrl;
 
     /** hue-service's base URL. */
-    private URI hueUrl = URI.create("http://127.0.0.1:8782");
+    private URI hueUrl;
 }

@@ -145,10 +145,10 @@ class PartsTest extends Bench {
         session.unapplied().put(LAMP, 30);
         session.keep(org.gregochr.liminal.model.SavedSession::getLanded,
             org.gregochr.liminal.model.SavedSession::setLanded, LAMP, true);
-        session.couldNotStop("LIVE", "the music");
+        session.couldNotStop("LIVE", "the music", "lounge");
 
         session.pressed(NOW.plusSeconds(5), false);
-        session.couldNotStop("LIVE", "the music");
+        session.couldNotStop("LIVE", "the music", "lounge");
         sim.runNow();
 
         assertThat(session.unapplied()).isEmpty();
@@ -206,6 +206,8 @@ class PartsTest extends Bench {
 
     @Test
     void aStopWithoutASessionSaysSo() {
+        engine.resume();
+
         assertThat(engine.stopSleep(USER).join()).isEqualTo(StopOutcome.NO_SESSION);
     }
 

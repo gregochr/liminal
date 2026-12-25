@@ -136,7 +136,7 @@ class LaterPressTest extends EngineFixture {
         minutes(2);
         hue.sent.clear();
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(10);
 
         assertThat(hue.sent).contains("DELETE /v1/rooms/lamps/ramp");

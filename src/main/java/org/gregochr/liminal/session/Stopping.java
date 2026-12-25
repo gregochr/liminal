@@ -99,7 +99,7 @@ final class Stopping {
     private void gaveUp(String name, Consumer<StopOutcome> heard) {
         session.change(now -> now.with(now.stops().trying(name).done(name)));
         session.couldNotStop("FAILED", name.startsWith("sonos:") ? "the music"
-            : "the lights in " + HueGroup.parse(name.substring("hue:".length())).key());
+            : "the lights in " + HueGroup.parse(name.substring("hue:".length())).key(), name);
         heard.accept(StopOutcome.COULD_NOT_STOP);
     }
 
@@ -107,6 +107,9 @@ final class Stopping {
     private void record(String name, StopOutcome outcome) {
         if (session.quiet().stopped()) {
             return;
+        }
+        if (outcome != StopOutcome.COULD_NOT_STOP) {
+            session.quietened(name);
         }
         Stops.Reason reason = session.state().stops().working().get(name);
         boolean dealt = outcome != StopOutcome.COULD_NOT_STOP;
@@ -152,7 +155,7 @@ final class Stopping {
             }
             since = starting(why.newer()) ? calls.tick() : since;
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop(mode.name(), "the music");
+                session.couldNotStop(mode.name(), "the music", name);
                 return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);
@@ -287,7 +290,7 @@ final class Stopping {
                 break;
             }
             if (calls.since(since).compareTo(LIMIT) >= 0) {
-                session.couldNotStop(Mode.LIVE.name(), "the lights in " + group.key());
+                session.couldNotStop(Mode.LIVE.name(), "the lights in " + group.key(), name);
                 return StopOutcome.COULD_NOT_STOP;
             }
             calls.await(session.quiet(), AGAIN);

@@ -24,6 +24,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -60,7 +61,8 @@ public class Alarm {
     @Column(nullable = false)
     private AlarmType alarmType;
 
-    @ElementCollection
+    // Eager: with open-in-view off, a lazy list cannot be written out in a response or read by a Quartz job.
+    @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "alarm_days", joinColumns = @JoinColumn(name = "alarm_id"))
     @Column(name = "day_of_week")
     @Enumerated(EnumType.STRING)
@@ -68,31 +70,42 @@ public class Alarm {
 
     private LocalDate date;
 
-    @NotNull
+    @NotNull(message = "Choose a time.")
     @Column(nullable = false)
     private LocalTime wakeTime;
 
     // Bounds, not decoration. targetVolume had no ceiling, and this is a speaker beside
     // someone's bed — "100" is the loudest the hardware should ever be asked for, and a
     // request for 10000 is a safety question rather than a data-quality one.
-    @NotNull
-    @Min(0) @Max(100)
+    @NotNull(message = "Choose a starting volume.")
+    @Min(value = 0, message = "Choose a starting volume from 0 to 100.")
+    @Max(value = 100, message = "Choose a starting volume from 0 to 100.")
     @Column(nullable = false)
     private Integer startVolume;
 
-    @NotNull
-    @Min(0) @Max(100)
+    @NotNull(message = "Choose a volume to wake to.")
+    @Min(value = 0, message = "Choose a volume to wake to from 0 to 100.")
+    @Max(value = 100, message = "Choose a volume to wake to from 0 to 100.")
     @Column(nullable = false)
     private Integer targetVolume;
 
     // 1..240. Zero would divide by zero in the ramp arithmetic; the UI offers 5..60, so this
     // is deliberately wider than the UI rather than a mirror of it.
-    @NotNull
-    @Min(1) @Max(240)
+    @NotNull(message = "Choose how long the music takes to rise.")
+    @Min(value = 1, message = "Choose how long the music takes to rise from 1 to 240 minutes.")
+    @Max(value = 240, message = "Choose how long the music takes to rise from 1 to 240 minutes.")
     @Column(nullable = false)
     private Integer rampDurationMinutes;
 
     @Column(nullable = false)
     @Builder.Default
     private Boolean enabled = true;
+
+    /**
+     * When it was last stopped, so that a firing that had fallen due by then does not ring after a restart. Written
+     * only by its own query, so that saving an edit never takes it back.
+     */
+    @JsonIgnore
+    @Column(updatable = false)
+    private Instant stoppedAt;
 }

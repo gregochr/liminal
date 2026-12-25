@@ -150,6 +150,7 @@ class SleepMusicTest extends EngineFixture {
 
     @Test
     void aSessionWithNothingLeftIsDroppedAndCannotBeStopped() {
+        engine.resume();
         startSleep(sleep(ONE, List.of()));
         seconds(10);
         startSleep(theirs(ONE));
@@ -162,6 +163,7 @@ class SleepMusicTest extends EngineFixture {
 
     @Test
     void aSessionOverForAnHourIsForgottenWhenTheNextIsStarted() {
+        engine.resume();
         startSleep(sleep(ONE, List.of()));
         minutes(100);
         assertThat(engine.sessions(USER)).isEmpty();

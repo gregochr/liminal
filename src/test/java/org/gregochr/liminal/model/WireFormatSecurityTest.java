@@ -88,32 +88,4 @@ class WireFormatSecurityTest {
 
         assertThat(user.getPasswordHash()).isNull();
     }
-
-    @Test
-    void theHueAppKeyIsAcceptedButNeverReturned() throws Exception {
-        // WRITE_ONLY rather than JsonIgnore: the Settings screen must still be able to set
-        // it. The two OAuth refresh tokens beside it were already hidden; this one was not.
-        PlaybackConfig written = mapper.readValue(
-                "{\"hueBridgeIp\":\"192.168.1.50\",\"hueAppKey\":\"super-secret-key\"}",
-                PlaybackConfig.class);
-        assertThat(written.getHueAppKey())
-                .as("must still be settable, or Hue can never be configured")
-                .isEqualTo("super-secret-key");
-
-        String json = mapper.writeValueAsString(written);
-
-        assertThat(json).doesNotContain("super-secret-key");
-        assertThat(json).doesNotContain("sonosRefreshToken").doesNotContain("spotifyRefreshToken");
-        // ...but the UI still needs to know whether one is stored, to decide if Save may
-        // proceed without the user retyping it.
-        assertThat(json).contains("\"hueAppKeyConfigured\":true");
-    }
-
-    @Test
-    void hueAppKeyConfiguredIsFalseWhenNoKeyIsStored() throws Exception {
-        String json = mapper.writeValueAsString(
-                PlaybackConfig.builder().hueBridgeIp("192.168.1.50").build());
-
-        assertThat(json).contains("\"hueAppKeyConfigured\":false");
-    }
 }

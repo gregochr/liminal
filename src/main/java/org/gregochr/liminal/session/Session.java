@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
@@ -31,8 +32,11 @@ final class Session {
     private final Outbox news;
     private final Saver saver;
     private final StopSignal halt = new StopSignal();
+    private final CompletableFuture<Fired> kept = new CompletableFuture<>();
     private final StopSignal quiet = new StopSignal();
     private final Set<String> notStopped = ConcurrentHashMap.newKeySet();
+    /** What a stop gave up on, as the state names it, until a stop of it lands. */
+    private final Set<String> unstopped = ConcurrentHashMap.newKeySet();
     private final List<Session> predecessors = new CopyOnWriteArrayList<>();
     private final Set<StopSignal> overdue = ConcurrentHashMap.newKeySet();
     private final Set<String> told = ConcurrentHashMap.newKeySet();
@@ -113,6 +117,9 @@ final class Session {
     void pressed(Instant when, boolean lights) {
         boolean again = state.get().stopped();
         unapplied.clear();
+        if (!persisted) {
+            kept.complete(Fired.CANCELLED);
+        }
         notStopped.clear();
         synchronized (saved) {
             saved.setStoppedAt(when);
@@ -228,7 +235,15 @@ final class Session {
         drop();
     }
 
+    /** Completes once it is known what became of its first save; never, if the app shuts down first. */
+    CompletableFuture<Fired> kept() {
+        return kept;
+    }
+
     void drop() {
+        if (!abandoned) {
+            kept.complete(Fired.CANCELLED);
+        }
         change(SessionState::drop);
         quiet.stop();
         halt.stop();
@@ -245,11 +260,15 @@ final class Session {
     /**
      * An alert about the music, after a wait: a newer session may meanwhile have taken every room, leaving this one
      * only its lights, and then there is nothing of its music to tell of.
+     *
+     * @return whether it still had music to tell of
      */
-    void alertMusic(String title, String body) {
-        if (!roomsHeld().isEmpty()) {
+    boolean alertMusic(String title, String body) {
+        boolean has = !roomsHeld().isEmpty();
+        if (has) {
             alert(title, body);
         }
+        return has;
     }
 
     /** An alert about one room or light, after a wait: none if a newer session has taken it meanwhile. */
@@ -259,13 +278,28 @@ final class Session {
         }
     }
 
-    /** Tells the user, once, that something could not be stopped, however many find that. */
-    /** Says that something could not be quietened, once for each press and each reason. */
-    void couldNotStop(String reason, String what) {
+    /** Says that something could not be quietened: to the screens, and once for each press and reason by push. */
+    void couldNotStop(String reason, String what, String target) {
+        if (unstopped.add(target)) {
+            tell(screens -> screens.progress(view.get()));
+        }
         if (notStopped.add(reason + what)) {
             context.alert(plan.userId(), "Could not stop",
                 "liminal could not stop " + what + ". Please check it.");
         }
+    }
+
+    /** A stop of this room or light has since landed, or there is no longer anything of ours to stop there. */
+    void quietened(String target) {
+        if (unstopped.remove(target)) {
+            tell(screens -> screens.progress(view.get()));
+        }
+    }
+
+    /** The rooms and lights still held that a stop gave up on. */
+    List<String> unstopped() {
+        SessionState now = state.get();
+        return now.dropped() ? List.of() : unstopped.stream().filter(now::owns).toList();
     }
 
     /** An alert that several parts would raise: the user hears it once. */
@@ -277,6 +311,35 @@ final class Session {
 
     SessionView view() {
         return view.get();
+    }
+
+    /** How the screens show it, or empty if there is nothing of it to show: nothing is left that a stop would do. */
+    Optional<Shown> shown() {
+        SessionState now = state.get();
+        Shown.Progress progress = progress(now);
+        // What a stop gave up on is listed, rooms or none, until a later one lands or somebody else takes it.
+        boolean nothing = now.dropped() || progress == Shown.Progress.ENDED && unstopped().isEmpty()
+            && (now.rooms().isEmpty() || now.stopped());
+        Integer target = plan instanceof WakePlan wake ? wake.levels().target() : null;
+        SessionView seen = view.get();
+        // Over, or over and being stopped again.
+        if (progress == Shown.Progress.ENDED || now.endedAt() != null) {
+            // When it really ended, which for one cut short is not when it was to.
+            seen = new SessionView(seen.id(), seen.userId(), seen.volume(), seen.startAt(), now.endedAt(),
+                seen.failures());
+        }
+        return nothing ? Optional.empty() : Optional.of(new Shown(seen, progress, target));
+    }
+
+    private Shown.Progress progress(SessionState now) {
+        if (!now.running()) {
+            return Shown.Progress.ENDED;
+        }
+        if (now.stopped()) {
+            return Shown.Progress.STOPPING;
+        }
+        boolean gettingGoing = !now.rooms().isEmpty() && musicStartedAt() == null && !settled("music");
+        return gettingGoing ? Shown.Progress.STARTING : Shown.Progress.RUNNING;
     }
 
     /** Tells the screens, in order and on their own thread. */
@@ -352,6 +415,7 @@ final class Session {
     /** It is in the database already, having been read from there. */
     void persisted() {
         persisted = true;
+        kept.complete(Fired.SAVED);
     }
 
     /** Only ever run on the saving thread, or before it has anything to do. */
@@ -362,6 +426,7 @@ final class Session {
             context.store().add(record());
             persisted = true;
         }
+        kept.complete(Fired.SAVED);
     }
 
     /** A time out of what is saved of it. */
@@ -377,7 +442,7 @@ final class Session {
      * @return signalled once it has been saved or given up on
      */
     StopSignal saveNew(Instant deadline, boolean insist) {
-        saving = saver.first(deadline, insist);
+        saving = saver.first(deadline, insist, () -> kept.complete(Fired.UNSAVED));
         return saving;
     }
 

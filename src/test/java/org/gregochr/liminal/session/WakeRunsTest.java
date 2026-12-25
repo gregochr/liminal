@@ -111,7 +111,7 @@ class WakeRunsTest extends EngineFixture {
         slow.fire(ALARM, USER, NOW);
         seconds(20);
 
-        slow.stop(ALARM);
+        slow.stop(USER, ALARM);
         minutes(5);
 
         assertThat(sonos.sent).isEmpty();
@@ -122,11 +122,12 @@ class WakeRunsTest extends EngineFixture {
     void aFiringSleptThroughByTenMinutesIsMissedAndSaidOnce() {
         Instant due = NOW.minus(Duration.ofMinutes(10));
 
-        runs.fire(ALARM, USER, due);
+        java.util.concurrent.CompletableFuture<Fired> fired = runs.fire(ALARM, USER, due);
         seconds(5);
         wakeRuns().fire(ALARM, USER, due);
         seconds(5);
 
+        assertThat(fired).isCompletedWithValue(Fired.GIVEN_UP);
         assertThat(alerts).containsExactly("Alarm missed");
         assertThat(sonos.sent).isEmpty();
         assertThat(store.saved.values()).singleElement()
@@ -168,7 +169,7 @@ class WakeRunsTest extends EngineFixture {
         seconds(1);
 
         assertThat(reads).hasValue(1);
-        slow.stop(ALARM);
+        slow.stop(USER, ALARM);
     }
 
     @Test
@@ -212,7 +213,8 @@ class WakeRunsTest extends EngineFixture {
 
     @Test
     void stoppingAnAlarmThatNeverFiredSaysThereIsNoSession() {
-        assertThat(runs.stop(ALARM).join()).isEqualTo(StopOutcome.NO_SESSION);
+        engine.resume();
+        assertThat(runs.stop(USER, ALARM).join()).isEqualTo(StopOutcome.NO_SESSION);
     }
 
     @Test
@@ -220,7 +222,7 @@ class WakeRunsTest extends EngineFixture {
         runs.fire(ALARM, USER, NOW);
         seconds(5);
 
-        var outcome = runs.stop(ALARM);
+        var outcome = runs.stop(USER, ALARM);
         seconds(20);
 
         assertThat(outcome.join()).isEqualTo(StopOutcome.STOPPING);

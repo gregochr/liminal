@@ -118,7 +118,7 @@ class LastReviewTest extends EngineFixture {
         favouritesAway();
         seconds(10);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         seconds(20);
 
         assertThat(sonos.room("lounge").playback).isEqualTo("PAUSED");

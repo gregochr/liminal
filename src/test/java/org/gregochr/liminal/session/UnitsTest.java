@@ -174,7 +174,7 @@ class UnitsTest extends Bench {
     void theFirstSaveIsWaitedForUntilWrittenOrNoLongerWorthIt(boolean insist, int failing) {
         failures = failing;
 
-        var done = saver().first(NOW.plusSeconds(100), insist);
+        var done = saver().first(NOW.plusSeconds(100), insist, () -> { });
         sim.runNow();
         assertThat(done.stopped()).isEqualTo(failing == 0 || !insist);
         seconds(40);
@@ -187,7 +187,7 @@ class UnitsTest extends Bench {
     void aFirstSaveStillFailingAtItsDeadlineGoesOnBeingTried() {
         failures = 5;
 
-        var done = saver().first(NOW.plusSeconds(30), true);
+        var done = saver().first(NOW.plusSeconds(30), true, () -> { });
         seconds(29);
         assertThat(done.stopped()).isFalse();
         seconds(120);

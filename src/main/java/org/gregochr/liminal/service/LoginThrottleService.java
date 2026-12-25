@@ -3,6 +3,7 @@ package org.gregochr.liminal.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -54,8 +55,19 @@ public class LoginThrottleService {
 
     private static final class Attempts {
         private int failures;
-        private Instant windowStartedAt = Instant.now();
+        private final Instant windowStartedAt;
         private Instant blockedUntil;
+
+        private Attempts(Instant windowStartedAt) {
+            this.windowStartedAt = windowStartedAt;
+        }
+    }
+
+    private final Clock clock;
+
+    /** Makes it. */
+    public LoginThrottleService(Clock clock) {
+        this.clock = clock;
     }
 
     /** True when this caller must be refused without the password even being checked. */
@@ -93,12 +105,12 @@ public class LoginThrottleService {
     private void bump(String key, int threshold, String describe) {
         attempts.compute(key, (k, existing) -> {
             Attempts a = existing;
-            if (a == null || Instant.now().isAfter(a.windowStartedAt.plus(WINDOW))) {
-                a = new Attempts();   // window elapsed — start counting again
+            if (a == null || clock.instant().isAfter(a.windowStartedAt.plus(WINDOW))) {
+                a = new Attempts(clock.instant());   // window elapsed — start counting again
             }
             a.failures++;
             if (a.failures >= threshold && a.blockedUntil == null) {
-                a.blockedUntil = Instant.now().plus(BLOCK);
+                a.blockedUntil = clock.instant().plus(BLOCK);
                 log.warn("Login throttled — {} reached {} failures, blocked for {} minutes",
                         describe, a.failures, BLOCK.toMinutes());
             }
@@ -111,7 +123,7 @@ public class LoginThrottleService {
         if (a == null || a.blockedUntil == null) {
             return false;
         }
-        if (Instant.now().isAfter(a.blockedUntil)) {
+        if (clock.instant().isAfter(a.blockedUntil)) {
             attempts.remove(key);   // block elapsed
             return false;
         }
@@ -123,7 +135,7 @@ public class LoginThrottleService {
         if (a == null || a.blockedUntil == null) {
             return 0;
         }
-        return Math.max(0, a.blockedUntil.getEpochSecond() - Instant.now().getEpochSecond());
+        return Math.max(0, a.blockedUntil.getEpochSecond() - clock.instant().getEpochSecond());
     }
 
     private static String ipKey(String clientIp) {

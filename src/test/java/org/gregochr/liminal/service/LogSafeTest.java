@@ -66,4 +66,10 @@ class LogSafeTest {
     void aCallerChosenCapStillStripsControlCharacters() {
         assertThat(LogSafe.value("a\nb", 1000)).isEqualTo("a?b");
     }
+
+    @Test
+    void aValueOfExactlyTheCapIsNotMarkedAsCut() {
+        assertThat(LogSafe.value("x".repeat(120))).isEqualTo("x".repeat(120));
+        assertThat(LogSafe.value("x".repeat(121))).isEqualTo("x".repeat(120) + "...[truncated]");
+    }
 }

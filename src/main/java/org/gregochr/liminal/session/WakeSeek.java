@@ -93,7 +93,11 @@ final class WakeSeek {
                 return going();
             }
             if (!calls.now().isBefore(deadline) && !waiting()) {
-                session.alertMusic("Wake-up failed", "liminal could not play your wake-up music.");
+                String reason = "liminal could not play your wake-up music.";
+                if (session.alertMusic("Wake-up failed", reason)) {
+                    SessionView view = session.view();
+                    session.tell(screens -> screens.failed(view, reason));
+                }
                 return false;
             }
             calls.rest(waiting() || strangeSince != null ? LOOK : ROUND);

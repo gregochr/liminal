@@ -219,7 +219,7 @@ class EvidenceTest extends EngineFixture {
         seconds(20);
         hue.fail("/ramp", FakeApi.Fault.STALE, 30);
 
-        engine.stopWake(ALARM);
+        engine.stopWake(USER, ALARM);
         minutes(3);
 
         assertThat(hue.ramps).isEmpty();

@@ -108,4 +108,20 @@ class JwtServiceTest {
         assertThatCode(() -> new JwtService(JwtService.DEV_DEFAULT_SECRET, new MockEnvironment()))
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void aProductionSecretOfExactlyTheLeastLengthIsAccepted() {
+        assertThatCode(() -> new JwtService("a".repeat(32), prodEnvironment())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aTokenThatSaysNothingAboutWhenItEndsIsNotValid() {
+        String secret = "test-secret-key-that-is-at-least-32-bytes-long";
+        String endless = io.jsonwebtoken.Jwts.builder().subject("1")
+            .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(secret.getBytes(
+                java.nio.charset.StandardCharsets.UTF_8)))
+            .compact();
+
+        assertThat(jwtService.isValid(endless)).isFalse();
+    }
 }

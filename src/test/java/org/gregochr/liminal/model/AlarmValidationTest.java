@@ -95,4 +95,22 @@ class AlarmValidationTest {
                 .enabled(true)
                 .build();
     }
+
+    @Test
+    void everyRefusalOfAFieldSaysWhatToChoose() {
+        Alarm empty = new Alarm();
+        empty.setEnabled(true);
+
+        assertThat(validator.validate(empty)).extracting(violation -> violation.getMessage())
+            .containsExactlyInAnyOrder("Choose a time.", "Choose a starting volume.", "Choose a volume to wake to.",
+                "Choose how long the music takes to rise.");
+        assertThat(validator.validate(alarm(101, -1, 241))).extracting(violation -> violation.getMessage())
+            .containsExactlyInAnyOrder("Choose a starting volume from 0 to 100.",
+                "Choose a volume to wake to from 0 to 100.",
+                "Choose how long the music takes to rise from 1 to 240 minutes.");
+        assertThat(validator.validate(alarm(-1, 101, 0))).extracting(violation -> violation.getMessage())
+            .containsExactlyInAnyOrder("Choose a starting volume from 0 to 100.",
+                "Choose a volume to wake to from 0 to 100.",
+                "Choose how long the music takes to rise from 1 to 240 minutes.");
+    }
 }

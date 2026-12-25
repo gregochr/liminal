@@ -33,7 +33,7 @@ public class PushSubscription {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @Column(nullable = false, length = 512)
+    @Column(nullable = false, length = 1024)
     private String endpoint;
 
     @Column(nullable = false)

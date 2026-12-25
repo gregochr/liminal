@@ -1,11 +1,13 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -69,10 +71,11 @@ class ContainedRunsTest extends EngineFixture {
         WakeRuns broken = new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
             (alarmId, firedAt) -> plan.get() == null ? null : Optional.of(plan.get()));
 
-        broken.fire(ALARM, USER, NOW);
+        CompletableFuture<Fired> failed = broken.fire(ALARM, USER, NOW);
         seconds(30);
 
         assertThat(alerts).containsExactly("Alarm failed");
+        assertThat(failed).isCompletedWithValue(Fired.GIVEN_UP);
         plan.set(wakes.get(ALARM));
         broken.fire(ALARM, USER, NOW);
         seconds(5);
@@ -82,24 +85,49 @@ class ContainedRunsTest extends EngineFixture {
 
     @Test
     void aFiringStoppedBeforeItFailsIsNotToldOf() {
-        breaking.set(new Breaking("fire ", () -> runs.stop(ALARM)));
+        breaking.set(new Breaking("fire ", () -> runs.stop(USER, ALARM)));
 
-        runs.fire(ALARM, USER, NOW);
+        CompletableFuture<Fired> fired = runs.fire(ALARM, USER, NOW);
         seconds(30);
 
         assertThat(breaking).hasValue(null);
+        assertThat(fired).isCompletedWithValue(Fired.CANCELLED);
         assertThat(alerts).isEmpty();
         assertThat(applied("play")).isEmpty();
+    }
+
+    @Test
+    void aFiringThatFailsBecauseOfAShutdownIsNeitherToldNorSettled() {
+        breaking.set(new Breaking("fire ", () -> runs.close()));
+        sonos.down = true;
+
+        CompletableFuture<Fired> fired = runs.fire(ALARM, USER, NOW);
+        seconds(30);
+
+        assertThat(alerts).isEmpty();
+        assertThat(fired).isNotDone();
+    }
+
+    @Test
+    void workQueuedBehindADrainThatIsUnderWayHasItsThread() {
+        Outbox outbox = new Outbox((name, work) -> { }, "outbox");
+
+        assertThat(outbox.add(() -> { })).isTrue();
+        assertThat(outbox.add(() -> { })).isTrue();
+        assertThat(new Outbox((name, work) -> {
+            throw new OutOfMemoryError("unable to create a thread");
+        }, "outbox").add(() -> { })).isFalse();
     }
 
     @Test
     void aFiringWithNoThreadIsToldAndCanBeFiredAgain() {
         refuse("fire ");
 
-        runs.fire(ALARM, USER, NOW);
+        CompletableFuture<Fired> fired = runs.fire(ALARM, USER, NOW);
         seconds(5);
 
         assertThat(alerts).containsExactly("Alarm failed");
+        assertThat(fired).isCompletedWithValue(Fired.GIVEN_UP);
         refuseNothing();
         runs.fire(ALARM, USER, NOW);
         seconds(5);
@@ -113,6 +141,68 @@ class ContainedRunsTest extends EngineFixture {
         runs.fire(ALARM, USER, NOW);
 
         assertThat(alerts).containsExactly("Alarm failed");
+    }
+
+    @Test
+    void aWakeWithNoThreadForItsSavesRingsAndIsKnownToBeUnsaved() {
+        refuse(" saves");
+
+        CompletableFuture<Fired> fired = runs.fire(ALARM, USER, NOW);
+        seconds(30);
+
+        assertThat(fired).isCompletedWithValue(Fired.UNSAVED);
+        assertThat(applied("play")).hasSize(1);
+    }
+
+    private static WakePlan lightsOnly() {
+        return new WakePlan(USER, ALARM, NOW, List.of(), null, List.of(HueGroup.parse(LAMPS)),
+            new WakePlan.Levels(10, 40, 20), "Nothing will sound.");
+    }
+
+    /** A firing whose read of the settings does this before it answers. */
+    private void fireReading(Runnable meanwhile) {
+        WakeRuns[] reading = new WakeRuns[1];
+        reading[0] = new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
+            new WakePlans() {
+                @Override
+                public Optional<WakePlan> wake(long alarmId, Instant firedAt) {
+                    meanwhile.run();
+                    return Optional.of(lightsOnly());
+                }
+
+                @Override
+                public void startingWithout(WakePlan plan) {
+                    news.add("without " + plan.lacking());
+                }
+            });
+        runs = reading[0];
+        runs.fire(ALARM, USER, NOW);
+        seconds(30);
+    }
+
+    @Test
+    void whatAWakeStartsWithoutIsToldOnceItStarts() {
+        fireReading(() -> { });
+
+        assertThat(alerts).containsExactly("No wake-up music");
+        assertThat(news).contains("without Nothing will sound.");
+    }
+
+    @Test
+    void plansThatHaveNothingToAddStillHaveTheirOwnerToldWhatIsMissing() {
+        new WakeRuns(engine, ports, (userId, title, body) -> alerts.add(title), store,
+            (alarmId, firedAt) -> Optional.of(lightsOnly())).fire(ALARM, USER, NOW);
+        seconds(30);
+
+        assertThat(alerts).containsExactly("No wake-up music");
+    }
+
+    @Test
+    void whatAStoppedWakeWouldHaveLackedIsNotToldOf() {
+        fireReading(() -> runs.stop(USER, ALARM));
+
+        assertThat(alerts).isEmpty();
+        assertThat(news).doesNotContain("without Nothing will sound.");
     }
 
     @Test
