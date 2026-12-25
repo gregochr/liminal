@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 
 /**
  * A wake from its firing: its settings are read, again and again if need be, and the session is started. Firing and
@@ -87,7 +89,9 @@ public final class WakeRuns {
         }
         Firing firing = new Firing(alarmId, userId, firedAt, new StopSignal(), new CompletableFuture<>());
         pending.put(alarmId, firing);
-        context.ports().spawner().spawn("fire " + alarmId, () -> run(firing));
+        if (!Spawner.tryStart(context.ports().spawner(), "fire " + alarmId, () -> run(firing))) {
+            failed(firing);
+        }
         return firing.result();
     }
 
@@ -127,7 +131,26 @@ public final class WakeRuns {
             .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
     }
 
+    /** A firing's thread: whatever goes wrong on it, the user hears that the alarm did not ring. */
     private void run(Firing firing) {
+        Object finished = Contained.call(Executors.callable(() -> ring(firing), Boolean.TRUE), LOG,
+            "A wake's firing failed");
+        if (finished == null) {
+            failed(firing);
+        }
+    }
+
+    private synchronized void failed(Firing firing) {
+        // Out of the way first: whatever becomes of the telling, the alarm can be fired again.
+        done(firing);
+        if (!firing.cancelled().stopped()) {
+            context.alert(firing.userId(), "Alarm failed", "liminal could not start your alarm.");
+            // Told here, so whoever waits hears that it is given up and does not tell it again.
+            firing.result().complete(Fired.GIVEN_UP);
+        }
+    }
+
+    private void ring(Firing firing) {
         SessionId id = SessionId.wake(firing.alarmId(), firing.firedAt());
         Boolean already = ask("saved " + firing.alarmId(), () -> context.store().exists(id.key()),
             "Whether a wake is saved could not be read; it is started all the same").within(context.ports().pause());

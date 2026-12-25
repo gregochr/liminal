@@ -52,7 +52,7 @@ final class Saver {
     StopSignal first(Instant deadline, boolean insist, Runnable late) {
         StopSignal done = new StopSignal();
         due.set(true);
-        queue.add(() -> {
+        boolean started = queue.add(() -> {
             due.set(false);
             boolean written = attempt();
             if (!written && !insist) {
@@ -70,6 +70,10 @@ final class Saver {
                 flush();
             }
         });
+        if (!started) {
+            // It is written with the next change. Until then it is unsaved, and whoever waits to hear is told.
+            late.run();
+        }
         return done;
     }
 

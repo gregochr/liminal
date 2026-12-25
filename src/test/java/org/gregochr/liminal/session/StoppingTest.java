@@ -37,7 +37,7 @@ class StoppingTest extends Bench {
     }
 
     private void stop(Session session, String name, Stopping.Mode mode, Session newer) {
-        session.pressed(sim.clock.instant());
+        session.pressed(sim.clock.instant(), false);
         session.stop(Map.of(name, new Stops.Reason(mode, newer)));
         new Stopping(session).work(name, heard::add);
         sim.runNow();

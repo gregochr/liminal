@@ -1,16 +1,20 @@
 package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.CommandResult;
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.HueGroup;
 import org.gregochr.liminal.homecontrol.ResourceState;
 import org.gregochr.liminal.homecontrol.ServiceState;
 import org.gregochr.liminal.model.SavedSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
@@ -18,6 +22,8 @@ import java.util.function.Consumer;
  * answer, that other music plays, that the group is not ours or that it is quiet, drops a stop.
  */
 final class Stopping {
+
+    private static final Logger LOG = LoggerFactory.getLogger(Stopping.class);
 
     static final Duration LIMIT = Duration.ofSeconds(60);
 
@@ -58,22 +64,43 @@ final class Stopping {
         }
     }
 
-    /** Starts the thread for a target that has been counted. */
+    /**
+     * Starts the thread for a target that has been counted. Should there be none to be had, or should it fail, the
+     * user is told, whoever waits is answered, and the target is free for a later press.
+     */
     void work(String name, Consumer<StopOutcome> heard) {
-        session.ports().spawner().spawn(session.id().musicKey() + " stop " + name, () -> {
-            try {
-                do {
-                    session.change(now -> now.with(now.stops().trying(name)));
-                    StopOutcome outcome = name.startsWith("sonos:")
-                        ? pause(name.substring("sonos:".length()), heard)
-                        : darken(HueGroup.parse(name.substring("hue:".length())));
-                    record(name, outcome);
-                    heard.accept(outcome);
-                } while (session.change(now -> now.with(now.stops().done(name))).stops().again().contains(name));
-            } finally {
-                session.quietingEnded();
-            }
-        });
+        if (!Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " stop " + name,
+                () -> contained(name, heard))) {
+            gaveUp(name, heard);
+            session.quietingEnded();
+        }
+    }
+
+    private void contained(String name, Consumer<StopOutcome> heard) {
+        Object finished = Contained.call(Executors.callable(() -> quieten(name, heard), Boolean.TRUE), LOG,
+            "Something could not be quietened");
+        if (finished == null) {
+            gaveUp(name, heard);
+        }
+        session.quietingEnded();
+    }
+
+    private void quieten(String name, Consumer<StopOutcome> heard) {
+        do {
+            session.change(now -> now.with(now.stops().trying(name)));
+            StopOutcome outcome = name.startsWith("sonos:")
+                ? pause(name.substring("sonos:".length()), heard)
+                : darken(HueGroup.parse(name.substring("hue:".length())));
+            record(name, outcome);
+            heard.accept(outcome);
+        } while (session.change(now -> now.with(now.stops().done(name))).stops().again().containsKey(name));
+    }
+
+    private void gaveUp(String name, Consumer<StopOutcome> heard) {
+        session.change(now -> now.with(now.stops().trying(name).done(name)));
+        session.couldNotStop("FAILED", name.startsWith("sonos:") ? "the music"
+            : "the lights in " + HueGroup.parse(name.substring("hue:".length())).key(), name);
+        heard.accept(StopOutcome.COULD_NOT_STOP);
     }
 
     /** Keeps what has been dealt with, so that a restart sends only what has not. */

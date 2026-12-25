@@ -40,3 +40,5 @@ Stopping the wake of an alarm that has been deleted answers with what the stop d
 What a person stops, switches off, deletes or un-snoozes is remembered until the database or the schedule can be told:
 a stopped snooze does not ring, a ringing wake is stopped though the alarm cannot be had, and a Stop that lands late
 leaves a later firing or snooze alone.
+A sleep whose light could not be turned off stays on the screens, with its Stop, until a later one works, also a sleep
+of lights alone or one whose speakers an alarm has since taken.

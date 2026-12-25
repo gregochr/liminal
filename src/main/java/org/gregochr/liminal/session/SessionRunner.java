@@ -23,6 +23,8 @@ final class SessionRunner {
 
     private static final Duration SAVE_WAIT = Duration.ofSeconds(10);
 
+    private static final String FAILED = "liminal failed while running your session.";
+
     /**
      * Starts everything the session still has. Every part is enlisted before the first one runs, so that a quick one
      * cannot make the session look ended while another has yet to begin.
@@ -72,7 +74,8 @@ final class SessionRunner {
         Instant deadline = session.saved(record -> record.getDeadline());
         StopSignal done = session.saveNew(deadline, session.id().kind() == SessionKind.SLEEP);
         if (session.id().kind() == SessionKind.SLEEP) {
-            spawn(session.ports().spawner(), session.id().musicKey() + " save watch", () -> {
+            // With no thread for this the sleep is saved all the same: only the telling is lost.
+            Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " save watch", () -> {
                 if (calls.await(done, TRYING) && !done.stopped() && !session.quiet().stopped()) {
                     session.alert("Sleep timer still trying", "liminal cannot save your sleep timer yet.");
                 }
@@ -104,26 +107,28 @@ final class SessionRunner {
         return true;
     }
 
-    private void spawn(Spawner spawner, String name, Runnable work) {
-        spawner.spawn(name, work);
-    }
-
+    /** A part with no thread has failed: the user hears of it, and it does not hold the session open. */
     private void spawn(Session session, String name, Runnable body) {
-        spawn(session.ports().spawner(), session.id().musicKey() + " " + name, () -> {
-            Object finished = Contained.call(Executors.callable(body, Boolean.TRUE), LOG, "A session's part failed");
-            if (finished == null) {
-                session.alertOnce("Something went wrong", "liminal failed while running your session.");
-            } else if (!session.abandoned()) {
-                session.settle(name);
-            }
-            // A call of this part's may have landed after the stop's own: so the stop is sent again.
-            if (session.state().stopped() && !session.quiet().stopped()) {
-                stopAgain(session, name);
-            }
+        if (!Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " " + name,
+                () -> run(session, name, body))) {
+            session.alertOnce("Something went wrong", FAILED);
             session.partEnded();
-        });
+        }
     }
 
+    private void run(Session session, String name, Runnable body) {
+        Object finished = Contained.call(Executors.callable(body, Boolean.TRUE), LOG, "A session's part failed");
+        if (finished == null) {
+            session.alertOnce("Something went wrong", FAILED);
+        } else if (!session.abandoned()) {
+            session.settle(name);
+        }
+        // A call of this part's may have landed after the stop's own: so the stop is sent again.
+        if (session.state().stopped() && !session.quiet().stopped()) {
+            stopAgain(session, name);
+        }
+        session.partEnded();
+    }
     private void stopAgain(Session session, String name) {
         if (name.startsWith("hue:")) {
             new Stopping(session).light(HueGroup.parse(name.substring("hue:".length())));
