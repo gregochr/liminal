@@ -147,8 +147,8 @@ jobs:
           echo "This check reports success so branch protection is satisfied."
 
   # ── Mutation testing ────────────────────────────────────────────────────────
-  # PIT on every pull request, one job per scope so that neither score hides the other's. Each run fails below its
-  # own threshold (pom.xml): the service layer at 70, the home-control clients at 85. pitest.yml runs both weekly.
+  # PIT on every pull request, one job per part (pom.xml's pit- profiles) so that no score hides another's. Each run
+  # fails below 85. pitest.yml runs the same parts weekly.
   mutation:
     needs: changes
     name: PIT — ${{ matrix.scope }}
@@ -159,8 +159,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scope: service
-            profile: ''
+          - scope: service-alarm
+            profile: '-Ppit-service-alarm'
+          - scope: service-rest
+            profile: '-Ppit-service-rest'
+          - scope: web
+            profile: '-Ppit-web'
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
     env:
@@ -183,7 +187,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x mvnw
-          # PROFILE is empty or one -P option.
+          # PROFILE is one -P option.
           read -r -a options <<< "$PROFILE"
           ./mvnw ${options[@]+"${options[@]}"} test-compile org.pitest:pitest-maven:mutationCoverage \
             --batch-mode --no-transfer-progress

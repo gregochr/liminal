@@ -42,15 +42,15 @@
         <!-- home-control's standard, for the whole project and for every class on its own. Never lowered. -->
         <jacoco.line.coverage>0.95</jacoco.line.coverage>
         <jacoco.branch.coverage>0.90</jacoco.branch.coverage>
-        <!-- PIT: the score measured on 2026-12-15 (829 mutations, service.*). Ratchet up, never down.
-             PIT runs once per scope, so that neither scope's score can hide the other's: the service layer with the
-             values below, and the home-control clients and session engine with the pit-homecontrol profile's. -->
-        <pit.mutation.threshold>70</pit.mutation.threshold>
+        <!-- PIT: STRONGER mutators and 85%, home-control's bar. Ratchet up, never down. CI runs it in parts, one
+             job each, with the pit- profiles at the end of this file. With no profile it mutates the whole service
+             layer. A list of classes stays on one line. -->
+        <pit.mutation.threshold>85</pit.mutation.threshold>
         <pit.targetClasses>org.gregochr.liminal.service.*</pit.targetClasses>
         <pit.targetTests>org.gregochr.liminal.service.*</pit.targetTests>
-        <!-- A second package to mutate in the same run; the same one again where there is only one. -->
-        <pit.also>org.gregochr.liminal.service.*</pit.also>
-        <pit.mutators>DEFAULTS</pit.mutators>
+        <!-- Matches nothing; a part that leaves classes out sets it. -->
+        <pit.excludedClasses>org.gregochr.liminal.no-such-package.*</pit.excludedClasses>
+        <pit.mutators>STRONGER</pit.mutators>
 
         <!-- SonarCloud (CI-based scan in ci.yml's sonar job; the token comes from the SONAR_TOKEN secret,
              never from here) -->
@@ -748,11 +748,10 @@
 
             <!-- ==================== PIT Mutation Testing ==================== -->
             <!--
-                Run manually or in CI with: mvn test-compile pitest:mutationCoverage
-                Scoped to service layer initially — expand once stable.
-                Not a build gate; report is published as CI artifact.
+                Runs on every pull request and weekly, one job for each pit- profile; a run below its threshold
+                fails the job. The report is published as a CI artifact.
 
-                To run: mvn test-compile pitest:mutationCoverage
+                To run one part: ./mvnw -Ppit-web test-compile org.pitest:pitest-maven:mutationCoverage
             -->
             <plugin>
                 <groupId>org.pitest</groupId>
@@ -767,16 +766,11 @@
                     </dependency>
                 </dependencies>
                 <configuration>
-                    <!-- The service layer by default; the pit-homecontrol profile points these at the home-control
-                         clients and the session engine. -->
-                    <targetClasses>
-                        <param>${pit.targetClasses}</param>
-                        <param>${pit.also}</param>
-                    </targetClasses>
-                    <targetTests>
-                        <param>${pit.targetTests}</param>
-                        <param>${pit.also}</param>
-                    </targetTests>
+                    <!-- The pit- profiles choose the classes and tests. Comma-separated lists are split. -->
+                    <targetClasses>${pit.targetClasses}</targetClasses>
+                    <excludedClasses>${pit.excludedClasses}</excludedClasses>
+                    <targetTests>${pit.targetTests}</targetTests>
+                    <threads>4</threads>
                     <!-- The Pact consumer tests write the committed pact files, which a mutant must never do. -->
                     <excludedGroups>
                         <excludedGroup>pact</excludedGroup>
@@ -809,14 +803,45 @@
     </build>
 
     <profiles>
-        <!-- PIT over the home-control clients and the session engine, at home-control's bar: STRONGER mutators and 85%.
-             ./mvnw -Ppit-homecontrol test-compile org.pitest:pitest-maven:mutationCoverage -->
+        <!-- PIT in parts, one CI job each, all at STRONGER mutators and 85%, which every part checks on its own.
+             PitPartsTest fails the build if a class is in no part or in two, or a part is not run by one job in each
+             workflow. A new service class outside service.alarm falls into pit-service-rest.
+             ./mvnw -Ppit-service-alarm test-compile org.pitest:pitest-maven:mutationCoverage -->
+        <profile>
+            <id>pit-service-alarm</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.service.alarm.*</pit.targetClasses>
+                <pit.targetTests>org.gregochr.liminal.service.alarm.*</pit.targetTests>
+                <pit.mutators>STRONGER</pit.mutators>
+                <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+        <!-- Every service class outside service.alarm. -->
+        <profile>
+            <id>pit-service-rest</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.service.*</pit.targetClasses>
+                <pit.excludedClasses>org.gregochr.liminal.service.alarm.*</pit.excludedClasses>
+                <pit.targetTests>org.gregochr.liminal.service.*</pit.targetTests>
+                <pit.mutators>STRONGER</pit.mutators>
+                <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+        <profile>
+            <id>pit-web</id>
+            <properties>
+                <pit.targetClasses>org.gregochr.liminal.controller.*,org.gregochr.liminal.config.*</pit.targetClasses>
+                <pit.targetTests>org.gregochr.liminal.controller.*,org.gregochr.liminal.config.*</pit.targetTests>
+                <pit.mutators>STRONGER</pit.mutators>
+                <pit.mutation.threshold>85</pit.mutation.threshold>
+            </properties>
+        </profile>
+        <!-- The home-control clients and the session engine. -->
         <profile>
             <id>pit-homecontrol</id>
             <properties>
-                <pit.targetClasses>org.gregochr.liminal.homecontrol.*</pit.targetClasses>
-                <pit.targetTests>org.gregochr.liminal.homecontrol.*</pit.targetTests>
-                <pit.also>org.gregochr.liminal.session.*</pit.also>
+                <pit.targetClasses>org.gregochr.liminal.homecontrol.*,org.gregochr.liminal.session.*</pit.targetClasses>
+                <pit.targetTests>org.gregochr.liminal.homecontrol.*,org.gregochr.liminal.session.*</pit.targetTests>
                 <pit.mutators>STRONGER</pit.mutators>
                 <pit.mutation.threshold>85</pit.mutation.threshold>
             </properties>

@@ -1,7 +1,7 @@
 name: PIT Mutation Testing
 
-# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same two scopes with the
-# same thresholds (pom.xml).
+# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same parts with the
+# same threshold (pom.xml).
 #
 # PIT once ran on pull requests with `continue-on-error: true`, which added minutes and could not fail. It now fails
 # the check below its threshold. The weekly run stays so that a score on main that drifts, with no pull request to
@@ -27,8 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scope: service
-            profile: ''
+          - scope: service-alarm
+            profile: '-Ppit-service-alarm'
+          - scope: service-rest
+            profile: '-Ppit-service-rest'
+          - scope: web
+            profile: '-Ppit-web'
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
     env:
@@ -44,8 +48,8 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      # Two scopes, both from pom.xml: the service layer, where the ramp arithmetic, fade curves and scheduling live,
-      # and the home-control clients.
+      # The parts are pom.xml's: the service layer in two, the web layer (controllers and config), and the
+      # home-control clients with the session engine.
       - name: Run PIT
         id: pit
         run: |
