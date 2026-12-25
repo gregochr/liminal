@@ -86,8 +86,11 @@ final class SessionRunner {
             // A database that hangs, rather than fails, holds a wake no longer than this.
             return calls.await(saved, SAVE_WAIT) && !session.halt().stopped();
         }
-        while (!saved.stopped() && !session.halt().stopped()) {
-            if (!calls.await(saved, TRYING)) {
+        // Its own clock on the deadline: a database that hangs never answers the saving thread.
+        Instant deadline = session.saved(record -> record.getDeadline());
+        while (!saved.stopped() && !session.halt().stopped() && calls.now().isBefore(deadline)) {
+            Duration left = Duration.between(calls.now(), deadline);
+            if (!calls.await(saved, left.compareTo(TRYING) < 0 ? left : TRYING)) {
                 return false;
             }
         }

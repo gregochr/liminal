@@ -30,3 +30,9 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
   stop of it lands; a later press tries its lights again even once the session is over.
 - **What a person is told**: a failure to play is a plain sentence, a session cut short says when it really ended, and
   a refused alarm field says what to choose. Spring makes no default user.
+
+### Fixed — a database that hangs does not hold an alarm that is firing, or its Stop
+
+As an alarm fires, is stopped or is snoozed, the app waits at most five seconds for the alarm's lock and for each read
+of the database or the schedule. An alarm that cannot be read in that time rings. A Stop answers with what the speakers
+and lights did.

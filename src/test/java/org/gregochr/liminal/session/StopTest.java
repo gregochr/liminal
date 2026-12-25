@@ -2,23 +2,50 @@ package org.gregochr.liminal.session;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /** Stop always wins: pressed at every point of a start, before and after each call, on a thread of its own. */
 class StopTest extends EngineFixture {
 
-    /** More calls than any start makes, which the first tests here check. */
-    private static final int MOST_CALLS = 160;
+    /*
+     * One more than the calls each run makes, its stop's included: a stop is tried at every one of them, and a
+     * point past the last would only run the same thing again. The first test here keeps these true.
+     */
+    private static final int SLEEP = 27;
+    private static final int SLOW_SLEEP = 43;
+    private static final int WAKE = 31;
+    private static final int SLOW_WAKE = 43;
+    private static final int SLOW_RAMP = 87;
 
-    static IntStream points() {
-        return IntStream.rangeClosed(1, MOST_CALLS);
+    static IntStream sleeps() {
+        return IntStream.range(1, SLEEP);
+    }
+
+    static IntStream slowSleeps() {
+        return IntStream.range(1, SLOW_SLEEP);
+    }
+
+    static IntStream wakes() {
+        return IntStream.range(1, WAKE);
+    }
+
+    static IntStream slowWakes() {
+        return IntStream.range(1, SLOW_WAKE);
+    }
+
+    static IntStream slowRamps() {
+        return IntStream.range(1, SLOW_RAMP);
     }
 
     private final AtomicInteger calls = new AtomicInteger();
@@ -47,6 +74,12 @@ class StopTest extends EngineFixture {
         assertThat(sonos.ramps).isEmpty();
         assertThat(hue.ramps).isEmpty();
         assertThat(alerts).doesNotContain("Could not stop");
+    }
+
+    private void stopWithSlowRampsAt(int point) {
+        sonos.slow("/ramp", 25);
+        hue.slow("/ramp", 25);
+        stopWakeAt(point, false, 0);
     }
 
     private void stopSleepAt(int point, boolean before, int playSeconds) {
@@ -83,69 +116,66 @@ class StopTest extends EngineFixture {
         assertThat(sim.alive()).isEmpty();
     }
 
-    @Test
-    void theStartsMakeFewerCallsThanTheStopsAreTriedAt() {
-        at(MOST_CALLS, true, () -> { });
-        startSleep(sleep());
-        startWake(wake(List.of("study"), List.of("zones/hall"), 10, 40, 20));
-        sonos.slow("/favourites/radio_one", 25);
-        minutes(3);
-
-        assertThat(calls.get()).isLessThan(MOST_CALLS);
+    static Stream<Arguments> runs() {
+        return Stream.of(
+            arguments("sleep", SLEEP, (ObjIntConsumer<StopTest>) (test, point) -> test.stopSleepAt(point, true, 0)),
+            arguments("slow sleep", SLOW_SLEEP,
+                (ObjIntConsumer<StopTest>) (test, point) -> test.stopSleepAt(point, false, 25)),
+            arguments("wake", WAKE, (ObjIntConsumer<StopTest>) (test, point) -> test.stopWakeAt(point, true, 0)),
+            arguments("slow wake", SLOW_WAKE,
+                (ObjIntConsumer<StopTest>) (test, point) -> test.stopWakeAt(point, false, 25)),
+            arguments("slow ramp", SLOW_RAMP,
+                (ObjIntConsumer<StopTest>) (test, point) -> test.stopWithSlowRampsAt(point)));
     }
 
-    @Test
-    void aSlowStartMakesFewerCallsThanTheStopsAreTriedAt() {
-        at(MOST_CALLS + 100, true, () -> { });
-        sonos.slow("/favourites/radio_one", 25);
-        startWake(wake());
-        minutes(3);
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("runs")
+    void noRunMakesMoreCallsThanTheStopsAreTriedAt(String run, int bound, ObjIntConsumer<StopTest> scenario) {
+        scenario.accept(this, Integer.MAX_VALUE);
 
-        assertThat(calls.get()).isLessThan(MOST_CALLS);
+        assertThat(calls.get()).isLessThan(bound);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("sleeps")
     void stopBeforeAnyCallOfASleepLeavesSilenceAndDarkness(int point) {
         stopSleepAt(point, true, 0);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("sleeps")
     void stopAfterAnyCallOfASleepLeavesSilenceAndDarkness(int point) {
         stopSleepAt(point, false, 0);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("slowSleeps")
     void stopDuringASleepsSlowPlayLeavesSilence(int point) {
         stopSleepAt(point, false, 25);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("wakes")
     void stopBeforeAnyCallOfAWakeLeavesSilence(int point) {
         stopWakeAt(point, true, 0);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("wakes")
     void stopAfterAnyCallOfAWakeLeavesSilence(int point) {
         stopWakeAt(point, false, 0);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("slowWakes")
     void stopDuringAWakesSlowPlayLeavesSilence(int point) {
         stopWakeAt(point, false, 25);
     }
 
     @ParameterizedTest
-    @MethodSource("points")
+    @MethodSource("slowRamps")
     void stopWhileARampIsSlowToBeInstalledLeavesNoRamp(int point) {
-        sonos.slow("/ramp", 25);
-        hue.slow("/ramp", 25);
-        stopWakeAt(point, false, 0);
+        stopWithSlowRampsAt(point);
     }
 
     @Test

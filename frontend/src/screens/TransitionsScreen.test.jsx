@@ -281,6 +281,17 @@ describe('TransitionsScreen: stop everything while live updates are off', () => 
     expect(alarmsApi.stop.mock.calls).toEqual([[7], [8]])
   })
 
+  // Deleted while ringing, so it is no longer in the list; its wake is still in the state.
+  it('also stops a wake whose alarm is no longer listed, asking once for each', async () => {
+    sleepApi.stop.mockResolvedValue({ outcome: 'NO_SESSION' })
+    alarmsApi.stop.mockResolvedValue({ outcome: 'STOPPING' })
+    show(liveState({ wakes: [wake(7), wake(9)] }), { down: true })
+
+    await press('Stop everything')
+
+    expect(alarmsApi.stop.mock.calls).toEqual([[7], [8], [9]])
+  })
+
   it('says when there was nothing', async () => {
     await stopEverything('NO_SESSION', 'NO_SESSION', 'NO_SESSION')
 

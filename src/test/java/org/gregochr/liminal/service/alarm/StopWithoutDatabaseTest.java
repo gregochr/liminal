@@ -36,7 +36,7 @@ class StopWithoutDatabaseTest {
     private final List<Long> told = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final AlarmService service = new AlarmService(alarms, mock(UserRepository.class), schedule,
         mock(AlarmRules.class), locks, engine, ledger, told::add, Clock.systemUTC(),
-        mock(PlatformTransactionManager.class));
+        mock(PlatformTransactionManager.class), TestBounds.generous());
 
     private void databaseDown() {
         when(alarms.findByIdAndUserId(7L, 1L)).thenThrow(new DataAccessResourceFailureException("down"));

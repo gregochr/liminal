@@ -41,8 +41,13 @@ enum Gap {
         if (lookup instanceof CommandLookup.Found found) {
             return of(found.outcome(), service == ServiceKind.HUE);
         }
-        // Forgotten: the same service, with the end passed, has run it out.
-        boolean same = Objects.equals(note.epoch(), session.context().followed(service).epoch());
+        // Forgotten: the same service, with the end passed, has run it out. Until the follower has heard from the
+        // service at all, which run it is cannot be told.
+        String epoch = session.context().followed(service).epoch();
+        if (epoch == null) {
+            return UNREAD;
+        }
+        boolean same = Objects.equals(note.epoch(), epoch);
         return same && note.ranOut(session.ports().now()) ? DONE : OPEN;
     }
 

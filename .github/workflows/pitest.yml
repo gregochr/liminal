@@ -1,6 +1,6 @@
 name: PIT Mutation Testing
 
-# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same two scopes with the
+# The weekly run. Pull requests are gated by the `mutation` job in ci.yml, which runs the same scopes with the
 # same thresholds (pom.xml).
 #
 # PIT once ran on pull requests with `continue-on-error: true`, which added minutes and could not fail. It now fails
@@ -19,7 +19,29 @@ permissions:
   contents: read
 
 jobs:
+  # One job downloads what the mutation jobs need and saves it; they only restore it. See the action for why.
+  deps:
+    name: Maven dependencies (warm cache)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      key: ${{ steps.warm.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+
+      - id: warm
+        name: Warm the Maven cache
+        uses: ./.github/actions/maven-deps
+
   pitest:
+    needs: deps
+    if: ${{ !cancelled() }}
     name: PIT Mutation Testing (${{ matrix.scope }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -31,6 +53,22 @@ jobs:
             profile: ''
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
+          - scope: session-stop
+            profile: '-Ppit-session,pit-session-stop'
+          - scope: session-fade
+            profile: '-Ppit-session,pit-session-fade'
+          - scope: session-engine
+            profile: '-Ppit-session,pit-session-engine'
+          - scope: session-seek
+            profile: '-Ppit-session,pit-session-seek'
+          - scope: session-keep
+            profile: '-Ppit-session,pit-session-keep'
+          - scope: session-sleep
+            profile: '-Ppit-session,pit-session-sleep'
+          - scope: session-run
+            profile: '-Ppit-session,pit-session-run'
+          - scope: session-rest
+            profile: '-Ppit-session,pit-session-rest'
     env:
       PROFILE: ${{ matrix.profile }}
 
@@ -42,10 +80,19 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
 
-      # Two scopes, both from pom.xml: the service layer, where the ramp arithmetic, fade curves and scheduling live,
-      # and the home-control clients.
+      # Read-only. With no key (the warm job failed) the job downloads for itself, and says so in its own result.
+      - name: Restore the Maven cache
+        if: needs.deps.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: ${{ needs.deps.outputs.key }}
+
+      # The scopes are pom.xml's: the service layer, where the ramp arithmetic, fade curves and scheduling live, the
+      # home-control clients, and the session engine in parts.
       - name: Run PIT
         id: pit
         run: |

@@ -1,6 +1,5 @@
 package org.gregochr.liminal.session;
 
-import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -129,8 +129,8 @@ public final class WakeRuns {
 
     private void run(Firing firing) {
         SessionId id = SessionId.wake(firing.alarmId(), firing.firedAt());
-        Boolean already = Contained.call(() -> context.store().exists(id.key()), LOG,
-            "Whether a wake is saved could not be read; it is started all the same");
+        Boolean already = ask("saved " + firing.alarmId(), () -> context.store().exists(id.key()),
+            "Whether a wake is saved could not be read; it is started all the same").within(context.ports().pause());
         if (engine.closed()) {
             done(firing);
         } else if (Boolean.TRUE.equals(already)) {
@@ -148,43 +148,94 @@ public final class WakeRuns {
             List.of(), new WakePlan.Levels(0, 0, 0));
         var record = Records.of(id, nothing, firing.firedAt(), firing.deadline());
         record.setEndedAt(context.ports().now());
-        if (!Boolean.FALSE.equals(Contained.call(() -> context.store().add(record), LOG,
-                "A missed alarm could not be saved"))) {
+        Boolean added = ask("missed " + firing.alarmId(), () -> context.store().add(record),
+            "A missed alarm could not be saved").within(context.ports().pause());
+        if (!Boolean.FALSE.equals(added)) {
             context.alert(firing.userId(), "Alarm missed", "Your alarm was missed.");
         }
         firing.result().complete(Fired.GIVEN_UP);
         done(firing);
     }
 
-    /** The alarm's settings, tried until the deadline; empty if there is nothing to start. */
+    private <T> StoreRead<T> ask(String name, Callable<T> read, String failure) {
+        return StoreRead.start(context.ports().spawner(), name, read, LOG, failure);
+    }
+
+    /**
+     * The alarm's settings, tried until the deadline; empty if there is nothing to start. A read that hangs is a
+     * failed one for the telling and the deadline, and is waited for again rather than joined by another.
+     */
     private Optional<WakePlan> read(Firing firing) {
         Instant since = context.ports().tick();
         boolean told = false;
+        StoreRead<Read> out = settings(firing);
         while (!firing.cancelled().stopped()) {
-            Read read = Contained.call(() -> new Read(plans.wake(firing.alarmId(), firing.firedAt())), LOG,
-                "An alarm's settings could not be read; it is tried again");
+            boolean answered = out.await(context.ports().pause(), patience(firing));
+            // What a firing stopped meanwhile hears is nothing: it is neither started nor told of.
+            if (firing.cancelled().stopped()) {
+                break;
+            }
+            Read read = out.answer();
             if (read != null) {
-                if (read.plan().isEmpty()) {
-                    give(firing, "Your alarm has nothing set up to play or light.");
-                }
-                return read.plan();
+                return found(firing, read);
             }
-            if (!context.ports().now().isBefore(firing.deadline())) {
-                give(firing, "liminal could not read your alarm's settings.");
-                return Optional.empty();
+            if (lapsed(firing)) {
+                break;
             }
-            if (!told && Duration.between(since, context.ports().tick()).compareTo(TRYING) >= 0) {
-                told = true;
-                context.alert(firing.userId(), "Wake-up still trying", "liminal cannot read your alarm yet.");
+            told = told || stillTrying(firing, since);
+            if (answered) {
+                out = again(firing);
             }
-            try {
-                context.ports().pause().await(firing.cancelled(), Fade.RETRY);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return Optional.empty();
+            if (out == null || Thread.currentThread().isInterrupted()) {
+                break;
             }
         }
         return Optional.empty();
+    }
+
+    private StoreRead<Read> settings(Firing firing) {
+        return ask("settings " + firing.alarmId(), () -> new Read(plans.wake(firing.alarmId(), firing.firedAt())),
+            "An alarm's settings could not be read; it is tried again");
+    }
+
+    private Optional<WakePlan> found(Firing firing, Read read) {
+        if (read.plan().isEmpty()) {
+            give(firing, "Your alarm has nothing set up to play or light.");
+        }
+        return read.plan();
+    }
+
+    private boolean lapsed(Firing firing) {
+        boolean past = !context.ports().now().isBefore(firing.deadline());
+        if (past) {
+            give(firing, "liminal could not read your alarm's settings.");
+        }
+        return past;
+    }
+
+    private boolean stillTrying(Firing firing, Instant since) {
+        boolean due = Duration.between(since, context.ports().tick()).compareTo(TRYING) >= 0;
+        if (due) {
+            context.alert(firing.userId(), "Wake-up still trying", "liminal cannot read your alarm yet.");
+        }
+        return due;
+    }
+
+    /** The next read after one that failed, when it is time for it; null if there is to be none. */
+    private StoreRead<Read> again(Firing firing) {
+        try {
+            context.ports().pause().await(firing.cancelled(), Fade.RETRY);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        return firing.cancelled().stopped() ? null : settings(firing);
+    }
+
+    /** How long a read is waited for at a time: never past the deadline, if that is still to come. */
+    private Duration patience(Firing firing) {
+        Duration left = Duration.between(context.ports().now(), firing.deadline());
+        return left.isPositive() && left.compareTo(StoreRead.BOUND) < 0 ? left : StoreRead.BOUND;
     }
 
     private synchronized void give(Firing firing, String why) {

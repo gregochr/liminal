@@ -15,24 +15,29 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class FiringLedger {
 
-    private final Map<Long, Integer> inFlight = new ConcurrentHashMap<>();
+    private final Map<Stopper, Integer> inFlight = new ConcurrentHashMap<>();
     private final Map<Stopper, Instant> stopped = new ConcurrentHashMap<>();
     private final Map<Long, Instant> owed = new ConcurrentHashMap<>();
 
-    /** Who stopped which alarm: one user's stop says nothing about another's. */
+    /** Whose alarm: one user's stop says nothing about another's. */
     private record Stopper(long userId, long alarmId) {
     }
 
-    void began(long alarmId) {
-        inFlight.merge(alarmId, 1, Integer::sum);
+    void began(long userId, long alarmId) {
+        inFlight.merge(new Stopper(userId, alarmId), 1, Integer::sum);
     }
 
-    void ended(long alarmId) {
-        inFlight.computeIfPresent(alarmId, (id, count) -> count == 1 ? null : count - 1);
+    void ended(long userId, long alarmId) {
+        inFlight.computeIfPresent(new Stopper(userId, alarmId), (key, count) -> count == 1 ? null : count - 1);
     }
 
     boolean inFlight(long alarmId) {
-        return inFlight.containsKey(alarmId);
+        return inFlight.keySet().stream().anyMatch(key -> key.alarmId() == alarmId);
+    }
+
+    /** Whether a firing of this user's alarm is being got going. */
+    boolean inFlight(long userId, long alarmId) {
+        return inFlight.containsKey(new Stopper(userId, alarmId));
     }
 
     void stopped(long userId, long alarmId, Instant at) {

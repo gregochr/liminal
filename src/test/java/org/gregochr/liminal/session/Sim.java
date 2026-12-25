@@ -86,10 +86,27 @@ final class Sim implements Pause, Spawner {
             return;
         }
         Task task = current.get();
+        if (task == null) {
+            drive(stop, clock.instant().plus(delay));
+            return;
+        }
         task.wakeAt = clock.instant().plus(delay);
         task.signal = stop;
         task.parked.release();
         task.go.acquireUninterruptibly();
+    }
+
+    /** A wait by the test's own thread: the engine's threads run until it is over. */
+    private void drive(StopSignal stop, Instant until) {
+        Task next = next(until);
+        while (!stop.stopped() && next != null) {
+            advanceTo(due(next));
+            resume(next);
+            next = next(until);
+        }
+        if (!stop.stopped()) {
+            advanceTo(until);
+        }
     }
 
     void onAdvance(Runnable work) {
