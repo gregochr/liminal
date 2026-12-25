@@ -609,9 +609,9 @@ threshold of 85, set in `pom.xml` and ratcheted up, never down.
 
 | Part (profile) | Mutates | Killed / total, local, 2026-12-25 |
 |---|---|---|
-| `pit-service-alarm` | `service.alarm` | 374 / 376 (99%) |
+| `pit-service-alarm` | `service.alarm` | 427 / 438 (97%) |
 | `pit-service-rest` | every other `service` class | 819 / 826 (99%) |
-| `pit-web` | `controller`, `config` | 90 / 90 (100%) |
+| `pit-web` | `controller`, `config` | 95 / 95 (100%) |
 | `pit-homecontrol` | `homecontrol` | not re-measured |
 | `pit-session` with `pit-session-`{`stop`, `fade`, `engine`, `seek`, `keep`, `sleep`, `run`, `rest`} | `session`, one job a part; `rest` takes every class the others do not name | not re-measured |
 
