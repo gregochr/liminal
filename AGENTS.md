@@ -121,7 +121,7 @@ scenario; a fix PR is expected to remove its entry:
   failure alerting; `SleepService` has its own executor, curve-based scheduling,
   bounded retry, verification polling and notifications. The safety-critical
   path (wake) is the less resilient of the two.
-- **JPA entities are used as the wire format.** `@RequestBody Alarm` and the
+- **JPA entities are used as the wire format.** `@RequestBody Alarm` (now `AlarmRequest`) and the
   whole-config PUT are the direct cause of several defects, including
   mass-assignment and lost-update races.
 - **Runtime state lives in `ConcurrentHashMap`s** (`activeAlarms`,

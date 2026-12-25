@@ -875,7 +875,7 @@ project's own bar: *could this make the alarm not play, with nobody told?*
 
 Two structural causes behind several of the above, worth fixing at the root:
 
-- **JPA entities are used as the wire format.** `@RequestBody Alarm` and the whole-object
+- **JPA entities are used as the wire format.** `@RequestBody Alarm` (now `AlarmRequest`) and the whole-object
   config PUT caused the day-of-week break, the cross-user alarm creation, the Hue app key
   round-tripping through the browser, and lost-update races between settings saves.
 - **Wake and sleep are two divergent ramp implementations**, and the safety-critical one is
