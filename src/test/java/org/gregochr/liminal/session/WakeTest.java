@@ -209,6 +209,98 @@ class WakeTest extends Bench {
         assertThat(result).hasValue(null);
     }
 
+    @Test
+    void aSilenceCountsFromItsFirstLookAndEndsTheWakeAtThirtySecondsExactly() {
+        keeping();
+        seconds(20);
+        sonos.cancel(LOUNGE, "restart");
+        sonos.room("lounge").playback = "STOPPED";
+        // First seen at 25.
+        seconds(34);
+        assertThat(result).hasValue(null);
+        seconds(1);
+
+        assertThat(result).hasValue(WakeKeep.Result.LOST);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"radio_two", ","})
+    void whatElseSoundsInOneRoomIsNothingWhileOursSoundsInAnother(String favourite) {
+        sounding(40, 40, 20);
+        sonos.group("lounge");
+        sonos.group("bed1");
+        sonos.playing("radio_one", 40, "lounge");
+        sonos.playing(favourite, 25, "bed1");
+        keep(Duration.ofMinutes(20));
+        minutes(2);
+
+        assertThat(result).hasValue(null);
+        assertThat(session.note(ROOM).heard()).isEqualTo(40);
+        assertThat(session.note("sonos:bed1").heard()).isNull();
+    }
+
+    @Test
+    void withNoFadeALevelIsSomebodysTenSecondsIn() {
+        sounding(40, 40, 20);
+        keep(Duration.ofMinutes(20));
+        seconds(1);
+        assertThat(session.note(ROOM).heard()).isNull();
+        seconds(20);
+
+        assertThat(session.note(ROOM).heard()).isEqualTo(40);
+    }
+
+    @Test
+    void whenItLastSoundedIsWhatWasSavedOfIt() {
+        sounding(40, 40, 20);
+        seconds(50);
+        sonos.other(LOUNGE, "pause", FakeApi.JSON.createObjectNode());
+        seconds(50);
+        session.remember(record -> record.setSoundedAt(NOW.plusSeconds(90)));
+
+        keep(Duration.ofMinutes(20));
+        seconds(60);
+
+        // The pause was before the music was last heard, so it does not explain the silence now.
+        assertThat(result).hasValue(WakeKeep.Result.LOST);
+    }
+
+    @Test
+    void aPauseWhoseCommandIsNamedEndsTheFadingWakeAtOnce() {
+        keeping();
+        seconds(20);
+        sonos.other(LOUNGE, "pause", FakeApi.JSON.createObjectNode());
+        seconds(16);
+
+        assertThat(result).hasValue(WakeKeep.Result.LEFT);
+    }
+
+    @Test
+    void aFadeThatOutlastsItsEndIsFollowedUntilItIsDone() {
+        sounding(10, 40, 20);
+        keep(Duration.ofMinutes(10));
+        minutes(15);
+        assertThat(result).hasValue(null);
+        minutes(6);
+
+        assertThat(result).hasValue(WakeKeep.Result.END);
+        assertThat(applied("ramp ")).hasSize(1);
+    }
+
+    @Test
+    void aFadeThatWasNeverPostedDoesNotKeepAWakePastItsEndNorIsPostedAfterIt() {
+        sonos.fail("/ramp", FakeApi.Fault.OFFLINE, 1_000);
+        sounding(10, 40, 2);
+        keep(Duration.ofMinutes(5));
+        minutes(3);
+        long sent = sonos.sent.size();
+        minutes(2);
+        seconds(20);
+
+        assertThat(result).hasValue(WakeKeep.Result.END);
+        assertThat(sonos.sent).hasSize((int) sent);
+    }
+
     // The goal
 
     private final Map<String, ResourceState> rooms = new LinkedHashMap<>();
