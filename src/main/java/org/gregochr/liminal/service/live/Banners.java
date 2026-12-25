@@ -59,13 +59,18 @@ public class Banners {
     }
 
     /**
-     * One banner for each room or light a stop gave up on. Needs nothing from the database.
+     * One banner for each room or light a stop gave up on, saying which of the two it is: a room's speaker and its
+     * lights often share a name. Needs nothing from the database.
      *
      * @param unstopped {@code sonos:<room>} and {@code hue:<path>}
      */
     public List<LiveState.Banner> stopFailed(List<String> unstopped) {
-        return unstopped.stream().map(this::named).distinct()
+        return unstopped.stream().distinct().map(this::described)
             .map(name -> banner(BannerKind.STOP_FAILED, name)).toList();
+    }
+
+    private String described(String target) {
+        return "the " + named(target) + (target.startsWith("sonos:") ? " speaker" : " lights");
     }
 
     /** The name a person knows it by, from the last catalogue read, or failing that its key. */

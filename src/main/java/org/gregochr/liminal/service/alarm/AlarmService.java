@@ -82,75 +82,127 @@ public class AlarmService {
         return created;
     }
 
+    /*
+     * Switching off, changing to off and deleting tell an engine that holds the wake before any lock or the database,
+     * and again once it is done. The call-off is recorded once it is saved, as of when it was asked: what lands late
+     * reaches no further than that.
+     */
+
     /** Changes an alarm. A wake that is running is left alone unless the change switches the alarm off. */
     public Alarm update(long userId, long id, Alarm wanted) {
-        return locks.with(id, () -> {
-            boolean off = Boolean.FALSE.equals(wanted.getEnabled());
-            ownedOrStop(userId, id, off);
+        Instant pressed = clock.instant();
+        boolean off = Boolean.FALSE.equals(wanted.getEnabled());
+        if (off && holds(userId, id, false)) {
             rules.check(wanted);
-            try {
-                return transactions.execute(status -> {
-                    Alarm alarm = owned(userId, id);
-                    rules.apply(wanted, alarm);
-                    Alarm saved = alarms.save(alarm);
-                    schedule.set(saved);
-                    if (off) {
-                        schedule.cancelSnooze(id);
-                    }
-                    return saved;
-                });
-            } finally {
+            stopAtOnce(userId, id);
+        }
+        return store.get(() -> locks.with(id, () -> changed(userId, id, wanted, off, pressed)));
+    }
+
+    private Alarm changed(long userId, long id, Alarm wanted, boolean off, Instant pressed) {
+        ownedOrStop(userId, id, off);
+        rules.check(wanted);
+        try {
+            Alarm changed = transactions.execute(status -> {
+                Alarm alarm = owned(userId, id);
+                rules.apply(wanted, alarm);
+                Alarm saved = alarms.save(alarm);
+                schedule.set(saved);
                 if (off) {
-                    engine.stopWake(userId, id);
+                    schedule.cancelSnooze(id);
                 }
-                news.changed(userId);
+                return saved;
+            });
+            if (off) {
+                calledOffAndCancelled(userId, id, pressed);
             }
-        });
+            return changed;
+        } finally {
+            if (off) {
+                stopAgain(userId, id, pressed);
+            }
+            news.changed(userId);
+        }
     }
 
     /** Switches an alarm on or off. Off also cancels its snooze and stops its wake. */
     public Alarm setEnabled(long userId, long id, boolean enabled) {
-        return locks.with(id, () -> {
-            Alarm before = ownedOrStop(userId, id, !enabled);
-            if (enabled) {
-                rules.check(before);
-            }
-            try {
-                return transactions.execute(status -> {
-                    Alarm alarm = owned(userId, id);
-                    alarm.setEnabled(enabled);
-                    Alarm saved = alarms.save(alarm);
-                    schedule.set(saved);
-                    if (!enabled) {
-                        schedule.cancelSnooze(id);
-                    }
-                    return saved;
-                });
-            } finally {
+        Instant pressed = clock.instant();
+        if (!enabled) {
+            stopAtOnce(userId, id);
+        }
+        return store.get(() -> locks.with(id, () -> switched(userId, id, enabled, pressed)));
+    }
+
+    private Alarm switched(long userId, long id, boolean enabled, Instant pressed) {
+        Alarm before = ownedOrStop(userId, id, !enabled);
+        if (enabled) {
+            rules.check(before);
+        }
+        try {
+            Alarm switched = transactions.execute(status -> {
+                Alarm alarm = owned(userId, id);
+                alarm.setEnabled(enabled);
+                Alarm saved = alarms.save(alarm);
+                schedule.set(saved);
                 if (!enabled) {
-                    engine.stopWake(userId, id);
+                    schedule.cancelSnooze(id);
                 }
-                news.changed(userId);
+                return saved;
+            });
+            if (!enabled) {
+                calledOffAndCancelled(userId, id, pressed);
             }
-        });
+            return switched;
+        } finally {
+            if (!enabled) {
+                stopAgain(userId, id, pressed);
+            }
+            news.changed(userId);
+        }
     }
 
     /** Deletes an alarm with its snooze, and stops its wake. */
     public void delete(long userId, long id) {
-        locks.run(id, () -> {
-            ownedOrStop(userId, id, true);
-            try {
-                transactions.executeWithoutResult(status -> {
-                    alarms.delete(owned(userId, id));
-                    schedule.removeAlarm(id);
-                    schedule.cancelSnooze(id);
-                });
-                log.info("Alarm deleted — alarmId={}, userId={}", id, userId);
-            } finally {
-                engine.stopWake(userId, id);
-                news.changed(userId);
-            }
-        });
+        Instant pressed = clock.instant();
+        stopAtOnce(userId, id);
+        store.run(() -> locks.run(id, () -> deleted(userId, id, pressed)));
+    }
+
+    private void deleted(long userId, long id, Instant pressed) {
+        ownedOrStop(userId, id, true);
+        try {
+            transactions.executeWithoutResult(status -> {
+                alarms.delete(owned(userId, id));
+                schedule.removeAlarm(id);
+                schedule.cancelSnooze(id);
+            });
+            calledOffAndCancelled(userId, id, pressed);
+            log.info("Alarm deleted — alarmId={}, userId={}", id, userId);
+        } finally {
+            stopAgain(userId, id, pressed);
+            news.changed(userId);
+        }
+    }
+
+    /** Only what the engine holds for this user justifies a stop before the database has been asked whose it is. */
+    private void stopAtOnce(long userId, long id) {
+        if (holds(userId, id, false)) {
+            engine.stopWake(userId, id);
+            news.changed(userId);
+        }
+    }
+
+    /** The second stop of one alarm, which leaves be a wake that fell due after the press. */
+    private CompletableFuture<StopOutcome> stopAgain(long userId, long id, Instant pressed) {
+        return ledger.rangSince(userId, id, pressed) ? CompletableFuture.completedFuture(StopOutcome.NO_SESSION)
+            : engine.stopWake(userId, id);
+    }
+
+    /** For a change that is saved, its snooze with it. */
+    private void calledOffAndCancelled(long userId, long id, Instant pressed) {
+        ledger.callOff(userId, id, pressed);
+        ledger.cancelled(userId, id, pressed);
     }
 
     /** Snoozes a wake that is running or being started. The snooze is stored before the music is stopped. */
@@ -171,13 +223,13 @@ public class AlarmService {
             throw new ConflictException("This alarm is not ringing, so there is nothing to snooze.");
         }
         Instant at = clock.instant().plus(SNOOZE);
-        transactions.executeWithoutResult(status -> schedule.snooze(id, userId, at));
-        // A Stop pressed while this waited for the database wins: a snooze landing late must not ring.
-        if (ledger.stoppedSince(userId, id, asked)) {
+        transactions.executeWithoutResult(status -> schedule.snooze(id, userId, at, asked));
+        // A call-off made while this waited for the database wins: a snooze landing late must not ring.
+        if (ledger.calledOff(userId, id, true, asked)) {
             schedule.cancelSnooze(id, at.toString());
             throw new ConflictException("This alarm was stopped.");
         }
-        engine.stopWake(userId, id);
+        stopAgain(userId, id, asked);
         news.changed(userId);
         log.info("Snoozed — alarmId={}, restartAt={}", id, at);
         return new PendingSnooze(id, at);
@@ -190,9 +242,13 @@ public class AlarmService {
 
     /** Cancels a pending snooze. */
     public void cancelSnooze(long userId, long id) {
+        Instant pressed = clock.instant();
+        // Before the database is asked: a snooze called off does not ring even if it cannot be cancelled now.
+        ledger.callOffSnooze(userId, id, pressed);
         store.run(() -> locks.run(id, () -> {
             owned(userId, id);
-            schedule.cancelSnooze(id);
+            schedule.cancelSnoozeSetBy(id, userId, pressed);
+            ledger.cancelled(userId, id, pressed);
             news.changed(userId);
         }));
     }
@@ -207,15 +263,16 @@ public class AlarmService {
     public CompletableFuture<StopOutcome> stop(long userId, long id) {
         Instant pressed = clock.instant();
         // One being got going, and not yet the engine's, is stopped too: it may be waiting for the database.
-        boolean held = holds(userId, id, false) || !engine.loaded() || ledger.inFlight(userId, id);
-        // Kept before the engine is told: a firing looks for it after handing itself over.
-        if (held) {
-            ledger.stopped(userId, id, pressed);
-        }
+        // Whether this user is known to have it, whatever the database says: an engine still loading knows nothing.
+        boolean theirs = holds(userId, id, false) || ledger.inFlight(userId, id);
+        boolean held = theirs || !engine.loaded();
+        // Kept before the engine is told: a firing looks for it after handing itself over. Whose it is need not be
+        // known: it counts only against this user's own firings and snoozes.
+        ledger.callOff(userId, id, pressed);
         CompletableFuture<StopOutcome> first = held ? engine.stopWake(userId, id)
             : CompletableFuture.completedFuture(StopOutcome.NO_SESSION);
         try {
-            return store.get(() -> saved(userId, id, pressed, first));
+            return store.get(() -> saved(userId, id, pressed, theirs, first));
         } catch (DataAccessException | TransactionException e) {
             if (held) {
                 log.warn("The database failed while an alarm was stopped; its wake is stopped — alarmId={}", id);
@@ -228,24 +285,31 @@ public class AlarmService {
     }
 
     /** What the database keeps of a Stop, and the snooze it cancels. */
-    private CompletableFuture<StopOutcome> saved(long userId, long id, Instant pressed,
+    private CompletableFuture<StopOutcome> saved(long userId, long id, Instant pressed, boolean theirs,
             CompletableFuture<StopOutcome> first) {
         transactions.executeWithoutResult(status -> alarms.markStopped(id, userId, pressed));
         return locks.with(id, () -> {
-            owned(userId, id);
-            ledger.stopped(userId, id, clock.instant());
-            return first.thenCombine(cancelAndStop(userId, id), AlarmService::both);
+            try {
+                owned(userId, id);
+            } catch (AlarmNotFoundException e) {
+                // One that is theirs and has been deleted is stopped like any other: that it is gone is no failure.
+                if (!theirs) {
+                    throw e;
+                }
+            }
+            return first.thenCombine(cancelAndStop(userId, id, pressed), AlarmService::both);
         });
     }
 
-    private CompletableFuture<StopOutcome> cancelAndStop(long userId, long id) {
+    private CompletableFuture<StopOutcome> cancelAndStop(long userId, long id, Instant pressed) {
         CompletableFuture<StopOutcome> outcome;
         boolean snoozed = false;
         try {
-            snoozed = schedule.snoozedUntil(id).isPresent();
-            schedule.cancelSnooze(id);
+            boolean waiting = schedule.snoozedUntil(id).isPresent();
+            snoozed = schedule.cancelSnoozeSetBy(id, userId, pressed) && waiting;
+            ledger.cancelled(userId, id, pressed);
         } finally {
-            outcome = engine.stopWake(userId, id);
+            outcome = stopAgain(userId, id, pressed);
         }
         return snoozed ? outcome.thenApply(AlarmService::calledOff) : outcome;
     }

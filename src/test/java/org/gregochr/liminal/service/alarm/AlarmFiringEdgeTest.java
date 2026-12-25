@@ -33,7 +33,7 @@ class AlarmFiringEdgeTest extends AlarmFiringFixture {
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class),
             bound);
         AlarmFiring busy = new AlarmFiring(alarms, schedule, times, impatient, ledger, oneOffs, engine,
-            notifications, Clock.fixed(NOW, ZoneOffset.UTC), bound);
+            notifications, Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
         return CompletableFuture.runAsync(() -> busy.run(due), TestBounds.THREADS);
     }
 
@@ -76,7 +76,7 @@ class AlarmFiringEdgeTest extends AlarmFiringFixture {
     @Test
     void aFiringStoppedBeforeItsJobRanAsksTheDatabaseNothingAboutIt() {
         stored(AlarmType.RECURRING, true);
-        ledger.stopped(9, 1, NOW);
+        ledger.callOff(9, 1, NOW);
 
         firing.run(due(TODAY, false));
 
@@ -90,7 +90,7 @@ class AlarmFiringEdgeTest extends AlarmFiringFixture {
     void aStopPressedWhileTheAlarmWasReadIsNotAFailure() {
         Alarm alarm = stored(AlarmType.RECURRING, true);
         when(alarms.findById(1L)).thenAnswer(call -> {
-            ledger.stopped(9, 1, NOW);
+            ledger.callOff(9, 1, NOW);
             return Optional.of(alarm);
         });
 
@@ -115,16 +115,16 @@ class AlarmFiringEdgeTest extends AlarmFiringFixture {
 
         firing.run(snoozeDue());
 
-        assertThat(schedule.snoozeMark(1)).contains(TODAY.toString());
+        assertThat(schedule.snoozeStands(1, TODAY.toString())).isTrue();
     }
 
     @Test
     void cancellingOneSnoozeLeavesAnotherSetSince() {
-        schedule.snooze(1, 4, NOW);
+        schedule.snooze(1, 4, NOW, TODAY);
 
         schedule.cancelSnooze(1, TODAY.toString());
 
-        assertThat(schedule.snoozeMark(1)).contains(NOW.toString());
+        assertThat(schedule.snoozeStands(1, NOW.toString())).isTrue();
     }
 
     @Test

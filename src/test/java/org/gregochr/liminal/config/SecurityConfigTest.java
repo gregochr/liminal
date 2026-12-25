@@ -2,7 +2,10 @@ package org.gregochr.liminal.config;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
+import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.SignedInUsers;
 import org.gregochr.liminal.service.SseTicketService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +27,13 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -53,14 +62,17 @@ class SecurityConfigTest {
 
     private final JwtService jwt = new JwtService(SECRET, null);
     private final SseTicketService tickets = new SseTicketService();
+    private final UserRepository users = mock(UserRepository.class);
     private GenericWebApplicationContext context;
     private MockMvc mvc;
 
     private void start(String... profiles) {
+        when(users.findById(7L)).thenReturn(Optional.of(User.builder().username("alice").build()));
         context = new GenericWebApplicationContext();
         context.setServletContext(new MockServletContext());
         context.getEnvironment().setActiveProfiles(profiles);
-        context.registerBean(JwtAuthenticationFilter.class, () -> new JwtAuthenticationFilter(jwt, tickets));
+        context.registerBean(JwtAuthenticationFilter.class, () -> new JwtAuthenticationFilter(jwt, tickets,
+            new SignedInUsers(users, Runnable::run, Clock.systemUTC(), Duration.ofSeconds(1))));
         new AnnotatedBeanDefinitionReader(context).register(Web.class, SecurityConfig.class, Everything.class);
         context.refresh();
         mvc = MockMvcBuilders.webAppContextSetup(context)

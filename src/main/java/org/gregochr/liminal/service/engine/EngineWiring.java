@@ -62,8 +62,8 @@ public class EngineWiring {
     /** A wake's settings, from the alarm and its owner's saved choices. */
     @Bean
     public StoredWakePlans wakePlans(AlarmRepository alarms, SettingsService settings,
-            NotificationService notifications, @Lazy EngineNews news) {
-        return new StoredWakePlans(alarms, settings, notifications, news);
+            @Lazy EngineNews news) {
+        return new StoredWakePlans(alarms, settings, news);
     }
 
     /** A wake from its firing. */

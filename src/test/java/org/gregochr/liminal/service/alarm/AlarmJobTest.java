@@ -74,4 +74,15 @@ class AlarmJobTest {
 
         verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(5000), false, "mark"));
     }
+
+    @Test
+    void aSnoozeHandsOnWhenItWasSet() throws SchedulerException {
+        data(Map.of("set", "1970-01-01T00:00:01Z"));
+        when(context.getScheduledFireTime()).thenReturn(new Date(5000));
+
+        new AlarmJob(firing).execute(context);
+
+        verify(firing).run(new AlarmFiring.Due(3, 4, Instant.ofEpochMilli(5000), true, "mark",
+            Instant.ofEpochMilli(1000)));
+    }
 }

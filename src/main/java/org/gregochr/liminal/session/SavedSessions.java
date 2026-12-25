@@ -30,6 +30,15 @@ final class SavedSessions {
         this.context = context;
     }
 
+    private void adopt(SavedSession record, Consumer<SavedSession> adopt) {
+        Object taken = Contained.call(Executors.callable(() -> adopt.accept(record), Boolean.TRUE), LOG,
+            "A saved session could not be taken up again");
+        if (taken == null) {
+            context.alert(record.getUserId(), "Something went wrong",
+                "liminal could not take up your session again. Please check your rooms and lights.");
+        }
+    }
+
     /**
      * Hands over every saved session that may still matter, the newest first: a room two of them name is the later
      * one's. Then says they are all in, and clears out the old ones.
@@ -51,8 +60,7 @@ final class SavedSessions {
         if (found == null) {
             return false;
         }
-        found.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt.accept(record)), LOG,
-            "A saved session could not be taken up again"));
+        found.reversed().forEach(record -> adopt(record, adopt));
         allRead.run();
         StoreRead.start(context.ports().spawner(), "old sessions", Executors.callable(
             () -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))), LOG,

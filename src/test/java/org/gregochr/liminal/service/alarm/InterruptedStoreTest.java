@@ -48,5 +48,6 @@ class InterruptedStoreTest {
 
         assertThat(ledger.inFlight(3)).isTrue();
         assertThat(ledger.inFlight(2)).isFalse();
+        assertThat(ledger.inFlight(5, 3)).isFalse();
     }
 }

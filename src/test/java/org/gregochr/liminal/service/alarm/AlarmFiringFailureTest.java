@@ -54,7 +54,7 @@ class AlarmFiringFailureTest {
     private AlarmFiring firing(OneOffs oneOffs) {
         return new AlarmFiring(alarms, new AlarmSchedule(quartz, times, manager), times, new AlarmLocks(), ledger,
             oneOffs, engine, notifications, Clock.fixed(TODAY, ZoneOffset.UTC),
-            bound);
+            bound, userId -> { });
     }
 
     private AlarmFiring firing() {

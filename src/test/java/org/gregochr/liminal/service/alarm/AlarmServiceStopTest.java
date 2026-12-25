@@ -66,14 +66,14 @@ class AlarmServiceStopTest extends AlarmServiceFixture {
     @Test
     void stopCancelsTheSnoozeAndStopsTheWake() {
         long id = service.create(sam, weekly()).getId();
-        schedule.snooze(id, sam, NOW.plusSeconds(60));
+        schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
 
         // Calling the snooze off is something stopped, though the engine found it quiet.
         assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.STOPPING);
 
         assertThat(schedule.snoozedUntil(id)).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake " + id);
-        assertThat(ledger.stoppedSince(sam, id, NOW)).isTrue();
+        assertThat(ledger.calledOff(sam, id, false, NOW)).isTrue();
     }
 
     @ParameterizedTest
@@ -83,7 +83,7 @@ class AlarmServiceStopTest extends AlarmServiceFixture {
             StopOutcome said) {
         long id = service.create(sam, weekly()).getId();
         if (snoozed) {
-            schedule.snooze(id, sam, NOW.plusSeconds(60));
+            schedule.snooze(id, sam, NOW.plusSeconds(60), NOW.minusSeconds(480));
         }
         engine.outcome = CompletableFuture.completedFuture(engineSaid);
 

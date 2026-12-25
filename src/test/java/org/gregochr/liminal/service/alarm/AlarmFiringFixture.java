@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,6 +42,7 @@ abstract class AlarmFiringFixture {
     final AlarmLocks locks = new AlarmLocks();
     final StoreBound bound = TestBounds.generous();
     final FiringLedger ledger = new FiringLedger();
+    final List<Long> told = new CopyOnWriteArrayList<>();
     Scheduler quartz;
     AlarmSchedule schedule;
     AlarmFiring firing;
@@ -53,7 +55,7 @@ abstract class AlarmFiringFixture {
         schedule = new AlarmSchedule(quartz, times, manager);
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC), bound);
+            Clock.fixed(NOW, ZoneOffset.UTC), bound, told::add);
     }
 
     @AfterEach
@@ -75,7 +77,7 @@ abstract class AlarmFiringFixture {
 
     /** A snooze that is stored, as one that fires is, and its firing. */
     AlarmFiring.Due snoozeDue() {
-        schedule.snooze(1, 4, TODAY);
+        schedule.snooze(1, 4, TODAY, TODAY.minusSeconds(540));
         return due(TODAY, true);
     }
 

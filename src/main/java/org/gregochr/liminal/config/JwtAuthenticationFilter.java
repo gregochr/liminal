@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.SseTicketService;
+import org.gregochr.liminal.service.SignedInUsers;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,6 +22,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final SseTicketService sseTicketService;
+    private final SignedInUsers users;
 
     /** Full API access, from a Bearer JWT. */
     static final String ROLE_USER = "ROLE_USER";
@@ -29,9 +31,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     static final String ROLE_STREAM = "ROLE_STREAM";
 
     /** Creates the filter with the services that validate a bearer token and resolve a stream ticket. */
-    public JwtAuthenticationFilter(JwtService jwtService, SseTicketService sseTicketService) {
+    public JwtAuthenticationFilter(JwtService jwtService, SseTicketService sseTicketService, SignedInUsers users) {
         this.jwtService = jwtService;
         this.sseTicketService = sseTicketService;
+        this.users = users;
     }
 
     @Override
@@ -60,7 +63,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // Recorded in .github/codeql-accepted.json rather than with a
                 // `// codeql[...]` comment: those are applied by Code Scanning on upload,
                 // which this repo cannot do, so the marker is simply never evaluated.
-                authenticate(jwtService.extractUserId(token), jwtService.extractUsername(token), ROLE_USER);
+                Long userId = jwtService.extractUserId(token);
+                String username = jwtService.extractUsername(token);
+                if (users.stillNamed(userId, username)) {
+                    authenticate(userId, username, ROLE_USER);
+                }
             }
         } else {
             // EventSource cannot set headers, so the stream authenticates with a short-lived

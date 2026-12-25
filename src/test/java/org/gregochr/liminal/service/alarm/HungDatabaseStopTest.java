@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** A stop or a snooze while the database hangs. */
@@ -37,13 +38,14 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
     @Test
     void aStopWhileTheDatabaseHangsAnswersWithWhatTheEngineSaid() throws Exception {
         engine.sessions.put(4L, List.of(FakeEngine.wake(1, SessionPhase.values()[0])));
-        when(alarms.markStopped(1L, 4L, NOW)).thenAnswer(call -> never(1));
+        when(alarms.markStopped(1L, 4L, NOW)).thenAnswer(call -> held(1));
         List<StopOutcome> answered = new ArrayList<>();
 
         finishes(() -> answered.add(service.stop(4, 1).join()));
 
         assertThat(answered).containsExactly(StopOutcome.QUIET);
         assertThat(engine.calls).containsExactly("stopWake 1");
+        verifyNoInteractions(notifications);
         assertThat(told).containsExactly(4L);
     }
 
@@ -63,7 +65,7 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
 
     @Test
     void anAlarmStoppedWhileItsReadHangsAndBeforeTheEngineHadItDoesNotRing() throws Exception {
-        when(alarms.findById(1L)).thenAnswer(call -> never(Optional.of(alarm(AlarmType.RECURRING))));
+        when(alarms.findById(1L)).thenAnswer(call -> held(Optional.of(alarm(AlarmType.RECURRING))));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
         assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
@@ -74,6 +76,7 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
 
         assertThat(engine.firings).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake 1");
+        verifyNoInteractions(notifications);
     }
 
     @Test
@@ -91,9 +94,9 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
         when(alarms.findByIdAndUserId(1L, 4L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
         engine.sessions.put(4L, List.of(FakeEngine.wake(1, SessionPhase.RUNNING)));
         org.mockito.Mockito.doAnswer(call -> {
-            ledger.stopped(4, 1, NOW);
+            ledger.callOff(4, 1, NOW);
             return null;
-        }).when(schedule).snooze(1, 4, NOW.plus(AlarmService.SNOOZE));
+        }).when(schedule).snooze(1, 4, NOW.plus(AlarmService.SNOOZE), NOW);
 
         assertThatThrownBy(() -> service.snooze(4, 1)).isInstanceOf(ConflictException.class);
 
@@ -102,7 +105,7 @@ class HungDatabaseStopTest extends HungDatabaseFixture {
     }
 
     private void refusedInTime(Runnable asked) throws Exception {
-        when(alarms.findByIdAndUserId(1L, 4L)).thenAnswer(call -> never(Optional.empty()));
+        when(alarms.findByIdAndUserId(1L, 4L)).thenAnswer(call -> held(Optional.empty()));
 
         finishes(() -> assertThatThrownBy(asked::run).isInstanceOf(QueryTimeoutException.class));
     }

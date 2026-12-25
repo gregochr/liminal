@@ -68,6 +68,11 @@ public class LiveEvents implements EngineNews {
     @Override
     public void changed(long userId) {
         assembler.invalidate(userId);
+        moved(userId);
+    }
+
+    @Override
+    public void moved(long userId) {
         each(browser -> browser.userId() == userId, Browser::changed);
     }
 

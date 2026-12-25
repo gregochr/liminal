@@ -5,7 +5,6 @@ import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.UserService;
-import org.gregochr.liminal.service.alarm.AlarmLocks;
 import org.gregochr.liminal.service.alarm.AlarmSchedule;
 import org.gregochr.liminal.service.alarm.AlarmService;
 import org.gregochr.liminal.service.settings.SettingsRequest;
@@ -156,9 +155,7 @@ abstract class SchedulingStoreContract {
             assertThat(firing.alarmId()).isEqualTo(id);
             assertThat(firing.userId()).isEqualTo(userId);
             assertThat(firing.due()).isEqualTo(lastDue);
-            // Under the alarm's lock, as a snooze is taken: the firing still holds it while it cancels a waiting one.
-            second.getBean(AlarmLocks.class).run(id,
-                () -> second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1)));
+            second.getBean(AlarmSchedule.class).snooze(id, userId, lastDue.plusSeconds(1), Instant.now());
             assertThat(nextFiring(second).due()).isEqualTo(lastDue.plusSeconds(1));
             assertThat(trigger(second, id).getNextFireTime()).isAfter(new Date());
         }

@@ -42,6 +42,7 @@ abstract class HungDatabaseFixture {
     final AlarmSchedule schedule = mock(AlarmSchedule.class);
     final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     final FakeEngine engine = new FakeEngine();
+    final NotificationService notifications = mock(NotificationService.class);
     final FiringLedger ledger = new FiringLedger();
     final AlarmLocks locks = new AlarmLocks(SHORT);
     final StoreBound bound = new StoreBound(TestBounds.THREADS, SHORT);
@@ -63,7 +64,7 @@ abstract class HungDatabaseFixture {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, store);
         return new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, to,
-            mock(NotificationService.class), clock, store);
+            notifications, clock, store, userId -> { });
     }
 
     static Alarm alarm(AlarmType type) {
@@ -71,9 +72,13 @@ abstract class HungDatabaseFixture {
             .days(List.of(DayOfWeek.values())).date(DISABLED_ON).wakeTime(DISABLED_AT).enabled(true).build();
     }
 
-    <T> T never(T then) throws InterruptedException {
+    <T> T held(T then) {
         reached.countDown();
-        hung.await();
+        try {
+            hung.await();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
         return then;
     }
 

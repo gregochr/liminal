@@ -117,7 +117,7 @@ abstract class SchedulingBreakageContract extends SchedulingStoreContract {
             long userId = user(app);
             long id = app.getBean(AlarmService.class)
                 .create(userId, daily(now().toLocalTime().plusHours(11))).getId();
-            app.getBean(AlarmSchedule.class).snooze(id, userId, Instant.now().plusSeconds(86_400));
+            app.getBean(AlarmSchedule.class).snooze(id, userId, Instant.now().plusSeconds(86_400), Instant.now());
             makeUnreadable(app, "snooze-" + id);
 
             app.getBean(ScheduleCheck.class).run();

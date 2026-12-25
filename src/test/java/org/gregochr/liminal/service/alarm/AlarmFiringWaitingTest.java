@@ -25,7 +25,7 @@ class AlarmFiringWaitingTest extends AlarmFiringFixture {
             throws InterruptedException, ExecutionException, TimeoutException {
         stored(AlarmType.RECURRING, true);
         for (Runnable calledOff : List.<Runnable>of(() -> schedule.cancelSnooze(1),
-                () -> schedule.snooze(1, 4, NOW.plusSeconds(540)))) {
+                () -> schedule.snooze(1, 4, NOW.plusSeconds(540), NOW))) {
             AlarmFiring.Due due = snoozeDue();
             locks.lock(1).lock();
             CompletableFuture<Void> job;
@@ -49,7 +49,7 @@ class AlarmFiringWaitingTest extends AlarmFiringFixture {
         CompletableFuture<Void> job;
         try {
             job = queued(due(TODAY, false));
-            ledger.stopped(9, 1, NOW);
+            ledger.callOff(9, 1, NOW);
         } finally {
             locks.lock(1).unlock();
         }

@@ -122,11 +122,12 @@ class WakeRunsTest extends EngineFixture {
     void aFiringSleptThroughByTenMinutesIsMissedAndSaidOnce() {
         Instant due = NOW.minus(Duration.ofMinutes(10));
 
-        runs.fire(ALARM, USER, due);
+        java.util.concurrent.CompletableFuture<Fired> fired = runs.fire(ALARM, USER, due);
         seconds(5);
         wakeRuns().fire(ALARM, USER, due);
         seconds(5);
 
+        assertThat(fired).isCompletedWithValue(Fired.GIVEN_UP);
         assertThat(alerts).containsExactly("Alarm missed");
         assertThat(sonos.sent).isEmpty();
         assertThat(store.saved.values()).singleElement()

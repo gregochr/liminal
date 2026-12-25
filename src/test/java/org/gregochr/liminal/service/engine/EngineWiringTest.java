@@ -77,7 +77,7 @@ class EngineWiringTest {
     void theWakePlansAreReadFromTheStoredAlarms() {
         when(alarms.findById(7L)).thenReturn(Optional.empty());
 
-        WakePlans plans = config.wakePlans(alarms, settings, notifications, news);
+        WakePlans plans = config.wakePlans(alarms, settings, news);
 
         assertThat(plans.wake(7, Instant.parse("2026-12-24T07:00:00Z"))).isEmpty();
     }
@@ -93,7 +93,7 @@ class EngineWiringTest {
             mock(PlatformTransactionManager.class), scheduling);
         SessionEngine engine = config.sessionEngine(ports, alerts, news, store);
         WakeRuns wakes = config.wakeRuns(engine, ports, alerts, store,
-            config.wakePlans(alarms, settings, notifications, news));
+            config.wakePlans(alarms, settings, news));
 
         assertThat(store).isInstanceOf(JpaSessionStore.class);
         assertThat(engine.loaded()).isFalse();

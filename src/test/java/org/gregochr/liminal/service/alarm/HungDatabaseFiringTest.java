@@ -4,6 +4,7 @@ import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.service.engine.FiringResult;
 import org.gregochr.liminal.support.FakeEngine;
 import org.junit.jupiter.api.Test;
+import org.quartz.SchedulerException;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -11,7 +12,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** A firing while the database or the schedule hangs. */
@@ -19,7 +22,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
 
     @Test
     void anAlarmWhoseReadHangsRingsForTheUserKeptInItsJob() throws Exception {
-        when(alarms.findById(1L)).thenAnswer(call -> never(Optional.empty()));
+        when(alarms.findById(1L)).thenAnswer(call -> held(Optional.empty()));
 
         finishes(() -> firing.run(due(false)));
 
@@ -40,11 +43,24 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
         assertRangForItsOwner();
         assertThat(ledger.owed(1)).contains(DUE);
         assertThat(ledger.inFlight(1)).isFalse();
+        verifyNoInteractions(notifications);
     }
 
     @Test
     void aSnoozeThatCannotBeLookedUpInTimeRings() throws Exception {
-        when(schedule.snoozeStands(1, "mark")).thenAnswer(call -> never(false));
+        when(schedule.snoozeStands(1, "mark")).thenAnswer(call -> held(false));
+        when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
+
+        finishes(() -> firing.run(due(true)));
+
+        assertRangForItsOwner();
+        // It is the snooze ringing: there is none waiting for it to replace.
+        verify(schedule, never()).cancelSnoozeSetBy(1, 4, NOW);
+    }
+
+    @Test
+    void aSnoozeWhoseLookupFailsRings() throws Exception {
+        when(schedule.snoozeStands(1, "mark")).thenThrow(new ScheduleException(new SchedulerException("down")));
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
 
         finishes(() -> firing.run(due(true)));
@@ -55,7 +71,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
     @Test
     void theEngineIsHandedAFiringBeforeTheWaitingSnoozeIsLookedFor() throws Exception {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
-        when(schedule.snoozeMark(1)).thenAnswer(call -> never(Optional.empty()));
+        when(schedule.cancelSnoozeSetBy(1, 4, NOW)).thenAnswer(call -> held(false));
         AlarmFiring patient = firing(TestBounds.generous(), engine);
 
         CompletableFuture<Void> job = started(() -> patient.run(due(false)));
@@ -69,18 +85,18 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
     @Test
     void onlyTheSnoozeThatWasWaitingIsCancelled() {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.RECURRING)));
-        when(schedule.snoozeMark(1)).thenReturn(Optional.of("waiting"));
 
         firing.run(due(false));
 
-        verify(schedule).cancelSnooze(1, "waiting");
+        verify(schedule).cancelSnoozeSetBy(1, 4, NOW);
+        verifyNoInteractions(notifications);
     }
 
     @Test
     void aOneOffWhoseSwitchingOffHangsIsOwed() throws Exception {
         when(alarms.findById(1L)).thenReturn(Optional.of(alarm(AlarmType.ONE_OFF)));
         when(alarms.disableIfOfType(1L, AlarmType.ONE_OFF, DISABLED_ON, DISABLED_AT))
-            .thenAnswer(call -> never(0));
+            .thenAnswer(call -> held(0));
 
         finishes(() -> firing.run(due(false)));
 
@@ -94,7 +110,7 @@ class HungDatabaseFiringTest extends HungDatabaseFixture {
         FakeEngine stopped = new FakeEngine() {
             @Override
             public CompletableFuture<FiringResult> fire(long alarmId, long userId, Instant at) {
-                ledger.stopped(userId, alarmId, NOW);
+                ledger.callOff(userId, alarmId, NOW);
                 return super.fire(alarmId, userId, at);
             }
         };

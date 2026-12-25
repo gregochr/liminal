@@ -1,8 +1,12 @@
 package org.gregochr.liminal.config;
 
 import jakarta.servlet.DispatcherType;
+import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.repository.UserRepository;
 import org.gregochr.liminal.service.JwtService;
+import org.gregochr.liminal.service.SignedInUsers;
 import org.gregochr.liminal.service.SseTicketService;
+import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,14 +19,20 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class JwtAuthenticationFilterTest {
 
     private final JwtService jwtService = new JwtService("test-secret-key-that-is-at-least-32-bytes-long", null);
     private final SseTicketService tickets = new SseTicketService();
-    private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, tickets);
+    private final UserRepository users = mock(UserRepository.class);
+    private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, tickets,
+        new SignedInUsers(users, Runnable::run, new MutableClock(), Duration.ofSeconds(1)));
     private final MockHttpServletRequest request = new MockHttpServletRequest();
     private final MockFilterChain chain = new MockFilterChain();
 
@@ -43,8 +53,21 @@ class JwtAuthenticationFilterTest {
         request.addHeader("Authorization", "Bearer " + token);
     }
 
+    private void stored(String username) {
+        when(users.findById(42L)).thenReturn(Optional.of(User.builder().username(username).build()));
+    }
+
+    @Test
+    void aTokenWhoseIdIsNowSomebodyElsesDoesNotAuthenticate() throws Exception {
+        stored("bob");
+        bearer(jwtService.generateToken(42L, "alice"));
+
+        assertThat(filtered()).isNull();
+    }
+
     @Test
     void aBearerTokenAuthenticatesItsUserWithTheFullRole() throws Exception {
+        stored("alice");
         bearer(jwtService.generateToken(42L, "alice"));
 
         Authentication auth = filtered();

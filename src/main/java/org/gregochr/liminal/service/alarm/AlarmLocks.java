@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.alarm;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -23,6 +24,7 @@ public class AlarmLocks {
     private final Duration patience;
 
     /** Makes them. */
+    @Autowired
     public AlarmLocks() {
         this(StoreBound.BOUND);
     }
@@ -39,7 +41,14 @@ public class AlarmLocks {
      */
     public <T> T with(long alarmId, Supplier<T> work) {
         ReentrantLock lock = lock(alarmId);
-        take(lock);
+        try {
+            if (!lock.tryLock(patience.toMillis(), TimeUnit.MILLISECONDS)) {
+                throw new AlarmBusyException();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AlarmBusyException();
+        }
         try {
             return work.get();
         } finally {
@@ -53,17 +62,6 @@ public class AlarmLocks {
             work.run();
             return null;
         });
-    }
-
-    private void take(ReentrantLock lock) {
-        try {
-            if (!lock.tryLock(patience.toMillis(), TimeUnit.MILLISECONDS)) {
-                throw new AlarmBusyException();
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AlarmBusyException();
-        }
     }
 
     ReentrantLock lock(long alarmId) {

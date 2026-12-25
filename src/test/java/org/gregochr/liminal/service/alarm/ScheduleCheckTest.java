@@ -41,6 +41,7 @@ class ScheduleCheckTest {
     private static final LocalTime DISABLED_AT = LocalTime.of(7, 0);
     private final AlarmRepository alarms = mock(AlarmRepository.class);
     private final FiringLedger ledger = new FiringLedger();
+    private final java.util.List<Long> told = new java.util.ArrayList<>();
     private Scheduler quartz;
     private AlarmSchedule schedule;
     private ScheduleCheck check;
@@ -52,7 +53,8 @@ class ScheduleCheckTest {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         schedule = new AlarmSchedule(quartz, times, manager);
         check = new ScheduleCheck(alarms, schedule, new AlarmLocks(), ledger,
-            new OneOffs(alarms, times, ledger, manager, TestBounds.generous()), new MutableClock());
+            new OneOffs(alarms, times, ledger, manager, TestBounds.generous()), new MutableClock(),
+            TestBounds.generous(), told::add);
     }
 
     @AfterEach
@@ -132,8 +134,8 @@ class ScheduleCheckTest {
         Instant later = Instant.parse("2040-01-01T00:00:00Z");
         stored(alarm(1, true), alarm(2, true));
         check.run();
-        schedule.snooze(2, 4, later);
-        schedule.snooze(3, 4, later);
+        schedule.snooze(2, 4, later, later.minusSeconds(540));
+        schedule.snooze(3, 4, later, later.minusSeconds(540));
         stored(alarm(1, false), alarm(2, false));
         when(alarms.findById(3L)).thenReturn(Optional.empty());
 
@@ -149,7 +151,8 @@ class ScheduleCheckTest {
     @Test
     void aSnoozeWithNoTriggerIsRemoved() throws SchedulerException {
         stored(alarm(1, false));
-        schedule.snooze(1, 4, Instant.parse("2040-01-01T00:00:00Z"));
+        Instant far = Instant.parse("2040-01-01T00:00:00Z");
+        schedule.snooze(1, 4, far, far.minusSeconds(540));
         JobDetail job = quartz.getJobDetail(JobKey.jobKey("snooze-1", "snooze"));
         quartz.deleteJob(job.getKey());
         quartz.addJob(job, true, true);
@@ -187,12 +190,15 @@ class ScheduleCheckTest {
             });
 
         check.run();
+        // Still on, so there is nothing new to show.
+        assertThat(told).isEmpty();
         assertThat(trigger(1)).isNull();
         assertThat(ledger.owed(1)).isPresent();
         check.run();
 
         assertThat(ledger.owed(1)).isEmpty();
         assertThat(trigger(1)).isNull();
+        assertThat(told).containsExactly(once.getUser().getId());
     }
 
     @Test
@@ -215,7 +221,7 @@ class ScheduleCheckTest {
         when(alarms.findById(3L)).thenReturn(Optional.empty());
 
         new ScheduleCheck(alarms, failing, new AlarmLocks(), ledger,
-            mock(OneOffs.class), new MutableClock()).run();
+            mock(OneOffs.class), new MutableClock(), TestBounds.generous(), userId -> { }).run();
 
         verify(failing).cancelSnooze(3L);
     }
@@ -238,7 +244,7 @@ class ScheduleCheckTest {
 
         new ScheduleCheck(alarms, watched, new AlarmLocks(), ledger,
             new OneOffs(alarms, times, ledger, mock(PlatformTransactionManager.class), TestBounds.generous()),
-            new MutableClock()).run();
+            new MutableClock(), TestBounds.generous(), userId -> { }).run();
 
         org.mockito.Mockito.verify(watched).clearUnreadableLeftovers();
     }

@@ -106,6 +106,43 @@ class UnstoppedTest extends EngineFixture {
         assertThat(engine.unstopped(USER)).isEmpty();
     }
 
+    @Test
+    void aSleepOfLightsAloneKeepsItsPlaceUntilAStopOfThemWorks() {
+        startSleep(sleep(List.of(), List.of(LAMPS)));
+        minutes(5);
+        hue.down = true;
+        engine.stopSleep(USER);
+        seconds(70);
+        assertThat(only().progress()).isEqualTo(Shown.Progress.ENDED);
+        hue.down = false;
+
+        engine.stopSleep(USER);
+        seconds(30);
+
+        assertThat(hue.groups.get(LAMPS).on).isFalse();
+        assertThat(engine.shown(USER)).isEmpty();
+    }
+
+    @Test
+    void aSleepWhoseRoomsAWakeTookKeepsItsPlaceWhileALightIsNotOff() {
+        startSleep(sleep(ONE, List.of(LAMPS)));
+        minutes(5);
+        hue.down = true;
+        engine.stopSleep(USER);
+        seconds(70);
+
+        startWake(wake(ONE, List.of(), 10, 40, 20));
+        seconds(10);
+
+        assertThat(engine.shown(USER)).extracting(shown -> shown.view().id().kind())
+            .containsExactlyInAnyOrder(SessionKind.SLEEP, SessionKind.WAKE);
+        hue.down = false;
+        engine.stopSleep(USER);
+        seconds(30);
+        assertThat(engine.shown(USER)).extracting(shown -> shown.view().id().kind())
+            .containsExactly(SessionKind.WAKE);
+    }
+
     /** A sleep over, whose stop turned one lamp off and gave up on the other, the first since turned on again. */
     private void oneLampOffAndOnAgain() {
         startSleep(sleep(ONE, List.of(LAMPS, HALL)));

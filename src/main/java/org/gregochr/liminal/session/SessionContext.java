@@ -16,10 +16,16 @@ record SessionContext(SessionPorts ports, Alerts alerts, SessionObserver observe
         return ports.followed().apply(service);
     }
 
-    /** Sends a push on a thread of its own, so that a slow one delays nothing. */
+    /**
+     * Sends a push on a thread of its own, so that a slow one delays nothing. With no thread to be had it is sent on
+     * this one: a failure is never left untold for that.
+     */
     void alert(long userId, String title, String body) {
         LOG.warn("{}: {}", title, body);
-        ports.spawner().spawn("alert", () -> Contained.call(
-            Executors.callable(() -> alerts.alert(userId, title, body)), LOG, "An alert could not be sent"));
+        Runnable send = () -> Contained.call(
+            Executors.callable(() -> alerts.alert(userId, title, body)), LOG, "An alert could not be sent");
+        if (!Spawner.tryStart(ports.spawner(), "alert", send)) {
+            send.run();
+        }
     }
 }
