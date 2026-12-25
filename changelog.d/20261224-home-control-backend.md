@@ -20,4 +20,5 @@ cloud Sonos, Spotify, both OAuth flows and the Hue bridge client are gone, with 
 - **Alerts** go only to the browsers' push services (`liminal.push.allowed-hosts`), with high urgency, and no redirect
   is followed. An expired sign-in is answered 401.
 
-The session engine is joined to the app in a following change; until then an alarm pushes that it could not play.
+- **The engine** is joined in: a Stop pressed while liminal is still starting is carried out, an ended session can be
+  stopped from the screens for an hour, and music that cannot be started is shown as well as pushed.

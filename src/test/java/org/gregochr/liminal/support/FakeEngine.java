@@ -11,8 +11,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 
@@ -29,6 +31,8 @@ public class FakeEngine implements Engine {
     public final Map<Long, List<EngineSession>> sessions = new ConcurrentHashMap<>();
     public volatile boolean settleAtOnce = true;
     public volatile CompletableFuture<StopOutcome> outcome = CompletableFuture.completedFuture(StopOutcome.QUIET);
+    /** What the next stops say, before {@link #outcome} is said again. */
+    public final Queue<CompletableFuture<StopOutcome>> outcomes = new ConcurrentLinkedQueue<>();
     public volatile RuntimeException failure;
     public volatile boolean loaded = true;
 
@@ -59,7 +63,8 @@ public class FakeEngine implements Engine {
     @Override
     public CompletableFuture<StopOutcome> stopWake(long userId, long alarmId) {
         calls.add("stopWake " + alarmId);
-        return outcome;
+        CompletableFuture<StopOutcome> next = outcomes.poll();
+        return next == null ? outcome : next;
     }
 
     @Override

@@ -38,6 +38,8 @@ class StopRulesTest extends EngineFixture {
 
     @Test
     void stoppingNothingSaysSo() {
+        engine.resume();
+
         assertThat(stopSleep()).isEqualTo(StopOutcome.NO_SESSION);
     }
 
@@ -129,6 +131,7 @@ class StopRulesTest extends EngineFixture {
 
     @Test
     void aSleepCannotBeStoppedAnHourAfterItEnded() {
+        engine.resume();
         startSleep(sleep(ONE, List.of()));
         minutes(95);
         sonos.room("lounge").playback = "PLAYING";

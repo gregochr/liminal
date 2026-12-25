@@ -1,5 +1,8 @@
 package org.gregochr.liminal.service.alarm;
 
+import java.util.concurrent.CompletableFuture;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.model.Role;
@@ -283,11 +286,39 @@ class AlarmServiceTest {
         long id = service.create(sam, weekly()).getId();
         schedule.snooze(id, sam, NOW.plusSeconds(60));
 
-        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.QUIET);
+        // Calling the snooze off is something stopped, though the engine found it quiet.
+        assertThat(service.stop(sam, id).join()).isEqualTo(StopOutcome.STOPPING);
 
         assertThat(schedule.snoozedUntil(id)).isEmpty();
         assertThat(engine.calls).containsExactly("stopWake " + id);
         assertThat(ledger.stoppedSince(id, NOW)).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, QUIET, QUIET", "false, NO_SESSION, NO_SESSION", "true, NO_SESSION, STOPPING",
+        "true, OTHER_MUSIC, OTHER_MUSIC"})
+    void aPendingSnoozeCountsAsStoppingUnlessTheEngineHasMoreToSay(boolean snoozed, StopOutcome engineSaid,
+            StopOutcome said) {
+        long id = service.create(sam, weekly()).getId();
+        if (snoozed) {
+            schedule.snooze(id, sam, NOW.plusSeconds(60));
+        }
+        engine.outcome = CompletableFuture.completedFuture(engineSaid);
+
+        assertThat(service.stop(sam, id).join()).isEqualTo(said);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"STOPPING, QUIET, STOPPING", "STOPPING, NO_SESSION, STOPPING",
+        "STOPPING, COULD_NOT_STOP, COULD_NOT_STOP",
+        "QUIET, OTHER_MUSIC, OTHER_MUSIC", "NO_SESSION, QUIET, QUIET"})
+    void theTwoStopsOfARingingAlarmAreAnsweredAsOne(StopOutcome first, StopOutcome second, StopOutcome said) {
+        long id = service.create(sam, weekly()).getId();
+        engine.sessions.put(sam, List.of(FakeEngine.wake(id, SessionPhase.RUNNING)));
+        engine.outcomes.add(CompletableFuture.completedFuture(first));
+        engine.outcomes.add(CompletableFuture.completedFuture(second));
+
+        assertThat(service.stop(sam, id).join()).isEqualTo(said);
     }
 
     @Test

@@ -208,8 +208,7 @@ public class AlarmService {
             return locks.with(id, () -> {
                 owned(userId, id);
                 ledger.stopped(id, clock.instant());
-                return first.thenCombine(cancelAndStop(userId, id),
-                    (before, after) -> after == StopOutcome.NO_SESSION ? before : after);
+                return first.thenCombine(cancelAndStop(userId, id), AlarmService::both);
             });
         } catch (DataAccessException | TransactionException e) {
             if (held) {
@@ -222,15 +221,35 @@ public class AlarmService {
         }
     }
 
-    /** A failure to cancel the snooze does not keep the wake from being stopped again. */
+    /**
+     * A failure to cancel the snooze does not keep the wake from being stopped again. A snooze that was waiting is
+     * something stopped, whatever the engine had.
+     */
     private CompletableFuture<StopOutcome> cancelAndStop(long userId, long id) {
         CompletableFuture<StopOutcome> outcome;
+        boolean snoozed = false;
         try {
+            snoozed = schedule.snoozedUntil(id).isPresent();
             schedule.cancelSnooze(id);
         } finally {
             outcome = engine.stopWake(userId, id);
         }
-        return outcome;
+        return snoozed ? outcome.thenApply(AlarmService::calledOff) : outcome;
+    }
+
+    /**
+     * What two stops of one alarm came to. The second may find quiet what the first has just paused: that was still
+     * stopped. Otherwise what the second has to say counts, unless it found nothing at all.
+     */
+    private static StopOutcome both(StopOutcome before, StopOutcome after) {
+        boolean firstSaysMore = after == StopOutcome.NO_SESSION
+            || after == StopOutcome.QUIET && before == StopOutcome.STOPPING;
+        return firstSaysMore ? before : after;
+    }
+
+    private static StopOutcome calledOff(StopOutcome engineSaid) {
+        return engineSaid == StopOutcome.NO_SESSION || engineSaid == StopOutcome.QUIET
+            ? StopOutcome.STOPPING : engineSaid;
     }
 
     private Alarm owned(long userId, long id) {
