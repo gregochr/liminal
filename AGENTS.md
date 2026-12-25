@@ -96,9 +96,9 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
   Quartz has no JDBC job store configured, so it uses the in-memory RAMJobStore.
   Alarms exist only in the running JVM's scheduler.
 - **"Integration tests — `@SpringBootTest` against Postgres via Testcontainers"**
-  — there are 34 `*IT.java` tests, and they run against **H2**, not Postgres; Testcontainers
-  is not a dependency (it was unused and removed).
-  Measured 2026-12-15: 573 unit tests, 34 integration tests, 62 frontend tests.
+  — true only of `PostgresSchedulingIT`, which needs Docker (without it a local build skips it). The other `*IT.java`
+  tests run against **H2**.
+  Measured 2026-12-25: 1961 unit tests, 75 integration tests; 2026-12-15: 62 frontend tests.
 - **Coverage.** The JaCoCo gate is 95% lines and 90% branches, as a bundle rule and on every class, with only
   `LiminalApplication` excluded. PIT's threshold is 85 in every part. Never suggest lowering them.
 - **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier

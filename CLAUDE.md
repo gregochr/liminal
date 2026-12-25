@@ -522,8 +522,8 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 
 ### Strategy
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
-  **573 unit tests** (Surefire) and **34 integration tests** (Failsafe, `*IT.java`, H2), plus
-  **62 frontend tests** (Vitest), all currently passing (measured 2026-12-15).
+  **1961 unit tests** (Surefire) and **75 integration tests** (Failsafe, `*IT.java`), all passing (measured
+  2026-12-25), plus **62 frontend tests** (Vitest, measured 2026-12-15).
 - **Coverage gate** — JaCoCo enforces 95% line and 90% branch coverage, as a **bundle** rule and on **every
   class** (see "Coverage thresholds" below). Only `LiminalApplication` is excluded. **Never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a
@@ -532,7 +532,9 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
   user sees a message — the regression that hid the five-month recurring-alarm outage.
-- **Integration tests** — `*IT.java` tests under Failsafe run against H2, not Postgres. Frontend
+- **Integration tests** — `*IT.java` tests under Failsafe run against H2, except `PostgresSchedulingIT`, which
+  runs the scheduling store on PostgreSQL through Testcontainers. It needs Docker: without it a local build skips
+  those tests without failing, and a build in CI fails. Frontend
   coverage was about 41% and is now measured and gated in CI (see "Frontend coverage").
 
 **The gap that matters most:** every test builds its objects in Java, so nothing crosses
@@ -556,8 +558,8 @@ an API test.
 | `spring-boot-starter-test` | test | JUnit 5, Mockito, AssertJ, MockMvc |
 | `archunit` | test | `ArchitectureTest`: layering, package cycles, standard streams |
 
-Testcontainers was declared but unused (no test referenced it; the integration tests run on H2) and
-was removed when dependency analysis began failing the build. Add it back with the first Postgres IT.
+`testcontainers` and `testcontainers-postgresql` (test scope) give `PostgresSchedulingIT` the PostgreSQL that compose
+runs.
 
 ### Architecture and dependency rules
 
@@ -609,7 +611,7 @@ threshold of 85, set in `pom.xml` and ratcheted up, never down.
 
 | Part (profile) | Mutates | Killed / total, local, 2026-12-25 |
 |---|---|---|
-| `pit-service-alarm` | `service.alarm` | 427 / 438 (97%) |
+| `pit-service-alarm` | `service.alarm` | 436 / 438 (99%) |
 | `pit-service-rest` | every other `service` class | 819 / 826 (99%) |
 | `pit-web` | `controller`, `config` | 95 / 95 (100%) |
 | `pit-homecontrol` | `homecontrol` | not re-measured |
@@ -689,7 +691,7 @@ defended.
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
 - `AlarmJsonContractTest.java` — request/response contract, real JSON through Jackson
-- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (34 today, on H2).
+- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (75 today; H2 but for `PostgresSchedulingIT`).
 
 ---
 
