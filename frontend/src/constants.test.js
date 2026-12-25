@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { DAYS, DAYS_FULL, DAYS_SHORT, dayShort, dayFull } from './constants.js'
+import { DAYS, dayShort, dayFull } from './constants.js'
 
 // java.time.DayOfWeek constant names, spelled out independently of constants.js.
 // Alarm.days is a List<DayOfWeek> bound straight from the request body, so the wire
@@ -13,10 +13,8 @@ describe('day constants', () => {
   })
 
   it('keeps the display labels index-aligned with the wire values', () => {
-    expect(DAYS_FULL).toHaveLength(DAYS.length)
-    expect(DAYS_SHORT).toHaveLength(DAYS.length)
-    expect(dayShort('WEDNESDAY')).toBe('Wed')
-    expect(dayFull('SUNDAY')).toBe('Sunday')
+    expect(DAYS.map(dayShort)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    expect(DAYS.map(dayFull)).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'])
   })
 
   it('falls back to the raw value for a key it does not know (one-off alarm dates)', () => {

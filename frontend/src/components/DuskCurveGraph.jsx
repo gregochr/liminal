@@ -2,14 +2,14 @@ function calcSleepMusic(minute) {
   const fadeEnd = 35;
   if (minute <= 0) return 1;
   if (minute >= fadeEnd) return 0;
-  return Math.exp(-4.0 * (minute / fadeEnd));
+  return Math.exp(-4 * (minute / fadeEnd));
 }
 
 function calcSleepLight(minute) {
   const fadeEnd = 45;
   if (minute <= 0) return 1;
   if (minute >= fadeEnd) return 0;
-  return Math.pow(1 - minute / fadeEnd, 3);
+  return (1 - minute / fadeEnd) ** 3;
 }
 
 function calcSleepColorTemp(minute) {
@@ -18,19 +18,12 @@ function calcSleepColorTemp(minute) {
   return 5000 + (2000 - 5000) * (minute / 45);
 }
 
-function kelvinToRGB(K) {
-  const t = K / 100;
-  let r, g, b;
-  if (t <= 66) {
-    r = 255;
-    g = 99.4708025861 * Math.log(t) - 161.1195681661;
-    b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
-  } else {
-    r = 329.698727446 * Math.pow(t - 60, -0.1332047592);
-    g = 288.1221695283 * Math.pow(t - 60, -0.0755148492);
-    b = 255;
-  }
-  return `rgb(${Math.round(Math.max(0, Math.min(255, r)))},${Math.round(Math.max(0, Math.min(255, g)))},${Math.round(Math.max(0, Math.min(255, b)))})`;
+// For 2000 to 5000 K, the range drawn here, where red is always full.
+function kelvinToRGB(kelvin) {
+  const t = kelvin / 100;
+  const green = 99.4708025861 * Math.log(t) - 161.1195681661;
+  const blue = 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return `rgb(255,${Math.round(green)},${Math.round(blue)})`;
 }
 
 function generatePoints(calcFn, startMin, endMin, steps = 200) {
@@ -42,31 +35,26 @@ function generatePoints(calcFn, startMin, endMin, steps = 200) {
   return points;
 }
 
-function pathFromPoints(points, W, H, duration, padX, padY) {
+// The points in the drawing's own coordinates.
+function toChart(points, W, H, duration, padX, padY) {
   const chartW = W - padX * 2;
   const chartH = H - padY * 2;
-  return points
-    .map((p, i) => {
-      const x = padX + (p.x / duration) * chartW;
-      const y = padY + (1 - p.y) * chartH;
-      return `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(" ");
+  return points.map(p => ({
+    x: (padX + (p.x / duration) * chartW).toFixed(2),
+    y: (padY + (1 - p.y) * chartH).toFixed(2),
+  }));
 }
 
-function areaFromPoints(points, W, H, duration, padX, padY) {
-  const chartW = W - padX * 2;
-  const chartH = H - padY * 2;
-  const baseline = padY + chartH;
-  let d = `M${(padX + (points[0].x / duration) * chartW).toFixed(2)},${baseline} `;
-  points.forEach((p) => {
-    const x = padX + (p.x / duration) * chartW;
-    const y = padY + (1 - p.y) * chartH;
-    d += `L${x.toFixed(2)},${y.toFixed(2)} `;
-  });
-  const lastX = padX + (points[points.length - 1].x / duration) * chartW;
-  d += `L${lastX.toFixed(2)},${baseline} Z`;
-  return d;
+function pathFromPoints(chart) {
+  return chart.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+}
+
+function areaFromPoints(chart, baseline) {
+  return [
+    `M${chart[0].x},${baseline}`,
+    ...chart.map(p => `L${p.x},${p.y}`),
+    `L${chart.at(-1).x},${baseline} Z`,
+  ].join(" ");
 }
 
 export default function DuskCurveGraph() {
@@ -78,13 +66,13 @@ export default function DuskCurveGraph() {
   const chartW = W - padX * 2;
   const chartH = H - padY * 2;
 
-  const lightPoints = generatePoints(calcSleepLight, 0, duration);
-  const musicPoints = generatePoints(calcSleepMusic, 0, duration);
+  const light = toChart(generatePoints(calcSleepLight, 0, duration), W, H, duration, padX, padY);
+  const music = toChart(generatePoints(calcSleepMusic, 0, duration), W, H, duration, padX, padY);
 
-  const lightPath = pathFromPoints(lightPoints, W, H, duration, padX, padY);
-  const musicPath = pathFromPoints(musicPoints, W, H, duration, padX, padY);
-  const lightArea = areaFromPoints(lightPoints, W, H, duration, padX, padY);
-  const musicArea = areaFromPoints(musicPoints, W, H, duration, padX, padY);
+  const lightPath = pathFromPoints(light);
+  const musicPath = pathFromPoints(music);
+  const lightArea = areaFromPoints(light, padY + chartH);
+  const musicArea = areaFromPoints(music, padY + chartH);
 
   const gradStops = [];
   for (let i = 0; i <= 10; i++) {
@@ -138,11 +126,12 @@ export default function DuskCurveGraph() {
         </div>
       </div>
 
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }}>
+      {/* The text underneath says what is drawn. */}
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto' }} aria-hidden="true">
         <defs>
           <linearGradient id="lightGrad-sleep" x1="0%" y1="0%" x2="100%" y2="0%">
-            {gradStops.map((s, i) => (
-              <stop key={i} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
+            {gradStops.map((s) => (
+              <stop key={s.offset} offset={s.offset} stopColor={s.color} stopOpacity={s.opacity} />
             ))}
           </linearGradient>
           <linearGradient id="musicGrad-sleep" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -150,8 +139,8 @@ export default function DuskCurveGraph() {
             <stop offset="100%" stopColor="#6C9CFC" stopOpacity={0} />
           </linearGradient>
           <linearGradient id="ctBar-sleep" x1="0%" y1="0%" x2="100%" y2="0%">
-            {ctStops.map((s, i) => (
-              <stop key={i} offset={s.offset} stopColor={s.color} />
+            {ctStops.map((s) => (
+              <stop key={s.offset} offset={s.offset} stopColor={s.color} />
             ))}
           </linearGradient>
         </defs>
@@ -196,8 +185,8 @@ export default function DuskCurveGraph() {
 
       {/* Annotations */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', justifyContent: 'center', padding: '6px 8px 2px' }}>
-        {annotations.map((item, i) => (
-          <div key={i} style={{ display: 'flex', alignItems: 'baseline', gap: 5, fontSize: 10 }}>
+        {annotations.map((item) => (
+          <div key={item.time} style={{ display: 'flex', alignItems: 'baseline', gap: 5, fontSize: 10 }}>
             <span style={{ fontFamily: 'monospace', color: item.time === 'T' ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.45)', fontWeight: item.time === 'T' ? 700 : 600, minWidth: 28, textAlign: 'right' }}>{item.time}</span>
             <span style={{ color: 'rgba(255,255,255,0.3)' }}>{item.desc}</span>
           </div>

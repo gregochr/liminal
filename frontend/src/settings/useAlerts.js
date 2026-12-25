@@ -45,15 +45,13 @@ export function useAlerts(settingsOpen, down) {
     if (current()) setSupport(alertSupport());
   }, [isRunning, notify]);
 
-  const report = useCallback((error) => console.error('Could not check alerts:', error), []);
+  useEffect(() => {
+    if (!down) sync();
+  }, [down, sync]);
 
   useEffect(() => {
-    if (!down) sync().catch(report);
-  }, [down, sync, report]);
-
-  useEffect(() => {
-    if (settingsOpen) sync().catch(report);
-  }, [settingsOpen, sync, report]);
+    if (settingsOpen) sync();
+  }, [settingsOpen, sync]);
 
   // Signed out: nothing still on its way may speak.
   useEffect(() => () => { latest.current += 1; }, []);

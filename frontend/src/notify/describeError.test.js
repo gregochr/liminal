@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { describeError, isAuthError } from './describeError.js'
+import { describeError, isAuthError, isDefiniteNo } from './describeError.js'
 import { httpError } from '../test/renderWithNotify.jsx'
 
 describe('describeError', () => {
@@ -12,12 +12,12 @@ describe('describeError', () => {
   })
 
   it("shows the app's own message on a 503 instead of guessing from the status", () => {
-    expect(describeError(httpError(503, 'Sonos did not respond'))).toBe('Sonos did not respond (HTTP 503)')
+    expect(describeError(httpError(503, 'Sonos did not respond'))).toBe('Sonos did not respond')
   })
 
   it('turns a bare 500 into words, but keeps a message the server actually wrote', () => {
     expect(describeError(httpError(500))).toBe('The server hit an error (HTTP 500).')
-    expect(describeError(httpError(500, 'Sonos did not respond'))).toBe('Sonos did not respond (HTTP 500)')
+    expect(describeError(httpError(500, 'Sonos did not respond'))).toBe('Sonos did not respond')
   })
 
   it("passes through the server's own explanation for a 409", () => {
@@ -58,5 +58,19 @@ describe('describeError', () => {
   it('never returns an empty string for something that failed', () => {
     expect(describeError(new Error(''))).toBe('Something went wrong.')
     expect(describeError(undefined)).toBe('')
+  })
+})
+
+describe('isDefiniteNo', () => {
+  it.each([
+    [httpError(400), true],
+    [httpError(409, 'Already pending'), true],
+    [httpError(503, 'Sonos cannot be checked'), true],
+    [httpError(500), false],
+    [httpError(302), false],
+    [new TypeError('Failed to fetch'), false],
+    [undefined, false],
+  ])('%o: %s', (error, definite) => {
+    expect(isDefiniteNo(error)).toBe(definite)
   })
 })

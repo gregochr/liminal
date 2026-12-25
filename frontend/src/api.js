@@ -20,55 +20,84 @@ export function setToken(t) {
   }
 }
 
+// Why the server, or whatever stood in for it, refused.
+function reasonIn(text, status) {
+  const fallback = { message: `HTTP ${status}` };
+  if (!text) return fallback;
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // HTML error pages (e.g. Cloudflare): their title says more than the markup.
+    const title = /<title>(.*?)<\/title>/i.exec(text);
+    return title ? { message: title[1] } : fallback;
+  }
+  // Spring's own body for an exception the app did not handle: its "error" is not a sentence for a person.
+  if (json?.timestamp && json?.path) return fallback;
+  const said = json?.error || json?.message;
+  return {
+    message: said || fallback.message,
+    // The app wrote this message, as opposed to a proxy's HTML error page or our own
+    // "HTTP <n>" fallback. The UI shows the former verbatim.
+    fromServer: Boolean(said),
+    // ValidationErrorHandler answers 400 with { error, fields: { name: problem } }.
+    // Keeping the fields is what lets the UI say *which* input was rejected.
+    fields: typeof json?.fields === 'object' ? json.fields : null,
+  };
+}
+
+async function errorFrom(res) {
+  const text = await res.text().catch(() => '');
+  const { message, fields, fromServer } = reasonIn(text, res.status);
+  const err = new Error(message);
+  err.status = res.status;
+  if (fields) err.fields = fields;
+  if (fromServer) err.fromServer = true;
+  return err;
+}
+
+// Every answer of the app is JSON or empty. Anything else is somebody else's page, such as a proxy's
+// sign-in, and must not pass for success.
+async function answerOf(res) {
+  const text = await res.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('The answer was not from the Liminal server.');
+  }
+}
+
+// A 401 ends the session only if the refused token is still the one held: it may have been replaced
+// by signing in again while the request was on its way.
+function signOut(refused) {
+  if (refused !== token) return;
+  setToken(null);
+  if (onAuthError) onAuthError();
+}
+
 async function request(method, path, body) {
+  const sent = token;
   const headers = {};
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (sent) headers.Authorization = `Bearer ${sent}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  if (res.status === 401) {
-    setToken(null);
-    if (onAuthError) onAuthError();
-    throw new Error('Unauthorized');
+  // With no token there is no session to end: a refused sign-in is an ordinary error.
+  if (res.status === 401 && sent) {
+    const error = new Error('Unauthorized');
+    // Another token is held now, so nobody has been signed out. None held means this session has ended.
+    error.superseded = token !== null && token !== sent;
+    signOut(sent);
+    throw error;
   }
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    let message = `HTTP ${res.status}`;
-    let fields;
-    let fromServer = false;
-    if (text) {
-      try {
-        const json = JSON.parse(text);
-        message = json.error || json.message || text;
-        // The app wrote this message, as opposed to a proxy's HTML error page or our own
-        // "HTTP <n>" fallback. The UI shows the former verbatim.
-        fromServer = !!(json.error || json.message);
-        // ValidationErrorHandler answers 400 with { error, fields: { name: problem } }.
-        // Keeping the fields is what lets the UI say *which* input was rejected.
-        if (json.fields && typeof json.fields === 'object') fields = json.fields;
-      } catch {
-        // HTML error pages (e.g. Cloudflare) — extract title or truncate
-        const titleMatch = text.match(/<title>(.*?)<\/title>/i);
-        message = titleMatch ? titleMatch[1] : `HTTP ${res.status}`;
-      }
-    }
-    const err = new Error(message);
-    err.status = res.status;
-    if (fields) err.fields = fields;
-    if (fromServer) err.fromServer = true;
-    throw err;
-  }
-
-  if (res.status === 204 || res.headers.get('content-length') === '0') return null;
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) return res.json();
-  return res.text();
+  if (!res.ok) throw await errorFrom(res);
+  return answerOf(res);
 }
 
 // Auth

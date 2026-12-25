@@ -33,3 +33,13 @@ describe('BottomNav: where the other tabs go', () => {
     expect(setScreen).toHaveBeenCalledExactlyOnceWith(screenName)
   })
 })
+
+describe('BottomNav: to a screen reader', () => {
+  it('is the main navigation, and says which page is current', () => {
+    render(<BottomNav screen="alarms" setScreen={() => {}} />)
+
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Alarms' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-current')
+  })
+})

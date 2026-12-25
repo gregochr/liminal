@@ -83,6 +83,13 @@ describe('App: initial load', () => {
     expect(config.get).toHaveBeenCalledTimes(2)
   })
 
+  it('has words for the spinner', () => {
+    alarms.list.mockReturnValue(new Promise(() => {}))
+    renderApp()
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading')
+  })
+
   it('explains an expired session instead of a generic load failure', async () => {
     config.get.mockRejectedValue(httpError(401, 'Unauthorized'))
     renderApp()
@@ -270,12 +277,12 @@ describe('App: a one-off that has rung', () => {
     await connected()
     await nav(/Alarms/)
     await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
-    expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /^Alarm at 07:00/ })).toBeChecked()
 
     alarms.list.mockResolvedValue([oneOff(false)])
     emit('state', wakes(7))
 
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Alarm at 07:00' })).not.toBeChecked())
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Alarm at 07:00/ })).not.toBeChecked())
     expect(alarms.list).toHaveBeenCalledTimes(3)
     emit('state', wakes(7))
     emit('state', wakes(9, 7))
@@ -471,7 +478,7 @@ describe('App: what was sent is not forgotten on changing screen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText('09:00')).toBeInTheDocument()
 
-    await userEvent.click(screen.getAllByRole('button', { name: 'Edit alarm' })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /^Edit alarm at/ })[0])
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(screen.queryByText('07:00')).not.toBeInTheDocument()
   })
@@ -536,6 +543,50 @@ describe('App: what was sent is not forgotten on changing screen', () => {
 
     expect(screen.getByRole('button', { name: /Turn on alerts/ })).toBeDisabled()
     expect(turnOnAlerts).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('App: a change confirmed without an alarm', () => {
+  it('leaves the list as it is until it is read again', async () => {
+    alarms.toggleEnabled.mockResolvedValue(null)
+    await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    await nav(/Alarms/)
+    alarms.list.mockReturnValue(new Promise(() => {}))
+
+    await userEvent.click(screen.getByRole('checkbox'))
+
+    expect(screen.getByText('07:00')).toBeInTheDocument()
+    expect(alarms.list).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('App: a load that fails after sign-out', () => {
+  it('says so, and stays signed out', async () => {
+    let fail
+    users.me.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    renderApp()
+    act(() => setAuthErrorHandler.mock.calls[0][0]())
+
+    await act(async () => fail(new Error('Unauthorized')))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Signed out')
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument()
+  })
+})
+
+describe('App: a change whose answer was lost', () => {
+  it('reads the list again, so an alarm that was turned off is not shown as on', async () => {
+    alarms.toggleEnabled.mockRejectedValue(new TypeError('Failed to fetch'))
+    await connected()
+    await waitFor(() => expect(alarms.list).toHaveBeenCalledTimes(2))
+    await nav(/Alarms/)
+    alarms.list.mockResolvedValue([fixtures.alarm({ enabled: false })])
+
+    await userEvent.click(screen.getByRole('checkbox'))
+
+    await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeChecked())
+    expect(alarms.list).toHaveBeenCalledTimes(3)
   })
 })
 

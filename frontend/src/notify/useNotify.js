@@ -22,10 +22,6 @@ import { NotifyContext } from './NotifyContext.js';
  *   key          failures sharing a key replace each other instead of stacking
  *   onRetry      adds a "Try again" button (loads only; re-tapping the button is the retry
  *                for an action)
- *   persist      background only: keep it until dismissed
- *
- *   // The cause went away (the stream reconnected): take its warning down by key.
- *   notify.clear('sse-ticket');
  *
  * Both methods also console.error the original error, so DevTools still gets the stack.
  */

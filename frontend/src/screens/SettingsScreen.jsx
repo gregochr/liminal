@@ -8,16 +8,19 @@ import FadeSettings from '../settings/FadeSettings.jsx';
 import AlertsSection from '../settings/AlertsSection.jsx';
 import SaveBar from '../settings/SaveBar.jsx';
 
+// The colour alone says nothing to a screen reader.
+const HEALTH_WORDS = { ok: 'connected', error: 'not reachable', checking: 'checking' };
+
 function HealthPill({ username }) {
   const [status, setStatus] = useState('checking');
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    const show = (result) => {
+    // check() resolves to 'error' rather than rejecting.
+    healthApi.check().then((result) => {
       if (!cancelled) setStatus(result);
-    };
-    healthApi.check().then(show, () => show('error'));
+    });
     return () => { cancelled = true; };
   }, [attempt]);
 
@@ -28,8 +31,9 @@ function HealthPill({ username }) {
 
   return (
     <button type="button" className={`health-pill ${status}`} onClick={check} title="Check backend connectivity">
-      <span className="health-pill-dot" />
+      <span className="health-pill-dot" aria-hidden="true" />
       Health Check{username ? ` (${username})` : ''}
+      <span className="sr-only">: {HEALTH_WORDS[status]}</span>
     </button>
   );
 }

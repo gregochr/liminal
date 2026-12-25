@@ -214,7 +214,7 @@ describe('TransitionsScreen: other actions', () => {
   })
 
   it.each([
-    ['start', () => sleepApi.start, liveState(), 'Start sleep', "Couldn't start Sleep", 'Sleep has not started.'],
+    ['start', () => sleepApi.start, liveState(), 'Start sleep', "Couldn't start Sleep", 'The Sleep card shows whether one is running.'],
     ['stop sleep', () => sleepApi.stop, liveState({ sleep: session() }), 'Stop sleep', "Couldn't stop Sleep", 'may still be running'],
     ['stop alarm', () => alarmsApi.stop, liveState({ wakes: [wake(7)] }), 'Stop 07:00 alarm', "Couldn't stop the alarm", 'may still be playing'],
     ['snooze', () => alarmsApi.snooze, liveState({ wakes: [wake(7)] }), /^Snooze/, "Couldn't snooze the alarm", 'may still be playing'],
@@ -228,6 +228,18 @@ describe('TransitionsScreen: other actions', () => {
     expect(alert).toHaveTextContent(title)
     expect(alert).toHaveTextContent(consequence)
     expect(screen.getByRole('button', { name: button })).toBeEnabled()
+  })
+
+  // AlarmController's 409: a sleep is running, so "has not started" would be false.
+  it('does not say that Sleep is not running when one already is', async () => {
+    sleepApi.start.mockRejectedValue(httpError(409, 'A sleep is already running.'))
+    show(liveState())
+
+    await press('Start sleep')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('A sleep is already running.')
+    expect(alert).not.toHaveTextContent('has not started')
   })
 
   it("shows the server's reason for refusing a snooze", async () => {
@@ -276,7 +288,7 @@ describe('TransitionsScreen: stop everything while live updates are off', () => 
   it('stops sleep and every alarm', async () => {
     await stopEverything('NO_SESSION', 'STOPPING', 'NO_SESSION')
 
-    expect(await screen.findByText('Stopping.')).toBeInTheDocument()
+    expect(await screen.findByText('Stop sent.')).toBeInTheDocument()
     expect(sleepApi.stop).toHaveBeenCalledTimes(1)
     expect(alarmsApi.stop.mock.calls).toEqual([[7], [8]])
   })

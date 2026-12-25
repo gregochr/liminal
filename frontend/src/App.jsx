@@ -109,7 +109,8 @@ function SignedIn({ onLogout }) {
     alarmChanges.current += 1;
     setAlarmList(list => (removed ? list.filter(a => a.id !== removed) : withAlarm(list, saved)));
     refreshAlarms();
-  });
+    // A failure that leaves the list in doubt only reads it again: nothing was confirmed to count.
+  }, refreshAlarms);
 
   useEffect(() => {
     if (loading || (wakeKey === null && listVersion === 0)) return undefined;
@@ -137,6 +138,7 @@ function SignedIn({ onLogout }) {
         <div className="app-name">Liminal</div>
         <div className="app-tagline">sleep transitions</div>
         <div className="spinner" />
+        <output className="sr-only">Loading</output>
       </div>
     );
   }
