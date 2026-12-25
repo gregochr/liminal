@@ -295,8 +295,8 @@ jobs:
       # so this step fails if it ever finds nothing to run — a green check here must
       # mean tests executed, not that a runner was wired up and left empty.
       #
-      # Run with coverage: vitest.config.js holds the thresholds (a floor today, ratcheted
-      # up towards 85%), and the run fails below them.
+      # Run with coverage: vitest.config.js holds the thresholds, which every file must meet, and the run fails
+      # below them.
       - name: Test with coverage
         if: needs.changes.outputs.docs_only != 'true'
         run: cd frontend && npm run test:coverage

@@ -41,8 +41,8 @@
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
-        <!-- Per-class floor, frozen at the lowest class measured on 2026-12-15 (SonosPlaybackService: 21.4% lines,
-             0% branches). It stops any class getting worse. The standard is 95% lines / 90% branches per class
+        <!-- Per-class floor, frozen at the lowest class measured on 2026-12-15 (a class of the old Sonos client, since
+             deleted: 21.4% lines, 0% branches). It stops any class getting worse. The standard is 95% lines / 90% branches per class
              and these are ratcheted up towards it, never down. -->
         <jacoco.class.line.coverage>0.21</jacoco.class.line.coverage>
         <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>

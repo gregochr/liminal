@@ -38,15 +38,53 @@ cd frontend && npm ci && npm run lint && npm run test:coverage && npm run build
 
 ## Deploy
 
-Put the settings in `.env` beside `docker-compose.yml` (never commit it): `JWT_SECRET`, `LIMINAL_SUBNET`,
-`LIMINAL_GATEWAY`, `CLOUDFLARE_TUNNEL_TOKEN`, and for phone alerts `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`.
-[`CLAUDE.md`](CLAUDE.md#environment-variables) says what each one is.
+Liminal runs in Docker on the machine that runs home-control's `sonos-service` and `hue-service`.
+
+### The settings
+
+Put them in `.env` beside `docker-compose.yml`, and never commit it. The values below are placeholders.
 
 ```bash
-docker compose up -d --build
+JWT_SECRET=<a new random value of at least 32 bytes>
+LIMINAL_SUBNET=<a free private subnet, in CIDR form>
+LIMINAL_GATEWAY=<the gateway address of that subnet>
+CLOUDFLARE_TUNNEL_TOKEN=<the tunnel's token>
+VAPID_PUBLIC_KEY=<the push public key>
+VAPID_PRIVATE_KEY=<the push private key>
 ```
 
-The host's firewall must let the app's subnet reach ports 8781 and 8782.
+- `JWT_SECRET` signs the sign-ins: `openssl rand -base64 48` makes one. The app refuses to start without it.
+- The subnet is fixed so that the address the app calls never moves. From `LIMINAL_GATEWAY` compose sets
+  `HOME_CONTROL_SONOS_URL` (port 8781) and `HOME_CONTROL_HUE_URL` (port 8782). Under the `prod` profile the app refuses
+  to start without these two, so set them yourself if you run it some other way. Use an IP address: the services refuse
+  a host name that is not on their list.
+- The push key is a pair: `npx web-push generate-vapid-keys` makes one. Without it no alert reaches a phone.
+
+[`CLAUDE.md`](CLAUDE.md#environment-variables) lists every variable.
+
+### The first start on the new database
+
+The move to home-control starts on an empty database, in a new volume (`liminal-pgdata-home-control`). Nothing is
+carried over.
+
+1. Set a **new** `JWT_SECRET`, also if you have one already. User ids start again at 1.
+2. Add the other settings above.
+3. Add the firewall rules that let `LIMINAL_SUBNET` reach ports 8781 and 8782 on the host:
+   home-control's [`docs/SETUP.md`](https://github.com/gregochr/home-control/blob/main/docs/SETUP.md), section 5.
+4. Start it:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+5. Register again, then choose the rooms, favourites and lights in Settings, and set the alarms.
+6. On **each** phone, turn alerts on again in Settings and send a test alert. The new database holds no subscriptions.
+7. Make the checks under "Going live" in home-control's `docs/STEP-9G.md`, section 4.
+
+The old database volume is left alone; delete it when you are content.
+
+Later updates are the `docker compose` command again. The compose file also publishes the app on port 8084 and the
+database on port 5433 of the host: see "Known gaps" in [`CLAUDE.md`](CLAUDE.md#known-gaps-work-to-fix-not-accepted-debt).
 
 ## More
 

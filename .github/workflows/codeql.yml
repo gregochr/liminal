@@ -79,20 +79,15 @@ jobs:
 
       # ── Why upload is off ────────────────────────────────────────────────────
       #
-      # GitHub code scanning (the Security tab, PR annotations, the alerts API)
-      # requires GitHub Advanced Security on a PRIVATE repository. This repo is
-      # private on a plan without it — `GET /repos/.../code-scanning/alerts`
-      # returns 403 "Code scanning is not enabled for this repository", and
-      # branch protection is likewise unavailable ("Upgrade to GitHub Pro").
-      #
-      # With `upload: true` this job would fail on every run with an
-      # authorization error and tell you nothing about your code. So the analysis
+      # This was set up while the repository was private, where GitHub code scanning
+      # (the Security tab, PR annotations, the alerts API) requires GitHub Advanced
+      # Security and an upload fails with an authorization error. So the analysis
       # runs in full, writes SARIF to a file, and the next step turns findings
       # into a build failure directly. You lose the Security tab UI and alert
-      # dismissal; you keep the actual gate.
+      # dismissal; you keep the actual gate. The repository is public now, so
+      # switching is open to the owner.
       #
-      # TO SWITCH TO NATIVE CODE SCANNING (do this if the repo goes public, or
-      # gains Advanced Security):
+      # TO SWITCH TO NATIVE CODE SCANNING:
       #   1. delete `upload: false` and the `output:` line below
       #   2. delete the whole "Gate on SARIF findings" and "Upload SARIF" steps
       # Nothing else changes — the analysis itself is identical either way.

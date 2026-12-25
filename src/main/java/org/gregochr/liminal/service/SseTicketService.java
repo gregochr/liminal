@@ -24,14 +24,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <h2>Why not strictly single-use</h2>
  *
- * <p>{@code EventSource} reconnects on its own after a dropped connection, reusing the same
- * URL. A ticket consumed on first use would make every reconnect fail, turning a transient
- * network blip into a permanently dead stream — worse than the problem being solved, in an
- * app where the stream is how the UI knows an alarm is ringing. So a ticket stays valid for
- * its whole (short) window and is then discarded.
- *
- * <p>Tightening this to single-use is worthwhile, but only alongside explicit reconnect
- * handling in the client, which today has an empty {@code onerror}.
+ * <p>A ticket stays valid for its whole (short) window and is then discarded. {@code EventSource} retries a dropped
+ * connection with the same URL, which a ticket consumed on first use would refuse. The web app now closes the stream on
+ * any error and asks for a new ticket ({@code frontend/src/sse.js}), so single use is open to a later change.
  *
  * <h2>Single instance only</h2>
  *

@@ -9,9 +9,9 @@ paths-ignore:
   # Third-party dependencies; not ours to fix. Dependabot and OWASP
   # Dependency-Check cover these instead.
   - '**/node_modules/**'
-  # Vite build output, generated from frontend/src which IS scanned. Also
-  # committed to src/main/resources/static/ so Spring Boot can serve it, which
-  # is why this pattern is broader than a plain dist/.
+  # Vite build output, generated from frontend/src which IS scanned. It is also
+  # written to src/main/resources/static/ (not committed) so Spring Boot can
+  # serve it, hence the second pattern.
   - '**/dist/**'
   - 'src/main/resources/static/**'
 

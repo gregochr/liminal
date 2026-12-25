@@ -90,8 +90,10 @@ useful findings. Logic, security, concurrency, and reliability are.
 - **`upload: false` on CodeQL** — set up while the repository was private, where code
   scanning needs Advanced Security. The analysis runs in full and the workflow gates
   on the SARIF directly. See the comment in `.github/workflows/codeql.yml`.
-- **A stream ticket can be used more than once** within its 60 seconds: `EventSource`
-  reconnects with the same URL. It opens the event stream and nothing else.
+- **A stream ticket can be used more than once** within its 60 seconds. It opens the event stream and nothing else.
+  The web app asks for a new one whenever it reconnects (`frontend/src/sse.js`).
+- **A database that is down or slow lets a signed token through** (`SignedInUsers`), so that Stop still works. Only a
+  definite answer, no such user or another username, refuses it. See `CLAUDE.md`, "When the database is down".
 - **The login throttle counts per address, never per username alone**, so nobody can
   lock somebody else out of their own alarms.
 - **A failed light never stops the music, and the reverse.** They are separate on purpose.

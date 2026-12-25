@@ -216,6 +216,30 @@ the stream and nothing else (`ROLE_STREAM`); a JWT is never accepted from a URL.
 
 ---
 
+## When the database is down
+
+The code is `AlarmService`, `AlarmFiring`, `FiringLedger`, `StoreBound` and `SignedInUsers`; the connection and socket
+timeouts are in `application-prod.yml`.
+
+- **A phone that is signed in stays signed in.** A token must name a stored user by id and username, but only a definite
+  answer refuses it: a database that is down or slow lets a signed token through (`SignedInUsers`), so that Stop works.
+  Signing in and registering need the database.
+- **No alarm is fired while it is down.** Quartz keeps its triggers there. When it is back, the rule for a firing slept
+  through applies.
+- **A firing whose alarm cannot be read rings.** The path waits for each read only a bounded time.
+- **Stop** reaches the engine before any lock or the database. An alarm's Stop answers with what the speakers and
+  lights did if the engine holds the wake, and fails otherwise.
+- **A call-off is remembered in memory.** What is stopped, or a snooze that is cancelled, does not ring while liminal
+  keeps running, and the cancelling of the snooze is tried again at each schedule check. What could not be saved is
+  forgotten if liminal restarts before the database is back.
+- **Switching off, deleting or changing an alarm fails**, so it is still set when the database returns. Switching off or
+  deleting still stops a wake the engine holds.
+- **Snooze fails**, and the wake goes on: press Stop.
+- **A sleep does not start.**
+- **Alerts** go to the devices last read (`KnownDevices`).
+
+---
+
 ## Alerts
 
 Web Push tells the user when a wake is still without music, has failed or was missed, when a stop gave up, and more.
@@ -260,7 +284,7 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
   (`EndToEndIT`), and the Quartz store over a restart, on H2 (`SchedulingRestartIT`) and on the PostgreSQL that compose
   runs (`PostgresSchedulingIT`, which needs Docker).
 - **Consumer pacts** (`HueServicePactTest`, `SonosServicePactTest`) write `pacts/external`, which home-control verifies.
-- Measured 2026-12-25, all passing: 1803 unit, 71 integration and 379 frontend tests (Vitest).
+- Test counts and coverage are not written here: CI's backend and frontend jobs report them for every change.
 - **Coverage gate**: see "Coverage thresholds" below. **Raise the gates, never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly: `org.gregochr.liminal.service`
   with the default mutators and a **mutation threshold of 70**, and `org.gregochr.liminal.homecontrol` and each part
@@ -278,7 +302,7 @@ A controller test that calls the method directly is not an API test: the JSON th
 |--------|---------|
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
-| `jacoco-maven-plugin` | Coverage report + 80% line/branch gate on `verify` |
+| `jacoco-maven-plugin` | Coverage report and the gate of "Coverage thresholds" on `verify` |
 | `pitest-maven` | Mutation testing: the service layer; `homecontrol` under `-Ppit-homecontrol`; `session` in parts under `-Ppit-session` |
 
 ### Test dependencies
@@ -299,8 +323,8 @@ A controller test that calls the method directly is not an API test: the JSON th
   the rule.
 - `maven-dependency-plugin:analyze-only` runs in `verify` with `failOnWarning`: every artifact the code
   imports is declared, every declared one is used, test-only ones are test-scoped. The only ignores are
-  starters, JDBC drivers and runtime halves of an API (bytecode analysis cannot see them), each an exact
-  artifact with its reason in `pom.xml`.
+  starters, JDBC drivers, runtime halves of an API and the security provider web-push registers (bytecode
+  analysis cannot see them), each an exact artifact with its reason in `pom.xml`.
 - No field injection anywhere in `src/main` (ArchUnit's `NO_CLASSES_SHOULD_USE_FIELD_INJECTION`, no exclusions).
   `AlarmJob` takes its collaborator through its constructor; `SchedulingStoreContract` fires it through the real Quartz
   scheduler and Spring context.
@@ -322,9 +346,8 @@ Two rules run in `verify` (`pom.xml`, the `check` execution):
 | `CLASS` (every class on its own) | 0.21 | 0.00 | `jacoco.class.line.coverage`, `jacoco.class.branch.coverage` |
 
 The per-class rule was added on 2026-12-15, **frozen at the lowest class of that day**, which has since been deleted.
-The standard is **95% lines / 90% branches per class**; the floor is ratcheted up towards it and is never lowered.
-Measured 2026-12-25 without the excluded classes: 99.2% lines, 97.6% branches, and
-10 of 202 classes below the standard. Re-measure with `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
+The standard is **95% lines / 90% branches per class**; the floor is ratcheted up towards it and is never lowered. Not
+every class meets the standard yet: see `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
 
 `pom.xml` lists what is excluded: the main class, `model`, `repository`, and also every controller, `SecurityConfig` and
 `VapidProperties`. That second group predates the uplift: it is to be removed, with tests, and never added to.
@@ -436,13 +459,9 @@ Compose reads `.env`, which is never committed. The house's addresses go there, 
 
 ## Deployment
 
-```bash
-docker compose up -d --build
-```
-
+[`README.md`, "Deploy"](README.md#deploy), has the steps, the first start on the new database among them.
 `docker-compose.yml` runs `db` (PostgreSQL), `app` (container port 8080, published on 8084) and `cloudflare-tunnel`.
-The firewall must let the app's subnet reach ports 8781 and 8782 on the host. Nothing is deployed on the new database
-before the move to home-control has merged (`STEP-9G.md` section 4, "Going live").
+Nothing is deployed on the new database before the standards pass has merged (`STEP-9G.md` section 4, "Going live").
 
 ---
 
@@ -479,7 +498,11 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | Gap | Where | Why it matters |
 |---|---|---|
 | **An alarm from 01:00 to 01:59 is skipped when the clocks go forward** | `AlarmSchedule` | Once a year, and nobody is pushed. Said on the alarm screen |
-| **An `Error` while a wake is being started is told to nobody** | `AlarmFiring.run`, `WakeRuns.run` | Both let anything but an exception through: the firing's result is never completed and no alert goes out. Everything after the start is contained. Found by reading, not yet reproduced |
+| **An `Error` while an alarm is handed to the engine is told to nobody** | `AlarmFiring.run` | It catches exceptions only, so no "Alarm failed" is sent. From the engine on, every `Throwable` is contained. Found by reading, not yet reproduced |
+| **No alarm fires while the database is down** | Quartz's job store | It is told as missed only once the database is back |
+| **A Stop or a cancelled snooze that could not be saved is forgotten on a restart** | `FiringLedger` | While the database is down it is held in memory only. After a restart a stopped wake or snooze can ring again |
+| **The database is published on the host with the password in the repository** | `docker-compose.yml`, `db` | Port 5433 is open to whoever reaches the host, and ufw does not cover a port Docker publishes. They could switch an alarm off |
+| **The app is published on the host and trusts forwarded headers** | `docker-compose.yml` port 8084, `application-prod.yml` | A caller who does not come through the tunnel can name any client address, so the login throttle does not hold them |
 | **Nobody is told when liminal itself is down** | no watchdog | The app cannot push its own absence; the alarm is told as missed only once it is back |
 | **`Alarm` is both the table and the JSON** | `AlarmController` | The owner is kept off the wire and `AlarmRules.apply` copies only what a person may choose, so no known defect remains, but a new column is on the wire unless somebody remembers. Settings already have types of their own |
 | **Throttling and tickets are per process** | `LoginThrottleService`, `SseTicketService` | They reset on restart; a login attack from many addresses is not stopped |
@@ -489,7 +512,7 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | Was | Why it is closed |
 |---|---|
 | Alarms do not survive a restart | Quartz's jobs are in the database, `ScheduleCheck` repairs them at start-up and every two minutes, and `SavedSession` carries a running wake over a restart (`SchedulingRestartIT` and `PostgresSchedulingIT` for the jobs, `EndToEndIT` for the wake) |
-| Wake failures are silent | The engine alerts by push while it is still trying, when it gives up and when an alarm was missed. One that gives up is also sent to open screens as `wake:failed`; a missed one reaches only the phone |
+| Wake failures are silent | The engine alerts by push while it is still trying, when it gives up and when an alarm was missed. One that is given up or missed as it fires is also sent to open screens as `wake:failed`; one found missed as a saved session is taken up after a restart reaches only the phone |
 | No HTTP timeouts on Sonos or Hue | Those clients are gone; every home-control call has a limit (`Timeouts`) |
 | Snooze does not silence the ramp | `AlarmService.snooze` stores the snooze, then stops the wake |
 | JWT secret has a committed default | `JwtService` refuses to start under `prod` on the default, an empty or a short secret |
