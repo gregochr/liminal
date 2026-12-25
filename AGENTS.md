@@ -95,7 +95,8 @@ useful findings. Logic, security, concurrency, and reliability are.
 - **A database that is down or slow lets a signed token through** (`SignedInUsers`), so that Stop still works. Only a
   definite answer, no such user or another username, refuses it. See `CLAUDE.md`, "When the database is down".
 - **The login throttle counts per address, never per username alone**, so nobody can
-  lock somebody else out of their own alarms.
+  lock somebody else out of their own alarms. The address is the connection's, or Cloudflare's `CF-Connecting-IP` when
+  the tunnel is the connection (`ClientAddresses`); forwarded headers are not used for it.
 - **A failed light never stops the music, and the reverse.** They are separate on purpose.
 - **An alarm that cannot be read still fires**, with the user id kept in its Quartz job.
 

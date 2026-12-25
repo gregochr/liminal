@@ -42,18 +42,16 @@ Liminal runs in Docker on the machine that runs home-control's `sonos-service` a
 
 ### The settings
 
-Put them in `.env` beside `docker-compose.yml`, and never commit it. The values below are placeholders.
+Copy [`.env.example`](.env.example) to `.env` beside `docker-compose.yml`, fill it in, and never commit it.
 
 ```bash
-JWT_SECRET=<a new random value of at least 32 bytes>
-LIMINAL_SUBNET=<a free private subnet, in CIDR form>
-LIMINAL_GATEWAY=<the gateway address of that subnet>
-CLOUDFLARE_TUNNEL_TOKEN=<the tunnel's token>
-VAPID_PUBLIC_KEY=<the push public key>
-VAPID_PRIVATE_KEY=<the push private key>
+cp .env.example .env
 ```
 
 - `JWT_SECRET` signs the sign-ins: `openssl rand -base64 48` makes one. The app refuses to start without it.
+- `DB_PASSWORD` is the database's: `openssl rand -hex 32` makes one. Compose does not start without it, and the app
+  refuses the old default that was once in `docker-compose.yml`. PostgreSQL takes it when it first makes the volume; a
+  later change also needs `ALTER USER` in the database.
 - The subnet is fixed so that the address the app calls never moves. From `LIMINAL_GATEWAY` compose sets
   `HOME_CONTROL_SONOS_URL` (port 8781) and `HOME_CONTROL_HUE_URL` (port 8782). Under the `prod` profile the app refuses
   to start without these two, so set them yourself if you run it some other way. Use an IP address: the services refuse
@@ -68,23 +66,34 @@ The move to home-control starts on an empty database, in a new volume (`liminal-
 carried over.
 
 1. Set a **new** `JWT_SECRET`, also if you have one already. User ids start again at 1.
-2. Add the other settings above.
+2. Set `DB_PASSWORD` and the other settings above.
 3. Add the firewall rules that let `LIMINAL_SUBNET` reach ports 8781 and 8782 on the host:
    home-control's [`docs/SETUP.md`](https://github.com/gregochr/home-control/blob/main/docs/SETUP.md), section 5.
-4. Start it:
+4. Check the tunnel's route in the Cloudflare dashboard, before the first start: the public hostname's service must be
+   `http://app:8080`. A route to the host's address and port 8084 stops working, because that port is now open to the
+   host alone. Leave Cloudflare's "Remove visitor IP headers" transform off: without `CF-Connecting-IP` every visitor
+   counts as one for the login throttle.
+5. Check that `docker version` shows a server of 28.0 or later: older ones let other machines on the same network
+   segment reach a port published on 127.0.0.1.
+6. Start it:
 
    ```bash
    docker compose up -d --build
    ```
 
-5. Register again, then choose the rooms, favourites and lights in Settings, and set the alarms.
-6. On **each** phone, turn alerts on again in Settings and send a test alert. The new database holds no subscriptions.
-7. Make the checks under "Going live" in home-control's `docs/STEP-9G.md`, section 4.
+7. Register again, then choose the rooms, favourites and lights in Settings, and set the alarms.
+8. On **each** phone, turn alerts on again in Settings and send a test alert. The new database holds no subscriptions.
+9. Make the checks under "Going live" in home-control's `docs/STEP-9G.md`, section 4.
 
 The old database volume is left alone; delete it when you are content.
 
-Later updates are the `docker compose` command again. The compose file also publishes the app on port 8084 and the
-database on port 5433 of the host: see "Known gaps" in [`CLAUDE.md`](CLAUDE.md#known-gaps-work-to-fix-not-accepted-debt).
+Later updates are the `docker compose` command again.
+
+The database is not published on the host. To look inside it:
+
+```bash
+docker compose exec db psql -U liminal -d liminal
+```
 
 ## More
 

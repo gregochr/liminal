@@ -2,6 +2,7 @@ package org.gregochr.liminal.controller;
 
 import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.service.ClientAddresses;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.LoginThrottleService;
 import org.gregochr.liminal.service.UserService;
@@ -33,7 +34,7 @@ class AuthControllerTest {
         // Real throttle, not a mock: one of these tests asserts a 429 after repeated
         // failures, which a mock would fake rather than demonstrate.
         loginThrottleService = new LoginThrottleService(java.time.Clock.systemUTC());
-        controller = new AuthController(userService, jwtService, loginThrottleService);
+        controller = new AuthController(userService, jwtService, loginThrottleService, new ClientAddresses(""));
 
         request = new org.springframework.mock.web.MockHttpServletRequest();
         request.setRemoteAddr("203.0.113.7");

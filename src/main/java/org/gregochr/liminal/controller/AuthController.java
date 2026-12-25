@@ -1,8 +1,11 @@
 package org.gregochr.liminal.controller;
 
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.service.ClientAddresses;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.LoginThrottleService;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletRequestWrapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.gregochr.liminal.service.UserService;
 import org.springframework.http.HttpStatus;
@@ -22,13 +25,15 @@ public class AuthController {
     private final UserService userService;
     private final JwtService jwtService;
     private final LoginThrottleService loginThrottleService;
+    private final ClientAddresses clientAddresses;
 
     /** Creates the controller with the user, token and login-throttling services. */
     public AuthController(UserService userService, JwtService jwtService,
-                          LoginThrottleService loginThrottleService) {
+                          LoginThrottleService loginThrottleService, ClientAddresses clientAddresses) {
         this.userService = userService;
         this.jwtService = jwtService;
         this.loginThrottleService = loginThrottleService;
+        this.clientAddresses = clientAddresses;
     }
 
     // -- Register & Login --
@@ -55,7 +60,7 @@ public class AuthController {
                                    HttpServletRequest request) {
         String username = body.get("username");
         String password = body.get("password");
-        String clientIp = request.getRemoteAddr();
+        String clientIp = clientAddresses.of(peer(request), request.getHeader("CF-Connecting-IP"));
 
         // Checked before the password, so a throttled caller costs nothing to refuse — the
         // whole point is not spending a bcrypt verification per guess.
@@ -78,5 +83,14 @@ public class AuthController {
             // enumeration against an endpoint with open registration.
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", e.getMessage()));
         }
+    }
+
+    /** The connection's own address: the forwarded-header filter's wrapper would give what the caller wrote. */
+    private static String peer(HttpServletRequest request) {
+        ServletRequest connection = request;
+        while (connection instanceof ServletRequestWrapper wrapper) {
+            connection = wrapper.getRequest();
+        }
+        return connection.getRemoteAddr();
     }
 }

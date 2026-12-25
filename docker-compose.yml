@@ -5,9 +5,9 @@ services:
     environment:
       POSTGRES_DB: liminal
       POSTGRES_USER: liminal
-      POSTGRES_PASSWORD: liminal
-    ports:
-      - "5433:5432"
+      # From .env. It is set when the volume is first made; changing it later needs ALTER USER as well.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set to a random value}
+    # Not published on the host. To look inside: docker compose exec db psql -U liminal -d liminal
     volumes:
       - liminal-pgdata-home-control:/var/lib/postgresql/data
 
@@ -15,7 +15,8 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8084:8080"
+      # The host only: everyone else comes through the tunnel, which reaches the app as http://app:8080.
+      - "127.0.0.1:8084:8080"
     depends_on:
       - db
     environment:
@@ -23,7 +24,7 @@ services:
       DB_PORT: 5432
       DB_NAME: liminal
       DB_USERNAME: liminal
-      DB_PASSWORD: liminal
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set to a random value}
       # Belt and braces. The Dockerfile ENTRYPOINT also passes --spring.profiles.active=prod,
       # but that is a single point of failure: override `command:` and the prod profile
       # vanishes, taking the H2-console and default-JWT-secret guards with it.
