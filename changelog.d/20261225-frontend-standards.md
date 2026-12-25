@@ -15,3 +15,6 @@ server's sentence. Anything but a token answered at sign-in was stored as one. S
 shown as if written for a person, and server sentences had a status code added. A failed Start sleep, alarm
 change or settings save could claim nothing had happened when that was not known; an alarm change in doubt now
 reads the list again. Stop everything says the stop was sent, not that it is stopping.
+
+Development tools are up to date: jsdom 31.3.0, Vite 8.4.4, @types/react 19.3.4, and the fixes `npm audit`
+offered without breaking changes.
