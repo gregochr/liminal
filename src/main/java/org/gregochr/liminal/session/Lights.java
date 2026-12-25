@@ -102,7 +102,8 @@ final class Lights {
     private void notStarted(Instant deadline) {
         if (!told && !calls.now().isBefore(deadline)) {
             told = true;
-            session.alert("Lights did not start", "liminal could not start the lights in " + group.key() + ".");
+            session.alertAbout(name, "Lights did not start",
+                "liminal could not start the lights in " + group.key() + ".");
         }
     }
 
@@ -155,7 +156,7 @@ final class Lights {
                 return;
             }
             if (calls.since(since).compareTo(limit) >= 0) {
-                session.alert("Fade did not finish",
+                session.alertAbout(name, "Fade did not finish",
                     "liminal could not finish the fade of the lights in " + group.key() + ".");
                 return;
             }

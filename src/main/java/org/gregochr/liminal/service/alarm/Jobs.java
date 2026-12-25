@@ -15,6 +15,7 @@ final class Jobs {
     static final String USER_ID = "userId";
     static final String SNOOZE = "snooze";
     static final String FINGERPRINT = "fingerprint";
+    static final String SET = "set";
 
     private Jobs() {
     }

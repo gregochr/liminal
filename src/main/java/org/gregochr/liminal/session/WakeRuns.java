@@ -1,5 +1,6 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.StopSignal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 
 /**
  * A wake from its firing: its settings are read, again and again if need be, and the session is started. Firing and
@@ -87,7 +89,9 @@ public final class WakeRuns {
         }
         Firing firing = new Firing(alarmId, userId, firedAt, new StopSignal(), new CompletableFuture<>());
         pending.put(alarmId, firing);
-        context.ports().spawner().spawn("fire " + alarmId, () -> run(firing));
+        if (!Spawner.tryStart(context.ports().spawner(), "fire " + alarmId, () -> run(firing))) {
+            failed(firing);
+        }
         return firing.result();
     }
 
@@ -127,7 +131,43 @@ public final class WakeRuns {
             .thenApply(outcome -> outcome == StopOutcome.NO_SESSION ? StopOutcome.STOPPING : outcome);
     }
 
+    /** A firing's thread: whatever goes wrong on it, the user hears that the alarm did not ring. */
     private void run(Firing firing) {
+        Object finished = Contained.call(Executors.callable(() -> ring(firing), Boolean.TRUE), LOG,
+            "A wake's firing failed");
+        if (finished == null) {
+            failed(firing);
+        }
+    }
+
+    private synchronized void failed(Firing firing) {
+        // Out of the way first: whatever becomes of the telling, the alarm can be fired again.
+        done(firing);
+        tell(firing, "Alarm failed", "liminal could not start your alarm.");
+        givenUp(firing);
+    }
+
+    /**
+     * Told here, so whoever waits hears that it is given up and does not tell it again. A stopped or newer firing has
+     * had its answer, and one a shutdown cut short is to have none.
+     */
+    private synchronized void givenUp(Firing firing) {
+        if (!firing.cancelled().stopped()) {
+            firing.result().complete(Fired.GIVEN_UP);
+        }
+    }
+
+    /**
+     * The one way a firing tells its user anything. It holds the lock a stop takes, so nothing is sent once a stop,
+     * snooze or newer firing has cancelled this one, however long was waited before.
+     */
+    private synchronized void tell(Firing firing, String title, String body) {
+        if (!firing.cancelled().stopped()) {
+            context.alert(firing.userId(), title, body);
+        }
+    }
+
+    private void ring(Firing firing) {
         SessionId id = SessionId.wake(firing.alarmId(), firing.firedAt());
         Boolean already = ask("saved " + firing.alarmId(), () -> context.store().exists(id.key()),
             "Whether a wake is saved could not be read; it is started all the same").within(context.ports().pause());
@@ -151,9 +191,9 @@ public final class WakeRuns {
         Boolean added = ask("missed " + firing.alarmId(), () -> context.store().add(record),
             "A missed alarm could not be saved").within(context.ports().pause());
         if (!Boolean.FALSE.equals(added)) {
-            context.alert(firing.userId(), "Alarm missed", "Your alarm was missed.");
+            tell(firing, "Alarm missed", "Your alarm was missed.");
         }
-        firing.result().complete(Fired.GIVEN_UP);
+        givenUp(firing);
         done(firing);
     }
 
@@ -216,7 +256,7 @@ public final class WakeRuns {
     private boolean stillTrying(Firing firing, Instant since) {
         boolean due = Duration.between(since, context.ports().tick()).compareTo(TRYING) >= 0;
         if (due) {
-            context.alert(firing.userId(), "Wake-up still trying", "liminal cannot read your alarm yet.");
+            tell(firing, "Wake-up still trying", "liminal cannot read your alarm yet.");
         }
         return due;
     }
@@ -239,15 +279,17 @@ public final class WakeRuns {
     }
 
     private synchronized void give(Firing firing, String why) {
-        if (!firing.cancelled().stopped()) {
-            context.alert(firing.userId(), "Alarm failed", why);
-            firing.result().complete(Fired.GIVEN_UP);
-            done(firing);
-        }
+        tell(firing, "Alarm failed", why);
+        givenUp(firing);
+        done(firing);
     }
 
     private synchronized void start(Firing firing, WakePlan plan) {
         if (!firing.cancelled().stopped()) {
+            if (plan.lacking() != null) {
+                tell(firing, "No wake-up music", plan.lacking());
+                plans.startingWithout(plan);
+            }
             Instant least = context.ports().now().plus(SessionEngine.LATE_DEADLINE);
             engine.startWake(plan, firing.deadline().isAfter(least) ? firing.deadline() : least)
                 .thenAccept(firing.result()::complete);

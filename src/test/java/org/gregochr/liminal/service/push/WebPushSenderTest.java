@@ -129,7 +129,8 @@ class WebPushSenderTest {
 
     @Test
     void aPushServiceThatDoesNotAnswerIsGivenUpWithoutNamingTheAddress() {
-        WebPushSender sender = new WebPushSender(keys, Duration.ofMillis(100));
+        // Long enough to connect on a loaded machine: what is given up is the wait for an answer.
+        WebPushSender sender = new WebPushSender(keys, Duration.ofSeconds(2));
 
         assertThatThrownBy(() -> sender.send(url("/hang"), p256dh, auth, PAYLOAD))
             .isInstanceOf(PushException.class).hasMessage("HttpTimeoutException");

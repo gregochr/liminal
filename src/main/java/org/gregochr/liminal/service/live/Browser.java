@@ -41,7 +41,6 @@ class Browser implements Runnable {
     private final AtomicBoolean stateWaiting = new AtomicBoolean();
     private volatile Instant sendingSince;
     private volatile boolean gone;
-    private LiveState last;
     private String lastSent;
 
     Browser(long userId, Sink sink, StateAssembler assembler, ObjectMapper json, Clock clock) {
@@ -125,8 +124,7 @@ class Browser implements Runnable {
         stateWaiting.set(false);
         String body;
         try {
-            last = assembler.build(userId, last);
-            body = json.writeValueAsString(last);
+            body = json.writeValueAsString(assembler.build(userId));
         } catch (JsonProcessingException | RuntimeException e) {
             log.error("The state could not be built — userId={}: {}", userId, e.getClass().getSimpleName());
             return;

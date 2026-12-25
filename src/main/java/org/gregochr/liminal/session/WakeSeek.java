@@ -72,9 +72,10 @@ final class WakeSeek {
 
     /** Says that it is still trying, however long the call under way takes. */
     private void watch(StopSignal over) {
-        session.ports().spawner().spawn(session.id().musicKey() + " watch", () -> {
+        // With no thread for this the music is sought all the same: only the telling is lost.
+        Spawner.tryStart(session.ports().spawner(), session.id().musicKey() + " watch", () -> {
             if (calls.await(over, TRYING) && !over.stopped() && !session.quiet().stopped()) {
-                session.alert("Wake-up still trying", "There is no wake-up music yet. liminal is still trying.");
+                session.alertMusic("Wake-up still trying", "There is no wake-up music yet. liminal is still trying.");
             }
         });
     }
@@ -93,9 +94,10 @@ final class WakeSeek {
             }
             if (!calls.now().isBefore(deadline) && !waiting()) {
                 String reason = "liminal could not play your wake-up music.";
-                session.alert("Wake-up failed", reason);
-                SessionView view = session.view();
-                session.tell(screens -> screens.failed(view, reason));
+                if (session.alertMusic("Wake-up failed", reason)) {
+                    SessionView view = session.view();
+                    session.tell(screens -> screens.failed(view, reason));
+                }
                 return false;
             }
             calls.rest(waiting() || strangeSince != null ? LOOK : ROUND);
@@ -115,7 +117,7 @@ final class WakeSeek {
         strangeSince = strange ? Optional.ofNullable(strangeSince).orElse(calls.tick()) : null;
         if (strange && calls.since(strangeSince).compareTo(CHOSEN) >= 0) {
             if (!other) {
-                session.alert("Wake-up left alone", "Something else is playing, and has been left alone.");
+                session.alertMusic("Wake-up left alone", "Something else is playing, and has been left alone.");
             }
             return true;
         }
@@ -159,7 +161,7 @@ final class WakeSeek {
         List<String> missing = plan.rooms().stream().filter(room -> !use.contains(room)).toList();
         if (!missing.isEmpty() && !toldMissing) {
             toldMissing = true;
-            session.alert("Wake-up rooms missing", "Not reachable for the wake-up: " + String.join(", ", missing));
+            session.alertMusic("Wake-up rooms missing", "Not reachable for the wake-up: " + String.join(", ", missing));
         }
     }
 

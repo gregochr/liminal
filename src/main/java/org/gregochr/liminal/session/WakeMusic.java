@@ -67,10 +67,10 @@ final class WakeMusic {
                 record.setLostAt(losses == 1 ? calls.now() : null);
             });
             if (losses > 1) {
-                session.alert("Wake-up music stopped", "The wake-up music stopped again, and was left stopped.");
+                session.alertMusic("Wake-up music stopped", "The wake-up music stopped again, and was left stopped.");
                 return;
             }
-            session.alert("Wake-up music restarted", "The wake-up music stopped, and is being started again.");
+            session.alertMusic("Wake-up music restarted", "The wake-up music stopped, and is being started again.");
             if (!again()) {
                 return;
             }

@@ -61,9 +61,8 @@ public class EngineWiring {
     /** A wake from its firing. */
     @Bean(destroyMethod = "")
     public WakeRuns wakeRuns(SessionEngine engine, SessionPorts ports, Alerts alerts, SessionStore store,
-            AlarmRepository alarms, SettingsService settings, NotificationService notifications,
-            @Lazy EngineNews news) {
-        return new WakeRuns(engine, ports, alerts, store, new StoredWakePlans(alarms, settings, notifications, news));
+            AlarmRepository alarms, SettingsService settings, @Lazy EngineNews news) {
+        return new WakeRuns(engine, ports, alerts, store, new StoredWakePlans(alarms, settings, news));
     }
 
     /** The app's view of the engine. */

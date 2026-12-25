@@ -23,7 +23,7 @@ public class StoreBound {
     static final Duration BOUND = Duration.ofSeconds(5);
 
     private final Executor executor;
-    private final Duration bound;
+    private final Duration limit;
 
     /** Makes it. */
     @Autowired
@@ -31,9 +31,9 @@ public class StoreBound {
         this(backgroundExecutor, BOUND);
     }
 
-    StoreBound(Executor executor, Duration bound) {
+    StoreBound(Executor executor, Duration limit) {
         this.executor = executor;
-        this.bound = bound;
+        this.limit = limit;
     }
 
     /**
@@ -45,7 +45,7 @@ public class StoreBound {
         FutureTask<T> task = new FutureTask<>(work::get);
         executor.execute(task);
         try {
-            return task.get(bound.toMillis(), TimeUnit.MILLISECONDS);
+            return task.get(limit.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw new QueryTimeoutException("The database did not answer in time", e);
         } catch (InterruptedException e) {

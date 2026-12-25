@@ -17,9 +17,16 @@ import java.util.Objects;
  * @param favourite the favourite's key
  * @param hueGroups the Hue rooms and zones; empty when Hue is off
  * @param levels how loud and bright, and how fast
+ * @param lacking what the owner is to be told is missing from it, once it is started; null if nothing is
  */
 public record WakePlan(long userId, long alarmId, Instant firedAt, List<String> rooms, String favourite,
-        List<HueGroup> hueGroups, Levels levels) implements SessionPlan {
+        List<HueGroup> hueGroups, Levels levels, String lacking) implements SessionPlan {
+
+    /** A plan with nothing missing. */
+    public WakePlan(long userId, long alarmId, Instant firedAt, List<String> rooms, String favourite,
+            List<HueGroup> hueGroups, Levels levels) {
+        this(userId, alarmId, firedAt, rooms, favourite, hueGroups, levels, null);
+    }
 
     /**
      * How a wake rises.
