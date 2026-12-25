@@ -29,7 +29,7 @@ class SleepStartTest extends Bench {
 
     private void run() {
         session = session == null ? sleeper() : session;
-        sim.spawn("music", () -> new SleepMusic(session, new Calls(session)).run());
+        sim.spawn("music", () -> new SleepMusic(session, new Calls(session), false).run());
         sim.runNow();
     }
 

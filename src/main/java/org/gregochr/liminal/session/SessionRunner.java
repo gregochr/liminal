@@ -41,7 +41,7 @@ final class SessionRunner {
         }
         if (!session.state().rooms().isEmpty()) {
             parts.put("music", session.plan() instanceof SleepPlan
-                ? () -> new SleepMusic(session, calls).run() : () -> new WakeMusic(session, calls).run());
+                ? () -> new SleepMusic(session, calls, !isNew).run() : () -> new WakeMusic(session, calls).run());
         }
         // A part that was over is not started again.
         parts.keySet().removeIf(session::settled);
