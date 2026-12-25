@@ -1,0 +1,61 @@
+package org.gregochr.liminal.session;
+
+import org.gregochr.liminal.homecontrol.Contained;
+import org.gregochr.liminal.model.SavedSession;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+/**
+ * What a start-up reads of the database. Neither the read nor the clearing out holds it up for longer than a bound: a
+ * database may hang rather than fail.
+ */
+final class SavedSessions {
+
+    /** How long an ended session is kept. */
+    private static final Duration KEPT = Duration.ofDays(30);
+
+    private static final Logger LOG = LoggerFactory.getLogger(SavedSessions.class);
+
+    private final SessionContext context;
+
+    /** The read that is out, if any: there is never a second. */
+    private StoreRead<List<SavedSession>> reading;
+
+    SavedSessions(SessionContext context) {
+        this.context = context;
+    }
+
+    /**
+     * Hands over every saved session that may still matter, the newest first: a room two of them name is the later
+     * one's. Then clears out the old ones.
+     *
+     * @return false if they could not be read, or have not been yet, which is tried again
+     */
+    boolean takeUp(Consumer<SavedSession> adopt) {
+        if (reading == null) {
+            reading = StoreRead.start(context.ports().spawner(), "saved sessions", () -> context.store()
+                .openOrEndedSince(context.ports().now().minus(Registry.STILL_STOPPABLE)), LOG,
+                "The saved sessions could not be read; it is tried again");
+        }
+        if (!reading.await(context.ports().pause(), StoreRead.BOUND)) {
+            LOG.warn("The saved sessions have not been read yet");
+            return false;
+        }
+        List<SavedSession> found = reading.answer();
+        reading = null;
+        if (found == null) {
+            return false;
+        }
+        found.reversed().forEach(record -> Contained.call(Executors.callable(() -> adopt.accept(record)), LOG,
+            "A saved session could not be taken up again"));
+        StoreRead.start(context.ports().spawner(), "old sessions", Executors.callable(
+            () -> context.store().deleteEndedBefore(context.ports().now().minus(KEPT))), LOG,
+            "Old sessions could not be deleted").within(context.ports().pause());
+        return true;
+    }
+}
