@@ -1,5 +1,7 @@
 package org.gregochr.liminal.session;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.gregochr.liminal.model.SavedSession;
 import org.gregochr.liminal.homecontrol.MutableClock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -110,6 +112,27 @@ class SessionStateTest {
 
         assertThat(session.state().stopped()).isTrue();
         assertThat(session.state().parts()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void whatIsAskedToBeQuietAgainIsNoLongerKnownToBeSo(boolean stopping) {
+        SessionPorts ports = new SessionPorts(null, null, null, new MutableClock(), () -> 0, null,
+            (name, work) -> { });
+        SessionPlan plan = EngineFixture.sleep();
+        SessionId id = SessionId.sleep(EngineFixture.USER, END);
+        Session session = new Session(id, plan, Records.of(id, plan, END, END),
+            new SessionContext(ports, (userId, title, body) -> { }, null, new MemoryStore()));
+        session.keep(SavedSession::getLanded, SavedSession::setLanded, LOUNGE, true);
+        Map<String, Stops.Reason> again = Map.of(LOUNGE, new Stops.Reason(Stopping.Mode.LIVE, null));
+
+        if (stopping) {
+            session.stop(again);
+        } else {
+            session.ask(again);
+        }
+
+        assertThat(session.saved(SavedSession::getLanded)).isEmpty();
     }
 
     private static void awaitUninterruptibly(CountDownLatch latch) {

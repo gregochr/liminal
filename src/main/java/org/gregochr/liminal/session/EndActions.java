@@ -94,19 +94,26 @@ final class EndActions {
         return target == null ? calls.ports().sonos().pause(room) : calls.ports().sonos().setVolume(room, target);
     }
 
+    /** A sleep's fade goes down: any step of it, seen or not, lies below the last level seen. */
+    private static boolean own(Integer volume, Integer seen, Integer target) {
+        return seen.equals(volume) || target == null && volume != null && volume < seen;
+    }
+
+    private static boolean nothingToSet(ServiceState state, String room, Integer target, Integer seen) {
+        return seen == null || !Rooms.online(state, room) || target.equals(Rooms.volume(state, room));
+    }
+
     private boolean leave(ServiceState state, String room, Integer target, Rooms.Doing doing) {
         if (!Rooms.ours(state, room, session.state().rooms()) || doing == Rooms.Doing.OTHER) {
             return true;
         }
         Integer volume = Rooms.volume(state, room);
         Integer seen = session.note(SessionState.music(room)).level();
-        // A sleep's fade goes down: any step of it, seen or not, lies below the last level seen.
-        boolean own = seen != null && (seen.equals(volume) || target == null && volume != null && volume < seen);
-        if (seen != null && Rooms.online(state, room) && !own) {
+        if (seen != null && Rooms.online(state, room) && !own(volume, seen, target)) {
             return true;
         }
         // A level belongs to a fade: with none seen there is none to send, and an offline room is left as it is.
-        if (target != null && (seen == null || !Rooms.online(state, room) || target.equals(volume))) {
+        if (target != null && nothingToSet(state, room, target, seen)) {
             return true;
         }
         if (target == null && doing == Rooms.Doing.SILENT) {

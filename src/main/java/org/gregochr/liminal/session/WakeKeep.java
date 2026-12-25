@@ -114,6 +114,12 @@ final class WakeKeep {
             session.alert("Wake-up left alone", "The wake-up rooms were regrouped, and have been left alone.");
             return Result.LEFT;
         }
+        return listen(state, mine, online, doing, regrouped);
+    }
+
+    /** What the rooms that answer are sounding, and for how long that has been so. */
+    private Result listen(ServiceState state, List<String> mine, List<String> online, Set<Rooms.Doing> doing,
+            boolean regrouped) {
         boolean sounding = doing.contains(Rooms.Doing.OURS);
         // Sound with no name says nothing while the service lists no favourites to name it by.
         boolean unnamed = !sounding && doing.contains(Rooms.Doing.UNNAMED);

@@ -18,7 +18,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -290,7 +289,6 @@ final class Fade {
         }
     }
 
-    /** Follows it if a fresh state shows it running, and otherwise posts it. */
     /** Follows the ramp that runs, or posts one, unless what became of the last one says to leave it. */
     private Status install(BooleanSupplier mayPost) {
         if (calls.tick().isBefore(nextTry)) {
@@ -310,6 +308,11 @@ final class Fade {
             installed(running.get().commandId(), current);
             return Status.RUNNING;
         }
+        return absent(shown, current, mayPost);
+    }
+
+    /** Nothing of ours runs: what became of the last ramp says whether another is to be posted. */
+    private Status absent(Optional<ResourceState> shown, String current, BooleanSupplier mayPost) {
         ServiceKind service = target.handled() ? ServiceKind.HUE : ServiceKind.SONOS;
         Gap gap = Gap.of(session, target.name(), target.reads(), service);
         if (gap == Gap.UNREAD) {

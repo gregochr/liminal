@@ -113,8 +113,8 @@ final class FakeSonos extends FakeApi {
         Room lead = rooms.get(room.coordinator);
         boolean stale = sim.clock.instant().isBefore(lead.changed.plus(eventLag));
         String favourite = favouritesAway() ? null : stale ? lead.wasFavourite : lead.favourite;
-        return new Reported(room.online, false, stale ? lead.wasPlayback : lead.playback, room.members, room.coordinator, favourite,
-            room.volume, room.muted, false, null, null, null);
+        return new Reported(room.online, false, stale ? lead.wasPlayback : lead.playback, room.members,
+            room.coordinator, favourite, room.volume, room.muted, false, null, null, null);
     }
 
     /**

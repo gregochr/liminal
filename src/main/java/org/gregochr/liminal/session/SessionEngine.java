@@ -120,12 +120,6 @@ public final class SessionEngine {
      * @param userId the user
      * @return what it came to
      */
-    private static void leftOver(Session older, String target, Session newer) {
-        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
-            new Stopping(older).work(target, ignored -> { });
-        }
-    }
-
     public synchronized CompletableFuture<StopOutcome> stopSleep(long userId) {
         return stop(registry.of(SessionKind.SLEEP, userId));
     }
@@ -217,6 +211,12 @@ public final class SessionEngine {
         Records.list(record.getLeftOver()).stream().map(entry -> entry.split("=", 2))
             .filter(entry -> session.state().owns(entry[0])).forEach(entry -> leftOver(session, entry[0],
                 registry.all().stream().filter(newer -> newer.id().key().equals(entry[1])).findFirst().orElse(null)));
+    }
+
+    private static void leftOver(Session older, String target, Session newer) {
+        if (older.ask(Map.of(target, new Stops.Reason(Stopping.Mode.LEFTOVER, newer))).contains(target)) {
+            new Stopping(older).work(target, ignored -> { });
+        }
     }
 
     private void finishStopping(Session session, SavedSession record) {
