@@ -140,4 +140,27 @@ class LoginThrottleServiceTest {
         assertThat(service.isBlocked("alice", IP)).isFalse();
         assertThat(service.retryAfterSeconds("alice", IP)).isEqualTo(1);
     }
+
+    @Test
+    void failuresWhileBlockedDoNotPutTheEndOfTheBlockBack() {
+        for (int i = 0; i < LoginThrottleService.MAX_FAILURES_PER_USER_AND_IP; i++) {
+            service.recordFailure("alice", IP);
+        }
+        clock.advance(Duration.ofMinutes(10));
+        service.recordFailure("alice", IP);
+        clock.advance(Duration.ofMinutes(5).plusSeconds(1));
+
+        assertThat(service.isBlocked("alice", IP)).isFalse();
+    }
+
+    @Test
+    void eachUsernameHasItsOwnCountAtAnAddressAndCaseDoesNotMakeAnother() {
+        for (int i = 0; i < LoginThrottleService.MAX_FAILURES_PER_USER_AND_IP; i++) {
+            service.recordFailure("Alice", IP);
+        }
+
+        assertThat(service.isBlocked("alice", IP)).isTrue();
+        assertThat(service.isBlocked("bob", IP)).isFalse();
+        assertThat(service.isBlocked(null, IP)).isFalse();
+    }
 }

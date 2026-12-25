@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service.alarm;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.springframework.stereotype.Component;
@@ -9,6 +10,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.concurrent.Executors;
 
 /**
  * Switches off a one-off that has had its firing, also one stopped or given up before it was saved. One that cannot be
@@ -37,7 +39,7 @@ public class OneOffs {
      * @return whether that is settled
      */
     boolean retire(long alarmId, Instant due) {
-        try {
+        Boolean settled = Contained.call(Executors.callable(() -> {
             LocalDateTime rang = LocalDateTime.ofInstant(due, times.zone());
             transactions.executeWithoutResult(status -> alarms.findById(alarmId)
                 .filter(alarm -> alarm.getAlarmType() == AlarmType.ONE_OFF)
@@ -45,12 +47,10 @@ public class OneOffs {
                 .ifPresent(alarm -> alarms.disableIfOfType(alarm.getId(), AlarmType.ONE_OFF,
                     rang.toLocalDate(), rang.toLocalTime())));
             ledger.paid(alarmId);
-            return true;
-        } catch (RuntimeException e) {
+        }, Boolean.TRUE), log, "A one-off alarm could not be switched off — alarmId=" + alarmId);
+        if (settled == null) {
             ledger.owe(alarmId, due);
-            log.warn("A one-off alarm could not be switched off — alarmId={}: {}", alarmId,
-                e.getClass().getSimpleName());
-            return false;
         }
+        return settled != null;
     }
 }
