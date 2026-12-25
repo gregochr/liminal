@@ -156,6 +156,24 @@ class StoppingTest extends Bench {
         assertThat(landed(session)).isEmpty();
     }
 
+    @Test
+    void aLeftOverRoomAPersonHasPausedAndPlayedSinceARefusedPauseIsLeftPlaying() {
+        Session session = sounding();
+        sonos.fail("/pause", FakeApi.Fault.STALE, 1);
+        // Nobody pressed stop, so only the refused pause says from when a person's wish counts.
+        session.stop(Map.of(ROOM, new Stops.Reason(Stopping.Mode.LEFTOVER, null)));
+        new Stopping(session).work(ROOM, heard::add);
+        sim.runNow();
+        seconds(1);
+        sonos.other(LOUNGE, "pause", FakeApi.JSON.createObjectNode());
+        sonos.playing("radio_one", 20, "lounge");
+
+        seconds(20);
+
+        assertThat(sonos.room("lounge").playback).isEqualTo("PLAYING");
+        assertThat(heard).endsWith(StopOutcome.OTHER_MUSIC);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aRoomLeftOverWaitsForAsLongAsTheNewerMusicIsStarting(boolean starting) {
