@@ -1,71 +1,95 @@
 import { getToken, events } from './api.js';
 
-// Event name on the wire -> the handler a screen supplies for it.
+const FIRST_DELAY_MS = 1000;
+const MAX_DELAY_MS = 30000;
+const TICKET = /^[\w-]+$/;
+
+// Event name on the wire -> the handler that takes its data.
 const EVENT_HANDLERS = {
   'state': 'onState',
-  'sleep:started': 'onSleepStarted',
-  'sleep:progress': 'onSleepProgress',
-  'sleep:stopped': 'onSleepStopped',
   'sleep:failed': 'onSleepFailed',
-  'wake:started': 'onWakeStarted',
-  'wake:progress': 'onWakeProgress',
-  'wake:snoozed': 'onWakeSnoozed',
-  'wake:stopped': 'onWakeStopped',
+  'wake:failed': 'onWakeFailed',
 };
 
-// This module has no React in it, so it cannot raise a notification itself. A screen that
-// passes `onError` gets every failure as { kind: 'ticket' | 'event', event?, error } and
-// decides how to show it. Without one the failure is only logged, which is the old
-// behaviour and the reason a dead live stream used to look exactly like a quiet night.
-function reporter(handlers) {
-  return (failure) => {
-    if (handlers.onError) {
-      handlers.onError(failure);
-    } else {
-      console.error(
-        failure.kind === 'ticket'
-          ? 'SSE ticket request failed:'
-          : `SSE ${failure.event} handling failed:`,
-        failure.error,
-      );
-    }
+/**
+ * Follows the event stream until the returned function is called.
+ *
+ * The JWT is never put in a URL: it is exchanged for a ticket worth 60 seconds. So the browser's own
+ * retry, with the old ticket, would be refused. On any error the stream is closed and opened again with
+ * a new ticket, after 1, 2, 4, 8, 16 and then 30 seconds. The wait starts over once a state arrives.
+ * A page that comes back into view connects afresh, because a phone can leave a stream silently dead.
+ *
+ * handlers: onState, onSleepFailed, onWakeFailed, onDown(error), onBadEvent(name, error).
+ */
+export function connectLiveUpdates(handlers) {
+  let source = null;
+  let timer = null;
+  let delay = FIRST_DELAY_MS;
+  // Each connection attempt takes a number; a later attempt or a close() makes the earlier ones void.
+  let attempt = 0;
+
+  const drop = () => {
+    attempt += 1;
+    clearTimeout(timer);
+    source?.close();
+    source = null;
   };
-}
 
-// The JWT is never put in a URL. It lives 7 days, and query strings end up in proxy and
-// access logs, browser history and Referer headers — none of which we control. Instead we
-// exchange it (over a normal authenticated request) for a ticket worth 60 seconds that
-// grants only the event stream.
-export async function createEventSource(handlers) {
-  const token = getToken();
-  if (!token) return null;
+  const retry = (error) => {
+    drop();
+    handlers.onDown(error);
+    timer = setTimeout(connect, delay);
+    delay = Math.min(delay * 2, MAX_DELAY_MS);
+  };
 
-  const report = reporter(handlers);
-
-  let ticket;
-  try {
-    ({ ticket } = await events.ticket());
-  } catch (error) {
-    report({ kind: 'ticket', error });
-    return null;
-  }
-
-  const url = `/api/events?ticket=${encodeURIComponent(ticket)}`;
-  const es = new EventSource(url);
-
-  for (const [event, handlerName] of Object.entries(EVENT_HANDLERS)) {
-    es.addEventListener(event, (e) => {
+  const listen = (stream, name, handlerName) => {
+    stream.addEventListener(name, (event) => {
       try {
-        handlers[handlerName]?.(JSON.parse(e.data));
+        handlers[handlerName](JSON.parse(event.data));
+        if (name === 'state') delay = FIRST_DELAY_MS;
       } catch (error) {
-        report({ kind: 'event', event, error });
+        handlers.onBadEvent(name, error);
       }
     });
-  }
-
-  es.onerror = () => {
-    // EventSource auto-reconnects; server sends fresh state on reconnect
   };
 
-  return es;
+  // Anything that goes wrong while opening is a reason to try again.
+  const connect = () => {
+    open().catch(retry);
+  };
+
+  async function open() {
+    if (!getToken()) return;
+    drop();
+    const mine = attempt;
+    let ticket;
+    try {
+      ({ ticket } = await events.ticket());
+    } catch (error) {
+      if (mine === attempt) retry(error);
+      return;
+    }
+    if (mine !== attempt) return;
+    // The server's tickets are URL-safe base64. Nothing else goes into the address.
+    if (!TICKET.test(ticket)) {
+      retry(new Error('The server sent an unusable ticket'));
+      return;
+    }
+    source = new EventSource(`/api/events?ticket=${encodeURIComponent(ticket)}`);
+    Object.entries(EVENT_HANDLERS).forEach(([name, handlerName]) => listen(source, name, handlerName));
+    source.onerror = () => retry();
+  }
+
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return;
+    delay = FIRST_DELAY_MS;
+    connect();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  connect();
+
+  return () => {
+    document.removeEventListener('visibilitychange', onVisible);
+    drop();
+  };
 }

@@ -1,101 +1,209 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { createEventSource } from './sse.js'
-import { events, getToken } from './api.js'
-import { httpError } from './test/renderWithNotify.jsx'
+import { connectLiveUpdates } from './sse.js'
+import { getToken, events } from './api.js'
+import { FakeEventSource } from './test/fakeEventSource.js'
 
-vi.mock('./api.js', () => ({
-  getToken: vi.fn(),
-  events: { ticket: vi.fn() },
-}))
+vi.mock('./api.js', () => ({ getToken: vi.fn(), events: { ticket: vi.fn() } }))
 
-// Just enough EventSource to dispatch named events to the listeners sse.js registers.
-class FakeEventSource {
-  static last = null
-  constructor(url) {
-    this.url = url
-    this.listeners = {}
-    FakeEventSource.last = this
-  }
-  addEventListener(name, fn) { this.listeners[name] = fn }
-  emit(name, data) { this.listeners[name]({ data }) }
+let handlers
+let close
+const stream = () => FakeEventSource.latest
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
+
+function setVisibility(value) {
+  Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+  document.dispatchEvent(new Event('visibilitychange'))
 }
 
 beforeEach(() => {
+  vi.useFakeTimers()
+  FakeEventSource.instances = []
   vi.stubGlobal('EventSource', FakeEventSource)
-  vi.spyOn(console, 'error').mockImplementation(() => {})
   getToken.mockReturnValue('a-jwt')
+  let n = 0
+  events.ticket.mockImplementation(async () => ({ ticket: `t-${++n}` }))
+  handlers = {
+    onState: vi.fn(), onSleepFailed: vi.fn(), onWakeFailed: vi.fn(), onDown: vi.fn(), onBadEvent: vi.fn(),
+  }
 })
 
 afterEach(() => {
+  close?.()
+  close = undefined
+  setVisibility('visible')
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-describe('createEventSource failures', () => {
-  it('hands a failed ticket request to onError instead of only logging it', async () => {
-    const error = httpError(503)
-    events.ticket.mockRejectedValue(error)
-    const onError = vi.fn()
+async function connect() {
+  close = connectLiveUpdates(handlers)
+  await tick()
+}
 
-    const es = await createEventSource({ onError })
-
-    expect(es).toBeNull()
-    expect(onError).toHaveBeenCalledWith({ kind: 'ticket', error })
-    expect(console.error).not.toHaveBeenCalled()
+describe('connectLiveUpdates: events', () => {
+  it('opens the stream with a ticket, never the token', async () => {
+    await connect()
+    expect(stream().url).toBe('/api/events?ticket=t-1')
   })
 
-  it('falls back to console.error when the caller supplies no onError', async () => {
-    events.ticket.mockRejectedValue(httpError(503))
+  it('listens for exactly the three events', async () => {
+    await connect()
+    expect(Object.keys(stream().listeners).sort()).toEqual(['sleep:failed', 'state', 'wake:failed'])
 
-    await createEventSource({})
+    stream().emit('state', { sleep: null })
+    stream().emit('sleep:failed', { reason: 'no room' })
+    stream().emit('wake:failed', { alarmId: 3, reason: 'no music' })
 
-    expect(console.error).toHaveBeenCalledTimes(1)
+    expect(handlers.onState).toHaveBeenCalledExactlyOnceWith({ sleep: null })
+    expect(handlers.onSleepFailed).toHaveBeenCalledExactlyOnceWith({ reason: 'no room' })
+    expect(handlers.onWakeFailed).toHaveBeenCalledExactlyOnceWith({ alarmId: 3, reason: 'no music' })
   })
 
-  it('reports an unreadable event by name, and keeps listening', async () => {
-    events.ticket.mockResolvedValue({ ticket: 't' })
-    const onError = vi.fn()
-    const onSleepProgress = vi.fn()
-    const es = await createEventSource({ onError, onSleepProgress })
+  it('reports an unreadable event and carries on', async () => {
+    await connect()
+    stream().emit('state', 'not json')
 
-    es.emit('sleep:progress', '{not json')
-    expect(onError).toHaveBeenCalledTimes(1)
-    expect(onError.mock.calls[0][0]).toMatchObject({ kind: 'event', event: 'sleep:progress' })
-    expect(onSleepProgress).not.toHaveBeenCalled()
-
-    es.emit('sleep:progress', '{"volume":30,"step":2,"totalSteps":10}')
-    expect(onSleepProgress).toHaveBeenCalledWith({ volume: 30, step: 2, totalSteps: 10 })
+    expect(handlers.onBadEvent).toHaveBeenCalledExactlyOnceWith('state', expect.objectContaining({ name: 'SyntaxError' }))
+    expect(stream().closed).toBe(false)
   })
 
-  it('reports a handler that throws, rather than letting the stream die quietly', async () => {
-    events.ticket.mockResolvedValue({ ticket: 't' })
-    const onError = vi.fn()
-    const es = await createEventSource({
-      onError,
-      onWakeStopped: () => { throw new Error('render blew up') },
-    })
+  it('does nothing without a token', async () => {
+    getToken.mockReturnValue(null)
+    await connect()
+    expect(events.ticket).not.toHaveBeenCalled()
+  })
+})
 
-    es.emit('wake:stopped', '{}')
+describe('connectLiveUpdates: reconnecting', () => {
+  it.each(['a b', 'x&y=1', '', '../evil'])('opens nothing for the ticket %o, and tries again', async (ticket) => {
+    events.ticket.mockResolvedValueOnce({ ticket })
+    await connect()
 
-    expect(onError.mock.calls[0][0]).toMatchObject({ kind: 'event', event: 'wake:stopped' })
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(handlers.onDown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'The server sent an unusable ticket' }))
+    await tick(1000)
+    expect(stream().url).toBe('/api/events?ticket=t-1')
   })
 
-  it('wires every server event to its handler', async () => {
-    events.ticket.mockResolvedValue({ ticket: 't' })
-    const handlers = {
-      onState: vi.fn(), onSleepStarted: vi.fn(), onSleepProgress: vi.fn(), onSleepStopped: vi.fn(),
-      onSleepFailed: vi.fn(), onWakeStarted: vi.fn(), onWakeProgress: vi.fn(), onWakeSnoozed: vi.fn(),
-      onWakeStopped: vi.fn(),
+  it('tries again when the stream cannot even be created', async () => {
+    vi.stubGlobal('EventSource', class { constructor() { throw new Error('refused') } })
+    await connect()
+
+    expect(handlers.onDown).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'refused' }))
+    vi.stubGlobal('EventSource', FakeEventSource)
+    await tick(1000)
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('closes the stream on error and opens a new one with a new ticket after 1 s', async () => {
+    await connect()
+    const first = stream()
+    first.fail()
+
+    expect(first.closed).toBe(true)
+    expect(handlers.onDown).toHaveBeenCalledTimes(1)
+    await tick(999)
+    expect(FakeEventSource.instances).toHaveLength(1)
+    await tick(1)
+    expect(stream().url).toBe('/api/events?ticket=t-2')
+  })
+
+  it('waits 1, 2, 4, 8, 16 and then 30 s, however long it stays down', async () => {
+    await connect()
+    events.ticket.mockRejectedValue(new Error('down'))
+    stream().fail()
+
+    let calls = 1
+    for (const wait of [1000, 2000, 4000, 8000, 16000, 30000, 30000]) {
+      await tick(wait - 1)
+      expect(events.ticket).toHaveBeenCalledTimes(calls)
+      await tick(1)
+      calls += 1
+      expect(events.ticket).toHaveBeenCalledTimes(calls)
     }
-    const es = await createEventSource(handlers)
+    expect(handlers.onDown).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'down' }))
+  })
 
-    const names = {
-      'state': 'onState', 'sleep:started': 'onSleepStarted', 'sleep:progress': 'onSleepProgress',
-      'sleep:stopped': 'onSleepStopped', 'sleep:failed': 'onSleepFailed', 'wake:started': 'onWakeStarted',
-      'wake:progress': 'onWakeProgress', 'wake:snoozed': 'onWakeSnoozed', 'wake:stopped': 'onWakeStopped',
-    }
-    for (const [event, handler] of Object.entries(names)) {
-      es.emit(event, '{"n":1}')
-      expect(handlers[handler], handler).toHaveBeenCalledWith({ n: 1 })
-    }
+  it('starts the waits over once a state has arrived', async () => {
+    await connect()
+    stream().fail()
+    await tick(1000)
+    stream().fail()
+    await tick(2000)
+    stream().emit('state', {})
+    stream().fail()
+
+    await tick(1000)
+    expect(FakeEventSource.instances).toHaveLength(4)
+  })
+
+  it('keeps growing the wait when a stream opens but says nothing', async () => {
+    await connect()
+    stream().fail()
+    await tick(1000)
+    stream().fail()
+
+    await tick(1999)
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('stops for good when closed while waiting', async () => {
+    await connect()
+    stream().fail()
+    close()
+
+    await tick(60000)
+    expect(events.ticket).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens nothing when closed while the ticket is on its way', async () => {
+    let answer
+    events.ticket.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    close = connectLiveUpdates(handlers)
+    close()
+    answer({ ticket: 't' })
+    await tick()
+
+    expect(FakeEventSource.instances).toHaveLength(0)
+  })
+
+  it('does not retry when closed while a ticket request is failing', async () => {
+    let fail
+    events.ticket.mockReturnValue(new Promise((_, reject) => { fail = reject }))
+    close = connectLiveUpdates(handlers)
+    close()
+    fail(new Error('late'))
+    await tick(60000)
+
+    expect(handlers.onDown).not.toHaveBeenCalled()
+    expect(events.ticket).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes the open stream when closed', async () => {
+    await connect()
+    close()
+    expect(stream().closed).toBe(true)
+  })
+
+  it('connects afresh when the page comes back into view, leaving one stream', async () => {
+    await connect()
+    const first = stream()
+    setVisibility('visible')
+    await tick()
+
+    expect(first.closed).toBe(true)
+    expect(FakeEventSource.instances).toHaveLength(2)
+    expect(stream().closed).toBe(false)
+  })
+
+  it('does nothing when the page goes out of view, or once closed', async () => {
+    await connect()
+    setVisibility('hidden')
+    await tick()
+    close()
+    setVisibility('visible')
+    await tick()
+
+    expect(events.ticket).toHaveBeenCalledTimes(1)
   })
 })

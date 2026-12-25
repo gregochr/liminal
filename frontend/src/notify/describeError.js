@@ -18,7 +18,9 @@ function isNetworkError(error) {
 
 function fieldSummary(fields) {
   if (!fields || typeof fields !== 'object') return '';
-  const parts = Object.entries(fields).map(([name, problem]) => `${name} ${problem}`);
+  // liminal's own checks answer with a whole sentence; bean validation's "must not be null" needs its field.
+  const parts = Object.entries(fields)
+    .map(([name, problem]) => (/^[A-Z]/.test(problem) ? problem : `${name} ${problem}`));
   return parts.join('; ');
 }
 
@@ -40,7 +42,7 @@ export function describeError(error) {
 
   if (status === 400 && error.fields) {
     const summary = fieldSummary(error.fields);
-    if (summary) return `${message || 'Invalid request'}: ${summary}`;
+    if (summary) return `${(message || 'Invalid request').replace(/\.$/, '')}: ${summary}`;
   }
 
   if (fromServer && message) {

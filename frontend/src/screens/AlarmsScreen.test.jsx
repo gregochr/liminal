@@ -1,122 +1,434 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AlarmsScreen from './AlarmsScreen.jsx'
-import { alarms as alarmsApi } from '../api.js'
+import { useAlarmActions } from '../alarms/useAlarmActions.js'
+import { alarms as alarmsApi, catalogue as catalogueApi } from '../api.js'
 import { renderWithNotify, httpError } from '../test/renderWithNotify.jsx'
+import NotifyProvider from '../notify/NotifyProvider.jsx'
+import { alarm, catalogue, config } from '../test/fixtures.js'
 
 vi.mock('../api.js', () => ({
   alarms: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), toggleEnabled: vi.fn() },
+  catalogue: { get: vi.fn() },
 }))
 
-const config = { wakeServiceType: 'CLASSIC_FM', wakeStreamId: 'classicfm-calm' }
+const onRefresh = vi.fn()
+const setScreen = vi.fn()
 
-const existing = {
-  id: 12,
-  alarmType: 'RECURRING',
-  days: ['MONDAY'],
-  wakeTime: '07:00',
-  startVolume: 10,
-  targetVolume: 60,
-  rampDurationMinutes: 20,
-  enabled: true,
+function Screen(props) {
+  return <AlarmsScreen {...props} actions={useAlarmActions(onRefresh)} />
 }
 
-function renderScreen(alarmList = [], onRefresh = vi.fn()) {
-  renderWithNotify(
-    <AlarmsScreen alarmList={alarmList} onRefresh={onRefresh} playbackConfig={config} setScreen={() => {}} />,
-  )
-  return onRefresh
+function show(alarmList = [], cfg = config()) {
+  renderWithNotify(<Screen alarmList={alarmList} config={cfg} setScreen={setScreen} />)
 }
 
-async function fillAndSaveNewAlarm() {
-  await userEvent.click(screen.getByRole('button', { name: 'Add alarm' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Mon' }))
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-}
+const press = (name) => userEvent.click(screen.getByRole('button', { name }))
+const set = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const CLOCK_NOTE = /does not ring on the Sunday the clocks go forward/
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  catalogueApi.get.mockResolvedValue(catalogue())
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 describe('AlarmsScreen: saving an alarm', () => {
-  // THE regression. For five months every recurring save returned 400 and the modal just
-  // sat there. One visible message would have caught it on day one.
-  it('tells the user when the save is rejected, and says which field', async () => {
+  const newAlarm = async () => {
+    await press('Add alarm')
+    await press('Mon')
+  }
+
+  it('sends the whole alarm and refreshes the list', async () => {
+    alarmsApi.create.mockResolvedValue({ id: 99 })
+    show()
+
+    await newAlarm()
+    await press('Save')
+
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+    expect(alarmsApi.create).toHaveBeenCalledExactlyOnceWith({
+      alarmType: 'RECURRING', days: ['MONDAY'], date: null, wakeTime: '07:30',
+      startVolume: 10, targetVolume: 60, rampDurationMinutes: 20, enabled: true,
+    })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it("shows the server's field errors in the form and keeps what was typed", async () => {
     alarmsApi.create.mockRejectedValue(
-      httpError(400, 'Validation failed', { fields: { days: 'must not be empty' } }),
+      httpError(400, 'Validation failed', { fields: { days: 'must not be empty', other: 'bad' } }),
     )
-    const onRefresh = renderScreen()
+    show()
 
-    await fillAndSaveNewAlarm()
+    await newAlarm()
+    await press('Save')
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't save the alarm")
-    expect(alert).toHaveTextContent('Validation failed: days must not be empty')
-    expect(alert).toHaveTextContent('The alarm was not created.')
-    expect(console.error).toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog', { name: 'New Alarm' })
+    const errors = (await within(dialog).findByText('other: bad')).closest('[role="alert"]')
+    expect(errors).toHaveTextContent('Days: must not be empty')
+    expect(errors).toHaveTextContent('other: bad')
+    expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(screen.getByText("Couldn't save the alarm")).toBeInTheDocument()
     expect(onRefresh).not.toHaveBeenCalled()
   })
 
-  it('keeps the modal open, with the input intact, so nothing the user entered is lost', async () => {
-    alarmsApi.create.mockRejectedValue(httpError(500))
-    renderScreen()
-
-    await fillAndSaveNewAlarm()
-    await screen.findByRole('alert')
-
-    expect(screen.getByText('New Alarm')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Mon' })).toHaveClass('selected')
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
-  })
-
-  it('reports a failed edit as unsaved changes', async () => {
+  it('edits an alarm and reports a failure as unsaved changes', async () => {
     alarmsApi.update.mockRejectedValue(new TypeError('Failed to fetch'))
-    renderScreen([existing])
+    show([alarm()])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Edit alarm' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await press('Edit alarm')
+    set('Time', '06:45')
+    set(/Ramp Duration/, '30')
+    set('Start Volume', '5')
+    set('Target Volume', '35')
+    await press('Save')
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't save the alarm")
-    expect(alert).toHaveTextContent('Your changes were not saved.')
-    expect(alert).toHaveTextContent("Can't reach the Liminal server")
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your changes were not saved.')
+    expect(alarmsApi.update).toHaveBeenCalledExactlyOnceWith(7, {
+      alarmType: 'RECURRING', days: ['MONDAY'], date: null, wakeTime: '06:45',
+      startVolume: 5, targetVolume: 35, rampDurationMinutes: 30, enabled: true,
+    })
   })
 
-  it('shows no error and refreshes the list when the save works', async () => {
-    alarmsApi.create.mockResolvedValue({ id: 99 })
-    const onRefresh = renderScreen()
+  it('refuses a repeating alarm without days before sending', async () => {
+    show()
 
-    await fillAndSaveNewAlarm()
+    await press('Add alarm')
+    await press('Save')
 
-    await vi.waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('alert')).toHaveTextContent('Days: Choose at least one day.')
+    expect(alarmsApi.create).not.toHaveBeenCalled()
+  })
+
+  it('clears the message once the form is changed', async () => {
+    show()
+
+    await press('Add alarm')
+    await press('Save')
+    await press('Mon')
+
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.queryByText('New Alarm')).not.toBeInTheDocument()
+  })
+
+  it('can unchoose a day', async () => {
+    show()
+
+    await newAlarm()
+    await press('Mon')
+
+    expect(screen.getByRole('button', { name: 'Mon' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('refuses a one-off without a date before sending', async () => {
+    show()
+
+    await press('Add alarm')
+    await press('One-off')
+    await press('Save')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Date: Choose a date.')
+    expect(alarmsApi.create).not.toHaveBeenCalled()
+  })
+
+  // 07:00 in the server's zone may still be to come when this device's clock is past it, as from Tokyo.
+  it("sends a one-off that looks past by this device's clock, and shows what the server says", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T12:00:00'))
+    alarmsApi.create.mockRejectedValue(
+      httpError(400, 'Please check what you entered.', { fields: { date: 'That time has already passed.' } }))
+    show()
+
+    await press('Add alarm')
+    await press('One-off')
+    set('Date', '2026-12-24')
+    set('Time', '07:00')
+    await press('Save')
+
+    await waitFor(() => expect(alarmsApi.create).toHaveBeenCalledTimes(1))
+    expect(alarmsApi.create.mock.calls[0][0]).toMatchObject({ alarmType: 'ONE_OFF', days: [], date: '2026-12-24' })
+    expect(await screen.findByText('Date: That time has already passed.')).toBeInTheDocument()
+  })
+
+  it('refuses an empty time', async () => {
+    show()
+
+    await newAlarm()
+    set('Time', '')
+    await press('Save')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Time: Choose a time.')
+    expect(alarmsApi.create).not.toHaveBeenCalled()
+  })
+
+  it('tells the user when a delete failed', async () => {
+    alarmsApi.delete.mockRejectedValue(httpError(500))
+    show([alarm()])
+
+    await press('Edit alarm')
+    await press('Delete')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The alarm is still scheduled.')
+    expect(alarmsApi.delete).toHaveBeenCalledExactlyOnceWith(7)
+  })
+
+  it('closes on Cancel and on Escape, and goes to Settings from the form', async () => {
+    show()
+
+    await press('Add alarm')
+    await press('Cancel')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await press('Add alarm')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await press('Add alarm')
+    await press(/Change in Settings/)
+    expect(setScreen).toHaveBeenCalledExactlyOnceWith('config')
   })
 })
 
-describe('AlarmsScreen: other alarm actions', () => {
-  it('tells the user when a delete failed', async () => {
-    alarmsApi.delete.mockRejectedValue(httpError(500))
-    renderScreen([existing])
+describe('AlarmsScreen: the volume cap', () => {
+  const note = 'Bedroom is capped at 40%, so it will not get louder than that.'
 
-    await userEvent.click(screen.getByRole('button', { name: 'Edit alarm' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+  it('shows the cap on a card whose target is above it', async () => {
+    show([alarm({ targetVolume: 41 })])
 
-    const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't delete the alarm")
-    expect(alert).toHaveTextContent('The alarm is still scheduled.')
+    expect(await screen.findByText(note)).toBeInTheDocument()
   })
 
-  it('tells the user when turning an alarm off failed', async () => {
+  it('follows the target in the form', async () => {
+    show([alarm({ targetVolume: 40 })])
+    await press('Edit alarm')
+    await waitFor(() => expect(catalogueApi.get).toHaveBeenCalledTimes(1))
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+
+    set('Target Volume', '55')
+
+    expect(await screen.findByText(note)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the room is not chosen', config({ sonosRooms: [{ key: 'kitchen', name: 'Kitchen' }] }), catalogue()],
+    ['Sonos is off', config({ sonosEnabled: false }), catalogue()],
+    ['Sonos cannot be read', config(), catalogue({ sonos: { available: false, rooms: [], favourites: [] } })],
+  ])('says nothing when %s', async (_, cfg, offered) => {
+    catalogueApi.get.mockResolvedValue(offered)
+    show([alarm({ targetVolume: 90 })], cfg)
+
+    await act(async () => {})
+
+    expect(catalogueApi.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+
+  it('carries on when the catalogue cannot be read', async () => {
+    catalogueApi.get.mockRejectedValue(httpError(503))
+    show([alarm({ targetVolume: 90 })])
+
+    expect(await screen.findByRole('status')).toHaveTextContent("Couldn't load your speakers and lights")
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+})
+
+describe('AlarmsScreen: the clock change limit', () => {
+  it.each([
+    [['SUNDAY'], '01:00:00', true],
+    [['SUNDAY'], '01:59:00', true],
+    [['SUNDAY'], '02:00:00', false],
+    [['SUNDAY'], '00:59:00', false],
+    [['MONDAY'], '01:30:00', false],
+  ])('for %s at %s', (days, wakeTime, shown) => {
+    show([alarm({ days, wakeTime })])
+
+    expect(Boolean(screen.queryByText(CLOCK_NOTE))).toBe(shown)
+  })
+
+  it('is said in the form while a time is chosen, but not for a one-off', async () => {
+    show()
+    await press('Add alarm')
+    await press('Sun')
+    set('Time', '01:30')
+    expect(screen.getByText(CLOCK_NOTE)).toBeInTheDocument()
+
+    await press('One-off')
+
+    expect(screen.queryByText(CLOCK_NOTE)).not.toBeInTheDocument()
+  })
+})
+
+describe('AlarmsScreen: the list', () => {
+  it('says there are none', () => {
+    show()
+
+    expect(screen.getByText('No alarms yet. Tap + to add one.')).toBeInTheDocument()
+  })
+
+  it('groups by weekday in week order, then one-off dates', () => {
+    show([
+      alarm({ id: 1, alarmType: 'ONE_OFF', days: [], date: '2026-12-30' }),
+      alarm({ id: 2, days: ['FRIDAY', 'MONDAY'] }),
+      alarm({ id: 3, enabled: false, days: ['MONDAY'] }),
+    ])
+
+    const labels = [...document.querySelectorAll('.day-label')].map(e => e.textContent)
+    expect(labels).toEqual(['Monday', 'Friday', '2026-12-30'])
+    expect(screen.getByText('One-off')).toBeInTheDocument()
+    expect(screen.getAllByText('07:00')).toHaveLength(4)
+  })
+
+  it.each([
+    [config(), 'Classic FM'],
+    [config({ wakeFavourite: null }), 'No favourite chosen'],
+    [config({ sonosEnabled: false }), 'Lights only'],
+    [config({ sonosEnabled: false, hueEnabled: false }), 'Nothing switched on'],
+    [null, 'Settings not loaded'],
+  ])('says what will play (%#)', (cfg, label) => {
+    show([alarm()], cfg)
+
+    expect(screen.getByText(label)).toBeInTheDocument()
+  })
+
+  it('turns an alarm off', async () => {
+    alarmsApi.toggleEnabled.mockResolvedValue({})
+    show([alarm()])
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Alarm at 07:00' }))
+
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+    expect(alarmsApi.toggleEnabled).toHaveBeenCalledExactlyOnceWith(7, false)
+  })
+
+  it.each([
+    [true, "Couldn't turn the alarm off", 'The alarm is still on.'],
+    [false, "Couldn't turn the alarm on", 'The alarm is still off.'],
+  ])('tells the user when turning it failed (enabled %s)', async (enabled, title, consequence) => {
     alarmsApi.toggleEnabled.mockRejectedValue(httpError(503))
-    const onRefresh = renderScreen([existing])
+    show([alarm({ enabled })])
 
     await userEvent.click(screen.getByRole('checkbox'))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Couldn't turn the alarm off")
-    expect(alert).toHaveTextContent('The alarm is still on.')
-    expect(onRefresh).not.toHaveBeenCalled()
+    expect(alert).toHaveTextContent(title)
+    expect(alert).toHaveTextContent(consequence)
+  })
+})
+
+describe('AlarmsScreen: alarms with parts missing', () => {
+  it('lists and edits a one-off without days', async () => {
+    show([alarm({ alarmType: 'ONE_OFF', days: null, date: '2026-12-30' })])
+
+    await press('Edit alarm')
+
+    expect(screen.getByLabelText('Date')).toHaveValue('2026-12-30')
+    expect(screen.getByRole('button', { name: 'One-off' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('files a one-off without a date under its own heading', () => {
+    show([alarm({ alarmType: 'ONE_OFF', days: null, date: null })])
+
+    expect(document.querySelector('.day-label')).toHaveTextContent('One-off')
+  })
+
+  it('leaves out a repeating alarm that has no days', () => {
+    show([alarm({ days: null, wakeTime: '01:30:00' })])
+
+    expect(document.querySelector('.day-label')).not.toBeInTheDocument()
+  })
+
+  it('edits a repeating alarm with no date or days stored', async () => {
+    alarmsApi.update.mockResolvedValue({})
+    show([alarm({ alarmType: 'RECURRING', days: ['SUNDAY'], date: undefined })])
+
+    await press('Edit alarm')
+    await press('Save')
+
+    await waitFor(() => expect(alarmsApi.update).toHaveBeenCalledTimes(1))
+    expect(alarmsApi.update.mock.calls[0][1]).toMatchObject({ date: null, days: ['SUNDAY'] })
+  })
+})
+
+describe('AlarmsScreen: one change to an alarm at a time', () => {
+  const held = () => {
+    let release
+    const promise = new Promise(resolve => { release = resolve })
+    return { promise, release }
+  }
+
+  it('will not send a second save for an alarm whose form was closed mid-save', async () => {
+    const answer = held()
+    alarmsApi.update.mockReturnValue(answer.promise)
+    show([alarm()])
+    await press('Edit alarm')
+    await press('Save')
+    await press('Cancel')
+
+    await press('Edit alarm')
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { hidden: true })).toBeDisabled()
+    await act(async () => answer.release({}))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    expect(alarmsApi.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not close a form opened since when a late answer arrives', async () => {
+    const answer = held()
+    alarmsApi.create.mockReturnValue(answer.promise)
+    show([alarm()])
+    await press('Add alarm')
+    await press('Mon')
+    await press('Save')
+    await press('Cancel')
+    await press('Edit alarm')
+
+    await act(async () => answer.release({ id: 9 }))
+
+    expect(screen.getByRole('dialog', { name: 'Edit Alarm' })).toBeInTheDocument()
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses a second tap on a switch before the first is answered', async () => {
+    alarmsApi.toggleEnabled.mockReturnValue(new Promise(() => {}))
+    show([alarm()])
+    const box = screen.getByRole('checkbox')
+
+    await userEvent.click(box)
+    await userEvent.click(box)
+
+    expect(box).toBeChecked()
+    expect(box).toBeDisabled()
+    expect(alarmsApi.toggleEnabled).toHaveBeenCalledTimes(1)
+  })
+
+  it('closes a form whose alarm has gone', async () => {
+    const view = renderWithNotify(<Screen alarmList={[alarm()]} config={config()} setScreen={setScreen} />)
+    await press('Edit alarm')
+
+    view.rerender(<NotifyProvider><Screen alarmList={[]} config={config()} setScreen={setScreen} /></NotifyProvider>)
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('AlarmsScreen: the form belongs to one alarm', () => {
+  it('starts again for another alarm, so one is never saved over another', async () => {
+    alarmsApi.update.mockResolvedValue({})
+    show([alarm(), alarm({ id: 8, wakeTime: '09:15:00' })])
+    const [first, second] = screen.getAllByRole('button', { name: 'Edit alarm' })
+    await userEvent.click(first)
+
+    // Behind a modal dialog in a browser; jsdom still lets it be clicked.
+    await userEvent.click(second)
+    expect(screen.getByLabelText('Time')).toHaveValue('09:15')
+    await press('Save')
+
+    expect(alarmsApi.update).toHaveBeenCalledExactlyOnceWith(8, expect.objectContaining({ wakeTime: '09:15' }))
   })
 })

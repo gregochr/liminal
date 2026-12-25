@@ -1,24 +1,65 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getToken, setToken, setAuthErrorHandler, users, alarms as alarmsApi, config as configApi } from './api.js';
 import LoginScreen from './screens/LoginScreen.jsx';
 import TransitionsScreen from './screens/TransitionsScreen.jsx';
 import AlarmsScreen from './screens/AlarmsScreen.jsx';
 import SettingsScreen from './screens/SettingsScreen.jsx';
 import BottomNav from './components/BottomNav.jsx';
+import Banners from './components/Banners.jsx';
+import { useLiveUpdates } from './live/useLiveUpdates.js';
+import { signOutAlerts } from './push/alerts.js';
+import { useAlerts } from './settings/useAlerts.js';
+import { useSaveSettings } from './settings/useSaveSettings.js';
+import { useSessionActions } from './session/useSessionActions.js';
+import { stopGaveUp } from './session/text.js';
+import { useAlarmActions } from './alarms/useAlarmActions.js';
 import { useNotify } from './notify/useNotify.js';
 
-export default function App() {
-  const [authenticated, setAuthenticated] = useState(!!getToken());
+// Signing out waits this long, at most, for the server to forget this device.
+const SIGN_OUT_WAIT_MS = 3000;
+
+async function forgetAlerts() {
+  let timer;
+  const limit = new Promise(resolve => { timer = setTimeout(resolve, SIGN_OUT_WAIT_MS); });
+  try {
+    await Promise.race([signOutAlerts(), limit]);
+  } catch (error) {
+    console.error('Could not turn off alerts at sign-out:', error);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// The confirmed alarm in place of the old one, or added.
+function withAlarm(list, saved) {
+  if (!saved?.id) return list;
+  return list.some(a => a.id === saved.id) ? list.map(a => (a.id === saved.id ? saved : a)) : [...list, saved];
+}
+
+// Changes when an alarm starts or stops ringing, moves on, or is snoozed.
+function alarmKey({ wakes, snoozes }) {
+  return [...wakes.map(w => `${w.alarmId}:${w.phase}`), ...snoozes.map(s => `${s.alarmId}:snoozed`)].sort((a, b) => a.localeCompare(b)).join(',');
+}
+
+// Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
+// what was loaded.
+function SignedIn({ onLogout }) {
   const [loading, setLoading] = useState(true);
   const [screen, setScreen] = useState('transitions');
   const [alarmList, setAlarmList] = useState([]);
   const [playbackConfig, setPlaybackConfig] = useState(null);
+  // Unsaved settings live here so that changing screen does not lose them.
+  const [draft, setDraft] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const notify = useNotify();
+  const live = useLiveUpdates();
 
-  useEffect(() => {
-    setAuthErrorHandler(() => setAuthenticated(false));
-  }, []);
+  // What has been sent and not yet answered is held here, not in a screen, so that changing screen does
+  // not forget it.
+  const settings = useSaveSettings({ config: playbackConfig, draft, setDraft, onSaved: setPlaybackConfig });
+  const { stamp } = settings;
+  const sessionActions = useSessionActions(stopGaveUp(live.state?.banners ?? []));
+  const alerts = useAlerts(screen === 'config', live.down);
 
   // Bumping loadAttempt re-runs the load effect: that is what "Try again" on the
   // load-failure toast does.
@@ -28,20 +69,22 @@ export default function App() {
     setLoadAttempt(n => n + 1);
   }, []);
 
+  // Counts confirmed alarm changes, so that a list read before one is not put over it.
+  const alarmChanges = useRef(0);
+
   // Every setState in here happens in a promise callback, never synchronously in the effect
   // body, which is what react-hooks/set-state-in-effect asks for. The spinner is raised by
-  // whoever triggers a (re)load instead: `loading` starts true, handleLogin sets it, and
-  // retryLoad sets it. When signed out there is nothing to load and nothing to set: the
-  // login screen is showing and ignores `loading`.
+  // whoever triggers a (re)load instead: `loading` starts true and retryLoad sets it.
   useEffect(() => {
-    if (!authenticated) return undefined;
     let cancelled = false;
+    const nothingSavedSince = stamp();
+    const changesAtRead = alarmChanges.current;
 
     Promise.all([alarmsApi.list(), configApi.get(), users.me()])
       .then(([alarmData, configData, userData]) => {
         if (cancelled) return;
-        setAlarmList(alarmData || []);
-        setPlaybackConfig(configData);
+        if (alarmChanges.current === changesAtRead) setAlarmList(alarmData || []);
+        if (nothingSavedSince()) setPlaybackConfig(configData);
         setCurrentUser(userData);
         setLoading(false);
       })
@@ -60,49 +103,52 @@ export default function App() {
       });
 
     return () => { cancelled = true; };
-  }, [authenticated, loadAttempt, notify, retryLoad]);
+  }, [loadAttempt, notify, retryLoad, stamp]);
 
-  const refreshAlarms = useCallback(async () => {
-    try {
-      const data = await alarmsApi.list();
-      setAlarmList(data || []);
-    } catch (e) {
-      // This runs after a save/delete/toggle that already succeeded, so the change is
-      // real; only the list on screen is stale.
-      notify.backgroundFailed("Couldn't refresh your alarms", e, {
-        key: 'refresh-alarms',
-        consequence: 'The list may be out of date.',
-      });
-    }
-  }, [notify]);
+  // The list is read again after a change, and when what the state says of an alarm changes: the server switches
+  // off a one-off that has rung. It may do so late, with nothing in the state to show it, so the list is also read
+  // when the alarms are opened and when the page comes back into view. The key is null until the first state.
+  const wakeKey = live.state ? alarmKey(live.state) : null;
+  const [listVersion, setListVersion] = useState(0);
+  const refreshAlarms = useCallback(() => setListVersion(n => n + 1), []);
+  const alarmActions = useAlarmActions(({ saved, removed }) => {
+    alarmChanges.current += 1;
+    setAlarmList(list => (removed ? list.filter(a => a.id !== removed) : withAlarm(list, saved)));
+    refreshAlarms();
+  });
 
-  const refreshConfig = useCallback(async () => {
-    try {
-      const data = await configApi.get();
-      setPlaybackConfig(data);
-    } catch (e) {
-      notify.backgroundFailed("Couldn't refresh your settings", e, {
-        key: 'refresh-config',
-        consequence: 'What you see may be out of date.',
-      });
-    }
-  }, [notify]);
-
-  const handleLogin = () => {
-    setLoading(true);
-    setAuthenticated(true);
+  const showScreen = (next) => {
+    setScreen(next);
+    if (next === 'alarms') refreshAlarms();
   };
 
-  const handleLogout = () => {
-    setToken(null);
-    setAuthenticated(false);
-    setCurrentUser(null);
-    setScreen('transitions');
-  };
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refreshAlarms();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshAlarms]);
 
-  if (!authenticated) {
-    return <LoginScreen onLogin={handleLogin} />;
-  }
+  useEffect(() => {
+    if (loading || (wakeKey === null && listVersion === 0)) return undefined;
+    // A later read wins, whatever order the answers come in.
+    let superseded = false;
+    alarmsApi.list().then(
+      (data) => {
+        if (!superseded) setAlarmList(data || []);
+      },
+      (e) => {
+        // A save, delete or toggle that led here has succeeded, so only the list on screen is stale.
+        if (superseded) return;
+        notify.backgroundFailed("Couldn't refresh your alarms", e, {
+          key: 'refresh-alarms',
+          consequence: 'The list may be out of date.',
+        });
+      },
+    );
+    return () => { superseded = true; };
+  }, [loading, wakeKey, listVersion, notify]);
 
   if (loading) {
     return (
@@ -116,26 +162,64 @@ export default function App() {
 
   return (
     <div className="app">
+      <Banners banners={live.state?.banners ?? []} down={live.down} unsaved={draft !== null} />
       {screen === 'transitions' && (
-        <TransitionsScreen playbackConfig={playbackConfig} />
+        <TransitionsScreen live={live} config={playbackConfig} alarmList={alarmList} actions={sessionActions} />
       )}
       {screen === 'alarms' && (
         <AlarmsScreen
           alarmList={alarmList}
-          onRefresh={refreshAlarms}
-          playbackConfig={playbackConfig}
+          actions={alarmActions}
+          config={playbackConfig}
           setScreen={setScreen}
         />
       )}
       {screen === 'config' && (
         <SettingsScreen
-          playbackConfig={playbackConfig}
-          onConfigUpdate={refreshConfig}
+          config={playbackConfig}
+          draft={draft}
+          settings={settings}
+          alerts={alerts}
+          banners={live.state?.banners ?? []}
+          onReload={retryLoad}
           currentUser={currentUser}
-          onLogout={handleLogout}
+          onLogout={onLogout}
         />
       )}
-      <BottomNav screen={screen} setScreen={setScreen} />
+      <BottomNav screen={screen} setScreen={showScreen} />
     </div>
   );
+}
+
+export default function App() {
+  const [authenticated, setAuthenticated] = useState(!!getToken());
+  const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    setAuthErrorHandler(() => setAuthenticated(false));
+  }, []);
+
+  // The token goes only once the server has been asked to forget this device, or has had its chance.
+  const handleLogout = async () => {
+    setSigningOut(true);
+    await forgetAlerts();
+    setToken(null);
+    setAuthenticated(false);
+    setSigningOut(false);
+  };
+
+  if (signingOut) {
+    return (
+      <div className="loading-screen">
+        <div className="app-name">Liminal</div>
+        <output className="app-tagline">Signing out</output>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return <LoginScreen onLogin={() => setAuthenticated(true)} />;
+  }
+
+  return <SignedIn onLogout={handleLogout} />;
 }

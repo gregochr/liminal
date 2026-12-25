@@ -1,5 +1,7 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { NotifyContext } from './NotifyContext.js';
+import { ToastHostContext } from './ToastHostContext.js';
 import { describeError, isAuthError } from './describeError.js';
 import './toast.css';
 
@@ -107,6 +109,8 @@ function NoticeCard({ items, onDismiss }) {
 
 export default function NotifyProvider({ children }) {
   const [items, setItems] = useState([]);
+  // An open modal dialog, which everything outside is behind.
+  const [host, setHost] = useState(null);
   const nextId = useRef(1);
 
   const dismiss = useCallback((id) => {
@@ -156,17 +160,23 @@ export default function NotifyProvider({ children }) {
     clear,
   }), [report, clear]);
 
+  const region = (
+    <div className="toast-region" role="region" aria-label="Notifications">
+      {items.filter(i => i.kind === 'action').map(item => (
+        <ActionToast key={item.id} item={item} onDismiss={dismiss} />
+      ))}
+      {items.some(i => i.kind === 'background') && (
+        <NoticeCard items={items.filter(i => i.kind === 'background')} onDismiss={dismiss} />
+      )}
+    </div>
+  );
+
   return (
     <NotifyContext.Provider value={notify}>
-      {children}
-      <div className="toast-region" role="region" aria-label="Notifications">
-        {items.filter(i => i.kind === 'action').map(item => (
-          <ActionToast key={item.id} item={item} onDismiss={dismiss} />
-        ))}
-        {items.some(i => i.kind === 'background') && (
-          <NoticeCard items={items.filter(i => i.kind === 'background')} onDismiss={dismiss} />
-        )}
-      </div>
+      <ToastHostContext.Provider value={setHost}>
+        {children}
+      </ToastHostContext.Provider>
+      {host ? createPortal(region, host) : region}
     </NotifyContext.Provider>
   );
 }

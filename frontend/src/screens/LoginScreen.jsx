@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { auth, setToken } from '../api.js';
 
+// A wrong password, a locked-out account and a server that is not there are different things to do about.
+function refusal(problem, registering) {
+  if (problem.status === 429) return problem.message;
+  if (problem instanceof TypeError || problem.status >= 500) return "Liminal can't be reached. Try again in a moment.";
+  return registering ? 'Registration failed. Username may already exist.' : 'Invalid username or password.';
+}
+
 export default function LoginScreen({ onLogin }) {
   const [isRegister, setIsRegister] = useState(false);
   const [username, setUsername] = useState('');
@@ -23,8 +30,8 @@ export default function LoginScreen({ onLogin }) {
         setToken(result.token || result);
       }
       onLogin();
-    } catch {
-      setError(isRegister ? 'Registration failed. Username may already exist.' : 'Invalid username or password.');
+    } catch (problem) {
+      setError(refusal(problem, isRegister));
     } finally {
       setLoading(false);
     }
@@ -36,12 +43,13 @@ export default function LoginScreen({ onLogin }) {
         <div className="login-title">Liminal</div>
         <div className="login-subtitle">sleep transitions</div>
 
-        {error && <div className="login-error">{error}</div>}
+        {error && <div className="login-error" role="alert">{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Username</label>
+            <label className="form-label" htmlFor="login-username">Username</label>
             <input
+              id="login-username"
               type="text"
               className="form-input"
               value={username}
@@ -53,8 +61,9 @@ export default function LoginScreen({ onLogin }) {
 
           {isRegister && (
             <div className="form-group">
-              <label className="form-label">Display Name</label>
+              <label className="form-label" htmlFor="login-display-name">Display Name</label>
               <input
+                id="login-display-name"
                 type="text"
                 className="form-input"
                 value={displayName}
@@ -64,9 +73,10 @@ export default function LoginScreen({ onLogin }) {
           )}
 
           <div className="form-group">
-            <label className="form-label">Password</label>
+            <label className="form-label" htmlFor="login-password">Password</label>
             <div style={{position:'relative'}}>
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 className="form-input"
                 style={{paddingRight: 44}}
@@ -77,6 +87,7 @@ export default function LoginScreen({ onLogin }) {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword(!showPassword)}
                 style={{position:'absolute', right:12, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', cursor:'pointer', color:'var(--text-secondary)', padding:4, display:'flex'}}
               >

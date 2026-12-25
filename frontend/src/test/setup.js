@@ -23,3 +23,24 @@ class MemoryStorage {
   clear() { this.#items.clear() }
 }
 Object.defineProperty(globalThis, 'localStorage', { value: new MemoryStorage(), configurable: true, writable: true })
+
+// jsdom has the dialog element but not its methods. This gives them the parts a test can see: `open`, the
+// `cancel` event that Escape raises on a modal dialog, and the `close` event. Making the page behind inert
+// is the browser's own work and is not imitated.
+if (globalThis.HTMLDialogElement && !HTMLDialogElement.prototype.showModal) {
+  const listeners = new WeakMap()
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute('open', '')
+    const escape = (event) => {
+      if (event.key === 'Escape') this.dispatchEvent(new Event('cancel', { cancelable: true }))
+    }
+    listeners.set(this, escape)
+    this.ownerDocument.addEventListener('keydown', escape)
+  }
+  HTMLDialogElement.prototype.close = function close() {
+    if (!this.open) return
+    this.removeAttribute('open')
+    this.ownerDocument.removeEventListener('keydown', listeners.get(this))
+    queueMicrotask(() => this.dispatchEvent(new Event('close')))
+  }
+}
