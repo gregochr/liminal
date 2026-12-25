@@ -166,19 +166,15 @@ public final class SessionEngine {
         List<Session> found = sessions.stream().filter(registry.all()::contains)
             .filter(session -> !session.state().dropped()).toList();
         for (Session session : found) {
-            // Once it is over, a press touches no light but those a stop still owes, whatever is still being tried.
-            boolean over = session.state().endedAt() != null;
-            boolean running = !over && session.state().running();
-            Set<String> spared = over ? session.notOwed() : Set.of();
-            boolean lights = running || over && spared.size() < session.plan().hueGroups().size();
+            boolean atWork = session.state().atWork();
+            boolean again = session.state().stopped();
+            // Whether the lights are part of the stop is settled by the first press, and stays so.
+            boolean lights = again ? session.saved(record -> record.isStopLights()) : atWork;
             // In memory before anything is sent, and saved after, so that a slow database delays no call.
             session.pressed(now);
-            // Kept as landed, so that a restart leaves them alone too.
-            session.remember(record -> {
-                record.setStopLights(lights);
-                record.setLanded(String.join(",", spared));
-            });
-            request.send(session, running ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights, spared);
+            session.remember(record -> record.setStopLights(lights));
+            request.send(session, atWork ? Stopping.Mode.LIVE : Stopping.Mode.LATE, lights,
+                session.landedLights());
         }
         return request.outcome(!found.isEmpty());
     }

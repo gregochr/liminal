@@ -71,7 +71,7 @@ final class Stopping {
                     heard.accept(outcome);
                 } while (session.change(now -> now.with(now.stops().done(name))).stops().again().contains(name));
             } finally {
-                session.partEnded();
+                session.quietingEnded();
             }
         });
     }
