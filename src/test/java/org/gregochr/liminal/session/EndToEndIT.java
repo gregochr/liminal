@@ -540,6 +540,12 @@ class EndToEndIT {
             sim.run(Duration.ofMinutes(45));
         }
         assertThat(phases()).containsExactly(SessionPhase.valueOf(phase.name()));
+        if (phase == Phase.STARTING) {
+            // sonos-service restarts too and forgets the play it held. The play sent again is held in its turn, so
+            // that it cannot land before the screens are read.
+            sonos.restart();
+            sonos.slow("/favourites/radio_one", 60);
+        }
 
         restart();
 

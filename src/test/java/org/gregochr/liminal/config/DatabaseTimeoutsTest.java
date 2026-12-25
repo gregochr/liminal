@@ -30,8 +30,9 @@ class DatabaseTimeoutsTest {
             .isEqualTo(3000);
         PropertySource<?> production = read("application-prod.yml");
         assertThat(production.getProperty("spring.datasource.hikari.data-source-properties.connectTimeout"))
-            .isEqualTo(3);
+            .isEqualTo(5);
         assertThat(production.getProperty("spring.datasource.hikari.data-source-properties.socketTimeout"))
-            .isEqualTo(10);
+            .isEqualTo(30);
+        assertThat(production.getProperty("spring.datasource.hikari.connection-timeout")).isEqualTo(5000);
     }
 }

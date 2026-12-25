@@ -65,7 +65,10 @@ final class SleepMusic {
         if (already) {
             // What is playing is what this sleep fades and pauses.
             String playing = Rooms.reported(fresh.orElseThrow(), use.get(0)).map(Reported::favourite).orElse(null);
-            session.remember(record -> record.setFavourite(playing));
+            // With no favourites listed to name it by, a missing name says nothing: the plan's is what is expected.
+            if (playing != null || Rooms.tellsNames(calls.ports().sonos())) {
+                session.remember(record -> record.setFavourite(playing));
+            }
         } else if (!play(fresh.orElse(null), use)) {
             return false;
         }
@@ -168,7 +171,16 @@ final class SleepMusic {
         ServiceState state = fresh.get();
         regrouped = !Rooms.ours(state, lead, mine);
         Rooms.Doing doing = Rooms.doing(state, lead, session.favourite());
-        return !regrouped && (doing == Rooms.Doing.OURS || doing == Rooms.Doing.SILENT);
+        return !regrouped && (doing == Rooms.Doing.OURS || doing == Rooms.Doing.SILENT || unnamedAtFirst(lead, doing));
+    }
+
+    /**
+     * Before the sleep's first fade, sound that cannot be named, with no favourites listed, is what was just put on:
+     * after a fade it may be what somebody has chosen since.
+     */
+    private boolean unnamedAtFirst(String lead, Rooms.Doing doing) {
+        return doing == Rooms.Doing.UNNAMED && session.note(SessionState.music(lead)).ramp() == null
+            && !Rooms.tellsNames(calls.ports().sonos());
     }
 
     private void show(String lead, Fade fade) {

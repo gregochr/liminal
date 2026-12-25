@@ -47,6 +47,7 @@ class AlarmFiringTest {
     private final NotificationService notifications = mock(NotificationService.class);
     private final FakeEngine engine = new FakeEngine();
     private final AlarmLocks locks = new AlarmLocks();
+    private final StoreBound bound = TestBounds.generous();
     private final FiringLedger ledger = new FiringLedger();
     private Scheduler quartz;
     private AlarmSchedule schedule;
@@ -58,9 +59,9 @@ class AlarmFiringTest {
         AlarmTimes times = AlarmTimesTest.times("UTC");
         PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
         schedule = new AlarmSchedule(quartz, times, manager);
-        OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager);
+        OneOffs oneOffs = new OneOffs(alarms, times, ledger, manager, bound);
         firing = new AlarmFiring(alarms, schedule, times, locks, ledger, oneOffs, engine, notifications,
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            Clock.fixed(NOW, ZoneOffset.UTC), bound);
     }
 
     @AfterEach
@@ -139,12 +140,12 @@ class AlarmFiringTest {
 
     @Test
     void anAlarmIsInFlightUntilEveryFiringOfItHasEnded() {
-        ledger.began(3);
-        ledger.began(3);
+        ledger.began(4, 3);
+        ledger.began(4, 3);
 
-        ledger.ended(3);
+        ledger.ended(4, 3);
         assertThat(ledger.inFlight(3)).isTrue();
-        ledger.ended(3);
+        ledger.ended(4, 3);
         assertThat(ledger.inFlight(3)).isFalse();
     }
 

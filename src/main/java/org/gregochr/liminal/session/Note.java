@@ -1,6 +1,9 @@
 package org.gregochr.liminal.session;
 
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.homecontrol.RampRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -15,7 +18,7 @@ import java.util.stream.Collectors;
  * What is kept of a fade on one room or light, so that nothing about it has to be guessed after a gap.
  *
  * @param level the volume or brightness the fade was last seen at; {@link #OFF} for a light that was off, or null
- * @param heard the volume the room was last heard at while it sounded, which a person may have changed, or null
+ * @param heard the volume the room was last heard at after its fade was over, which a person may have set, or null
  * @param ramp the ramp as it was last seen or posted, or null
  * @param commandId the command that posted it, or null if there is none whose outcome says anything
  * @param epoch the service's epoch then, or null
@@ -25,6 +28,8 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
     static final int OFF = -1;
 
     static final Note NONE = new Note(null, null, null, null, null);
+
+    private static final Logger LOG = LoggerFactory.getLogger(Note.class);
 
     Note level(Integer seen) {
         return new Note(seen, heard, ramp, commandId, epoch);
@@ -36,6 +41,14 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
 
     Note posted(RampRequest seen, String id, String current) {
         return new Note(level, heard, seen, id, current);
+    }
+
+    /**
+     * With another room's fade, if that is newer than its own: without a command, which belongs to the other room.
+     */
+    Note carrying(RampRequest other) {
+        boolean newer = ramp == null || ramp.startAt() == null || ramp.startAt().isBefore(other.startAt());
+        return newer ? new Note(level, heard, other, null, null) : this;
     }
 
     /** Without its command, once liminal has itself done what ends it: that says nothing about a person. */
@@ -67,9 +80,13 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
     static Map<String, Note> read(String text) {
         Map<String, Note> notes = new LinkedHashMap<>();
         if (text != null && !text.isEmpty()) {
+            // A line that cannot be read is passed over: the rest of the session is still there to be stopped.
             text.lines().forEach(line -> {
                 String[] parts = line.split(";", -1);
-                notes.put(parts[0], parse(parts));
+                Note note = Contained.call(() -> parse(parts), LOG, "A saved fade could not be read");
+                if (note != null) {
+                    notes.put(parts[0], note);
+                }
             });
         }
         return notes;

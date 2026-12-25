@@ -71,7 +71,7 @@ final class Stopping {
                     heard.accept(outcome);
                 } while (session.change(now -> now.with(now.stops().done(name))).stops().again().contains(name));
             } finally {
-                session.partEnded();
+                session.quietingEnded();
             }
         });
     }
@@ -85,11 +85,13 @@ final class Stopping {
             session.quietened(name);
         }
         Stops.Reason reason = session.state().stops().working().get(name);
-        if (reason.mode() == Mode.LEFTOVER) {
+        boolean dealt = outcome != StopOutcome.COULD_NOT_STOP;
+        if (reason.mode() == Mode.LEFTOVER || dealt) {
             session.saved(record -> Records.list(record.getLeftOver())).stream()
                 .filter(entry -> entry.startsWith(name + "="))
                 .forEach(entry -> session.keep(SavedSession::getLeftOver, SavedSession::setLeftOver, entry, false));
-        } else if (session.state().stopped() && outcome != StopOutcome.COULD_NOT_STOP) {
+        }
+        if (reason.mode() != Mode.LEFTOVER && session.state().stopped() && dealt) {
             session.keep(SavedSession::getLanded, SavedSession::setLanded, name, true);
         }
     }
@@ -159,7 +161,7 @@ final class Stopping {
         if (result != null && landed(fresh, room, verdict, result)) {
             return Optional.of(StopOutcome.STOPPING);
         }
-        return Optional.ofNullable(drop(verdict, mode, result != null));
+        return Optional.ofNullable(drop(verdict, reason(room), result != null));
     }
 
     private boolean chosenSince(Optional<ServiceState> fresh, String room, Instant since) {
@@ -173,12 +175,17 @@ final class Stopping {
             && newer.state().endedAt() == null && !newer.halt().stopped();
     }
 
-    private static StopOutcome drop(Verdict verdict, Mode mode, boolean sent) {
+    /** The newest reason for a room's stop. */
+    private Stops.Reason reason(String room) {
+        return session.state().stops().working().get(SessionState.music(room));
+    }
+
+    private static StopOutcome drop(Verdict verdict, Stops.Reason why, boolean sent) {
         if (verdict == Verdict.OTHER_MUSIC) {
             return StopOutcome.OTHER_MUSIC;
         }
         // A leftover room is still grouped with the taken ones until the newer session has regrouped them.
-        if (verdict == Verdict.REGROUPED && mode != Mode.LEFTOVER) {
+        if (verdict == Verdict.REGROUPED && why.mode() != Mode.LEFTOVER && why.newer() == null) {
             return StopOutcome.REGROUPED;
         }
         return verdict == Verdict.QUIET && !sent ? StopOutcome.QUIET : null;
@@ -198,7 +205,17 @@ final class Stopping {
         if (doing == Rooms.Doing.OTHER) {
             return Verdict.OTHER_MUSIC;
         }
-        return doing == Rooms.Doing.OURS || faded(state, room) ? Verdict.SOUNDING : silent(state, room, doing);
+        return doing == Rooms.Doing.OURS || faded(state, room) || unnameable(room, doing, mode) ? Verdict.SOUNDING
+            : silent(state, room, doing);
+    }
+
+    /**
+     * Sound with no name, in a room we sent a play to, while the service lists no favourites to name it by: somebody
+     * pressing Stop asks for silence.
+     */
+    private boolean unnameable(String room, Rooms.Doing doing, Mode mode) {
+        return mode == Mode.LIVE && doing == Rooms.Doing.UNNAMED && session.state().played().contains(room)
+            && !Rooms.tellsNames(calls.ports().sonos());
     }
 
     /** Not to be taken as quiet: a play we sent is still to run, or the service cannot yet name what sounds. */
