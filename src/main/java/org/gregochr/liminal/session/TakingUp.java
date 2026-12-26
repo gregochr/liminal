@@ -83,15 +83,24 @@ final class TakingUp {
         left.forEach(target -> new Stopping(session).work(target, ignored -> { }));
     }
 
-    /** Marks a saved session as stopped, if that was asked for before it was read. */
+    /**
+     * Marks a saved session as stopped, if that was asked for before it was read. A press on one that was stopped
+     * already counts from its own time, as one made while it runs does.
+     */
     private boolean stoppedUnread(SessionId id, SavedSession record) {
         Instant pressed = stopsToCarryOut.get(new Owner(id.kind(), id.ownerId(), record.getUserId()));
-        if (pressed == null || record.getStoppedAt() != null || record.getStartedAt().isAfter(pressed)) {
+        if (pressed == null || record.getStartedAt().isAfter(pressed)) {
             return false;
         }
+        if (record.getStoppedAt() == null) {
+            // The lights are part of the stop only of a session that was still at work.
+            record.setStopLights(record.getEndedAt() == null);
+        } else {
+            // The first press settled the lights, and one it has turned off is not owed another.
+            record.setLanded(String.join(",",
+                Records.list(record.getLanded()).stream().filter(name -> name.startsWith("hue:")).toList()));
+        }
         record.setStoppedAt(pressed);
-        // The lights are part of the stop only of a session that was still at work.
-        record.setStopLights(record.getEndedAt() == null);
         return true;
     }
 
