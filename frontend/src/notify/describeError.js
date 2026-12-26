@@ -4,10 +4,18 @@
 // server's `error`/`message` field if it sent one and "HTTP <status>" otherwise. A failed
 // fetch() itself (offline, DNS, tunnel down) rejects with a bare TypeError.
 
-export const SESSION_EXPIRED = 'Unauthorized';
+const SESSION_EXPIRED = 'Unauthorized';
 
 export function isAuthError(error) {
   return error?.status === 401 || error?.message === SESSION_EXPIRED;
+}
+
+/**
+ * True when it is certain that nothing was changed: the server refused the request (4xx), or said in its
+ * own words why it did not do it. A lost answer, or one from a proxy, leaves that open.
+ */
+export function isDefiniteNo(error) {
+  return (error?.status >= 400 && error?.status < 500) || error?.fromServer === true;
 }
 
 function isNetworkError(error) {
@@ -22,6 +30,18 @@ function fieldSummary(fields) {
   const parts = Object.entries(fields)
     .map(([name, problem]) => (/^[A-Z]/.test(problem) ? problem : `${name} ${problem}`));
   return parts.join('; ');
+}
+
+/**
+ * A failure as one line for the console: its own text and its stack. Much of that text comes from the
+ * server, so its line breaks are taken out: it must not be able to start a log line of its own.
+ */
+export function logText(error) {
+  const own = String(error);
+  const stack = typeof error?.stack === 'string' ? error.stack : '';
+  // Chrome's stack starts with the error's own text; Safari's and Firefox's leave it out.
+  const text = stack.includes(own) ? stack : `${own} ${stack}`;
+  return text.replaceAll(/[\r\n]+/g, ' ').trim();
 }
 
 export function describeError(error) {
@@ -45,9 +65,7 @@ export function describeError(error) {
     if (summary) return `${(message || 'Invalid request').replace(/\.$/, '')}: ${summary}`;
   }
 
-  if (fromServer && message) {
-    return status >= 500 ? `${message} (HTTP ${status})` : message;
-  }
+  if (fromServer && message) return message;
 
   if (status === 502 || status === 503 || status === 504) {
     return `The Liminal server isn't responding (HTTP ${status}).`;

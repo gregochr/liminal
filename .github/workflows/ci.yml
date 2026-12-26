@@ -108,15 +108,9 @@ jobs:
       # `verify` runs: compile → surefire (*Test.java) → failsafe (*IT.java) →
       # jacoco merge/report/check.
       #
-      # sonos-java-client and hue-java-client resolve from the committed
-      # local-repo/ file:// repository declared in pom.xml, so no credentials and
-      # no external artifact host are involved.
-      #
-      # NOTE: there are currently zero *IT.java files in the repo, so failsafe
-      # runs and finds nothing. The Testcontainers dependencies are therefore
-      # dead weight today. Left wired up so the first integration test added
-      # needs no CI change — but do not read a green build as "integration tests
-      # passed", because none ran.
+      # PostgresSchedulingIT starts the PostgreSQL image that docker-compose.yml names, so it needs
+      # Docker, which this runner has. Without Docker it is skipped on a developer's machine and
+      # fails here, where CI is set.
       - name: Build, test, and verify coverage
         if: needs.changes.outputs.docs_only != 'true'
         run: |
@@ -305,8 +299,8 @@ jobs:
       # so this step fails if it ever finds nothing to run — a green check here must
       # mean tests executed, not that a runner was wired up and left empty.
       #
-      # Run with coverage: vitest.config.js holds the thresholds (a floor today, ratcheted
-      # up towards 85%), and the run fails below them.
+      # Run with coverage: vitest.config.js holds the thresholds, which every file must meet, and the run fails
+      # below them.
       - name: Test with coverage
         if: needs.changes.outputs.docs_only != 'true'
         run: cd frontend && npm run test:coverage

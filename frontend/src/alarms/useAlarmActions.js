@@ -1,24 +1,37 @@
 import { alarms as alarmsApi } from '../api.js';
 import { useBusy } from '../live/useBusy.js';
 import { useNotify } from '../notify/useNotify.js';
+import { isDefiniteNo } from '../notify/describeError.js';
 
 export const alarmKey = (alarm) => (alarm ? `alarm-${alarm.id}` : 'alarm-new');
+
+const UNKNOWN = 'It is not known whether the alarm changed. Check the list.';
+
+// What a failed change leaves true, and whether the list on screen can still be trusted.
+function outcomeOf(error, alarm, refused) {
+  if (alarm && error.status === 404) return { consequence: 'That alarm is no longer there.', stale: true };
+  if (isDefiniteNo(error)) return { consequence: refused, stale: false };
+  return { consequence: UNKNOWN, stale: true };
+}
 
 /**
  * Changes to alarms, held above the screens: one at a time for each alarm, whatever is showing. `onChanged`
  * is given what the server confirmed, as { saved } or { removed }.
+ * `onStale` is called when a failure leaves the list in doubt, so that it is read again.
  */
-export function useAlarmActions(onChanged) {
+export function useAlarmActions(onChanged, onStale) {
   const notify = useNotify();
   const { busy, run } = useBusy();
 
   // Resolves to { ok, fields }, or to nothing if this alarm already had a change on its way.
-  const attempt = (alarm, call, confirmed, title, consequence) => run(alarmKey(alarm), async () => {
+  const attempt = (alarm, call, confirmed, title, refused) => run(alarmKey(alarm), async () => {
     try {
       onChanged(confirmed(await call()));
       return { ok: true };
     } catch (error) {
+      const { consequence, stale } = outcomeOf(error, alarm, refused);
       notify.actionFailed(title, error, { consequence });
+      if (stale) onStale();
       return { ok: false, fields: error.fields };
     }
   });

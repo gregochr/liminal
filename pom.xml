@@ -59,11 +59,11 @@
         <sonar.organization>gregochr</sonar.organization>
         <sonar.projectKey>gregochr_liminal</sonar.projectKey>
         <!-- The whole repository is analysed, so the frontend, workflows and Dockerfile are not missed. Left out:
-             only vendored files (local-repo, node_modules), generated files (target, the frontend's dist, coverage
+             only vendored files (node_modules), generated files (target, the frontend's dist, coverage
              and Vite output in static/) and the pact files the tests write. The test trees are analysed as tests:
              they are excluded from the sources only because a file cannot be both. -->
         <sonar.sources>.</sonar.sources>
-        <sonar.exclusions>local-repo/**,pacts/**,target/**,**/node_modules/**,frontend/dist/**,frontend/coverage/**,src/main/resources/static/**,src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.exclusions>
+        <sonar.exclusions>pacts/**,target/**,**/node_modules/**,frontend/dist/**,frontend/coverage/**,src/main/resources/static/**,src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.exclusions>
         <sonar.tests>src/test,frontend/src</sonar.tests>
         <sonar.test.inclusions>src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.test.inclusions>
         <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
@@ -538,10 +538,7 @@
                 Two agents: one for unit tests (surefire), one for integration tests (failsafe).
                 Reports are merged before the coverage check runs.
 
-                Excluded from coverage:
-                  - LiminalApplication (main class, trivial)
-                  - model/* (JPA entities, no logic)
-                  - repository/* (Spring Data interfaces, no logic)
+                Only LiminalApplication is excluded from coverage.
             -->
             <plugin>
                 <groupId>org.jacoco</groupId>
@@ -913,12 +910,5 @@
             </properties>
         </profile>
     </profiles>
-
-    <repositories>
-        <repository>
-            <id>local-libs</id>
-            <url>file://${project.basedir}/local-repo</url>
-        </repository>
-    </repositories>
 
 </project>

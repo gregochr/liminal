@@ -29,7 +29,8 @@ const repeatIcon = (
 
 function Recurrence({ alarm }) {
   if (alarm.alarmType !== 'RECURRING') return <span className="alarm-badge">One-off</span>;
-  const days = alarm.days ?? [];
+  // Only an alarm with days is listed, under each of them.
+  const { days } = alarm;
   return (
     <span className="recur-icon" title={`Every ${days.map(dayFull).join(', ')}`}>
       {repeatIcon}
@@ -39,10 +40,14 @@ function Recurrence({ alarm }) {
 }
 
 function AlarmCard({ alarm, config, catalogue, busy, onEdit, onToggle }) {
+  const time = alarm.wakeTime.slice(0, 5);
+  // Time and days or date, so that two alarms do not have controls with the same name.
+  const spoken = [time, ...daysOf(alarm).map(dayShort)].join(', ');
+
   return (
     <div className="alarm-entry">
       <div className={`alarm-card${alarm.enabled ? '' : ' disabled'}`}>
-        <div className="alarm-time">{alarm.wakeTime.slice(0, 5)}</div>
+        <div className="alarm-time">{time}</div>
         <div className="alarm-label">{wakeLabel(config)}</div>
         <div className="alarm-meta">
           <div className="vol-bar">
@@ -54,7 +59,7 @@ function AlarmCard({ alarm, config, catalogue, busy, onEdit, onToggle }) {
         </div>
         <div className="alarm-actions">
           <div className="card-action">
-            <button type="button" className="alarm-edit-btn" onClick={() => onEdit(alarm)} aria-label="Edit alarm">
+            <button type="button" className="alarm-edit-btn" onClick={() => onEdit(alarm)} aria-label={`Edit alarm at ${spoken}`}>
               <svg width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
@@ -64,7 +69,7 @@ function AlarmCard({ alarm, config, catalogue, busy, onEdit, onToggle }) {
           </div>
           <div className="card-action">
             <label className="alarm-toggle">
-              <span className="sr-only">Alarm at {alarm.wakeTime.slice(0, 5)}</span>
+              <span className="sr-only">Alarm at {spoken}</span>
               <input
                 type="checkbox"
                 checked={alarm.enabled}
