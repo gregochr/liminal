@@ -48,4 +48,25 @@ class InterruptedWaitsTest {
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
         assertThat(read.answer()).isNull();
     }
+
+    @Test
+    void savedSessionsAreNotReadAgainAfterAnInterruptWhileWaitingToRetry() {
+        MemoryStore store = new MemoryStore();
+        store.failures = 1;
+        // The read, run on this thread, has answered by the time it is waited for; only the wait to retry is cut off.
+        Pause cutOff = (signal, delay) -> {
+            if (!signal.stopped()) {
+                throw new InterruptedException();
+            }
+        };
+        SessionPorts ports = new SessionPorts(null, null, null, Clock.systemUTC(), () -> 0, cutOff,
+            (name, work) -> work.run());
+        AtomicInteger allRead = new AtomicInteger();
+
+        new SavedSessions(new SessionContext(ports, null, null, store))
+            .takeUp(record -> { }, allRead::incrementAndGet, () -> false);
+
+        assertThat(allRead).hasValue(0);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    }
 }

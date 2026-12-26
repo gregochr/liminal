@@ -18,9 +18,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -84,14 +82,6 @@ abstract class HungDatabaseFixture {
 
     static AlarmFiring.Due due(boolean snooze) {
         return new AlarmFiring.Due(1, 4, DUE, snooze, snooze ? "mark" : null);
-    }
-
-    static CompletableFuture<Void> started(Runnable work) {
-        return CompletableFuture.runAsync(work, TestBounds.THREADS);
-    }
-
-    static void finishes(Runnable work) throws Exception {
-        started(work).get(5, TimeUnit.SECONDS);
     }
 
     void assertRangForItsOwner() {

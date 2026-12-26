@@ -578,8 +578,8 @@ runs.
   `HueFadeStepJobFiringIT` fire each through the real Quartz scheduler and Spring context to prove it.
 
 - Checkstyle runs in `validate` with home-control's style rules (`build-config/checkstyle.xml`) and fails the build.
-  Size and complexity limits are enabled: file 500 lines, method 60, cyclomatic complexity 12, NPath 200, 7 parameters.
-  `ClassFanOutComplexity` 25 waits for `session/SessionEngine`, which is at 27. A new public type or method in `src/main` needs Javadoc.
+  Size and complexity limits are enabled: file 500 lines, method 60, cyclomatic complexity 12, NPath 200, class fan-out
+  25, 7 parameters. A new public type or method in `src/main` needs Javadoc.
 
 - SpotBugs with FindSecBugs runs in `verify` at effort Max, threshold High, `failOnError`, the same settings as
   home-control. `build-config/spotbugs-exclude.xml` is empty; every entry needs a written reason and the owner's say-so.
