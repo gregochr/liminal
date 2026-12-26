@@ -56,20 +56,6 @@ class WireFormatSecurityTest {
     }
 
     @Test
-    void anAlarmRequestCannotSetAnOwner() throws Exception {
-        // Reinforces the ownership fix structurally: the body has no way to express an owner,
-        // so a caller cannot create an alarm on someone else's speakers even if the service
-        // layer later stopped overwriting it.
-        Alarm alarm = mapper.readValue("""
-                {"alarmType":"RECURRING","days":["MONDAY"],"wakeTime":"07:30",
-                 "startVolume":10,"targetVolume":60,"rampDurationMinutes":20,"enabled":true,
-                 "user":{"id":9999,"username":"victim"}}
-                """, Alarm.class);
-
-        assertThat(alarm.getUser()).isNull();
-    }
-
-    @Test
     void aUserResponseNeverCarriesThePasswordHash() throws Exception {
         String json = mapper.writeValueAsString(User.builder()
                 .id(42L).username("alice").displayName("Alice")

@@ -153,4 +153,18 @@ class BannersTest {
         assertThat(banners.stopFailed(List.of("sonos:atrium", "hue:rooms/atrium", "sonos:atrium"))).containsExactly(
             banner(BannerKind.STOP_FAILED, "the atrium speaker"), banner(BannerKind.STOP_FAILED, "the atrium lights"));
     }
+
+    @Test
+    void anAlarmWithSoundAndLightsEachNeedsItsOwnChoices() {
+        read();
+        when(notifications.canAlert(1)).thenReturn(true);
+        List<LiveState.Banner> notSetUp = List.of(banner(BannerKind.NOT_SET_UP, null));
+
+        assertThat(banners.of(1, settings(true, List.of("atrium"), "birdsong", null, true, List.of()), true))
+            .isEqualTo(notSetUp);
+        assertThat(banners.of(1, settings(true, List.of(), "birdsong", null, true, List.of("rooms/atrium")), true))
+            .isEqualTo(notSetUp);
+        assertThat(banners.of(1, settings(true, List.of("atrium"), "birdsong", null, false, List.of()), true))
+            .isEmpty();
+    }
 }

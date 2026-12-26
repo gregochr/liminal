@@ -61,7 +61,7 @@ final class Wire {
      * @param pact the pact
      * @param descriptions every description it must hold
      */
-    static void hasExactly(V4Pact pact, List<String> descriptions) {
+    static void assertHasExactly(V4Pact pact, List<String> descriptions) {
         assertThat(pact.getInteractions()).extracting(interaction -> interaction.getDescription())
             .containsExactlyInAnyOrderElementsOf(descriptions);
     }

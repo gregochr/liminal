@@ -1,6 +1,9 @@
-package org.gregochr.liminal.model;
+package org.gregochr.liminal.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.gregochr.liminal.model.Alarm;
+import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.support.ProductionObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,9 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Wire-contract tests for the Alarm request body.
+ * Wire-contract tests for the alarm request body, {@link AlarmRequest}.
  *
- * <p>These exist because every other Alarm test builds the entity in Java —
+ * <p>These exist because other alarm tests build the entity in Java —
  * {@code Alarm.builder().days(List.of(DayOfWeek.MONDAY))} — and so never crosses the
  * JSON boundary the browser actually posts across. That blind spot hid a total
  * outage of recurring alarms: the frontend sent {@code ["Mon","Tue"]}, Jackson
@@ -39,6 +42,11 @@ class AlarmJsonContractTest {
         mapper = ProductionObjectMapper.create();
     }
 
+    /** The alarm the controller hands to the service for this body. */
+    private Alarm read(String body) throws JsonProcessingException {
+        return mapper.readValue(body, AlarmRequest.class).toAlarm();
+    }
+
     @Test
     void deserialisesTheDayNamesTheFrontendSends() throws Exception {
         String body = """
@@ -54,7 +62,7 @@ class AlarmJsonContractTest {
                 }
                 """;
 
-        Alarm alarm = mapper.readValue(body, Alarm.class);
+        Alarm alarm = read(body);
 
         assertThat(alarm.getDays()).containsExactly(
                 DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
@@ -70,8 +78,7 @@ class AlarmJsonContractTest {
     @ParameterizedTest
     @ValueSource(strings = {"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"})
     void everyDayInTheFrontendConstantIsAValidDayOfWeek(String day) throws Exception {
-        Alarm alarm = mapper.readValue(
-                "{\"days\":[\"" + day + "\"],\"wakeTime\":\"07:00\"}", Alarm.class);
+        Alarm alarm = read("{\"days\":[\"" + day + "\"],\"wakeTime\":\"07:00\"}");
 
         assertThat(alarm.getDays()).containsExactly(DayOfWeek.valueOf(day));
     }
@@ -81,7 +88,7 @@ class AlarmJsonContractTest {
         // The exact payload that was silently failing in production. Guards against
         // anyone "tidying" constants.js back to short labels.
         assertThatThrownBy(() ->
-                mapper.readValue("{\"days\":[\"Mon\"],\"wakeTime\":\"07:00\"}", Alarm.class))
+                read("{\"days\":[\"Mon\"],\"wakeTime\":\"07:00\"}"))
                 .hasMessageContaining("not one of the values accepted for Enum class");
     }
 
@@ -101,7 +108,7 @@ class AlarmJsonContractTest {
         // The read path matters as much as the write path: the edit modal matches
         // the days the server returns against the same constant it posts.
         assertThat(json).contains("\"MONDAY\"").contains("\"SATURDAY\"");
-        assertThat(mapper.readValue(json, Alarm.class).getDays())
+        assertThat(read(json).getDays())
                 .containsExactly(DayOfWeek.MONDAY, DayOfWeek.SATURDAY);
     }
 
@@ -120,10 +127,23 @@ class AlarmJsonContractTest {
                 }
                 """;
 
-        Alarm alarm = mapper.readValue(body, Alarm.class);
+        Alarm alarm = read(body);
 
         assertThat(alarm.getAlarmType()).isEqualTo(AlarmType.ONE_OFF);
         assertThat(alarm.getDays()).isEmpty();
         assertThat(alarm.getDate()).isEqualTo("2026-09-01");
+    }
+
+    @Test
+    void anAlarmRequestCannotSetAnOwner() throws Exception {
+        // The body has no way to express an owner, so a caller cannot create an alarm on someone else's speakers
+        // even if the service layer later stopped overwriting it.
+        Alarm alarm = read("""
+                {"alarmType":"RECURRING","days":["MONDAY"],"wakeTime":"07:30",
+                 "startVolume":10,"targetVolume":60,"rampDurationMinutes":20,"enabled":true,
+                 "user":{"id":9999,"username":"victim"}}
+                """);
+
+        assertThat(alarm.getUser()).isNull();
     }
 }

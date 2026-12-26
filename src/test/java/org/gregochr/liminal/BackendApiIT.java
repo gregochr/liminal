@@ -200,6 +200,31 @@ class BackendApiIT {
     }
 
     @Test
+    void anAlarmBodyIsTakenForWhatAPersonMayChooseAndNothingElse() throws Exception {
+        String weekly = "{'alarmType':'RECURRING','days':['MONDAY'],'wakeTime':'07:00'," + VOLUMES.replace('"', '\'');
+        String claims = ",'enabled':null,'id':999999,'user':{'id':1},'stoppedAt':'2026-01-01T00:00:00Z','extra':1}";
+
+        HttpResponse<String> created = call("POST", "/api/alarms", (weekly + claims).replace('\'', '"'));
+
+        expect(created, 201, null);
+        long id = body(created).get("id").asLong();
+        assertThat(id).isNotEqualTo(999999);
+        String saved = "{'id':" + id + ",'alarmType':'RECURRING','days':['MONDAY'],'date':null,'wakeTime':'07:00:00',"
+            + "'startVolume':5,'targetVolume':30,'rampDurationMinutes':10,'enabled':true}";
+        expect(created, 201, saved);
+        String path = "/api/alarms/" + id;
+        expect(call("PATCH", path + "/enabled", "{\"enabled\":false}"), 200, null);
+        expect(call("PUT", path, (weekly + claims).replace('\'', '"')), 200, saved);
+        expect(call("PATCH", path + "/enabled", "{\"enabled\":false}"), 200, null);
+        expect(call("PUT", path, (weekly + "}").replace('\'', '"')), 200, saved);
+        expect(call("PUT", path, (weekly + ",'enabled':false}").replace('\'', '"')), 200,
+            saved.replace("'enabled':true", "'enabled':false"));
+        expect(call("POST", "/api/alarms", ("{'wakeTime':'07:00'," + VOLUMES.replace('"', '\'') + "}")
+            .replace('\'', '"')), 400,
+            "{'error':'Please check what you entered.','fields':{'alarmType':'Choose recurring or one-off.'}}");
+    }
+
+    @Test
     void whatWasRemovedIsGone() throws Exception {
         for (String path : List.of("/api/sleep/active", "/api/alarms/active", "/api/config/devices")) {
             assertThat(call("GET", path, null).statusCode()).as(path).isIn(404, 405);

@@ -45,15 +45,16 @@ public class AlarmController {
 
     /** Creates an alarm and schedules it. */
     @PostMapping
-    public ResponseEntity<Alarm> create(@AuthenticationPrincipal Long userId, @Valid @RequestBody Alarm alarm) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(alarms.create(userId, alarm));
+    public ResponseEntity<Alarm> create(@AuthenticationPrincipal Long userId,
+            @Valid @RequestBody AlarmRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(alarms.create(userId, request.toAlarm()));
     }
 
     /** Replaces an alarm's settings and reschedules it. */
     @PutMapping("/{id}")
     public Alarm update(@AuthenticationPrincipal Long userId, @PathVariable long id,
-            @Valid @RequestBody Alarm alarm) {
-        return alarms.update(userId, id, alarm);
+            @Valid @RequestBody AlarmRequest request) {
+        return alarms.update(userId, id, request.toAlarm());
     }
 
     /** Deletes an alarm. */

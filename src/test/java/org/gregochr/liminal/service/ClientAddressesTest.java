@@ -69,7 +69,8 @@ class ClientAddressesTest {
 
     @Test
     void withoutATunnelTheHeaderMeansNothing() {
-        assertThat(new ClientAddresses("").of(TUNNEL, CLIENT)).isEqualTo(TUNNEL);
+        // The system resolves an empty name to the loopback address, which must not make loopback the tunnel.
+        assertThat(new ClientAddresses("").of("127.0.0.1", CLIENT)).isEqualTo("127.0.0.1");
     }
 
     @Test

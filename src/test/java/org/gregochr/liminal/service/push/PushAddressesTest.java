@@ -27,4 +27,10 @@ class PushAddressesTest {
     void anythingElseIsNot(String endpoint) {
         assertThat(addresses.allowed(endpoint)).isFalse();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://xfcm.googleapis.com/x", "https://a.fcm.googleapis.com/x"})
+    void aNamedHostAllowsNoOtherNameEndingLikeIt(String endpoint) {
+        assertThat(addresses.allowed(endpoint)).isFalse();
+    }
 }

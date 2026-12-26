@@ -35,7 +35,7 @@ class HueServicePactTest {
 
     @Test
     void thePactHasItsRequestsAndItsMessages() {
-        Wire.hasExactly(PACT, List.of(HuePacts.DUSK, HuePacts.WAKE, HuePacts.REPOST, HuePacts.DELETE,
+        Wire.assertHasExactly(PACT, List.of(HuePacts.DUSK, HuePacts.WAKE, HuePacts.REPOST, HuePacts.DELETE,
             HuePacts.DELETE_ENDED, HuePacts.OFF, HuePacts.CATALOGUE, HuePacts.STATE, HuePacts.LIGHT,
             HuePacts.COMMAND, HuePacts.SNAPSHOT, HuePacts.RAMPING, HuePacts.STRUGGLING, HuePacts.NO_RAMP,
             HuePacts.OVERRIDDEN, HuePacts.EXTERNAL, HuePacts.FAILED, HuePacts.SUCCEEDED));
@@ -58,37 +58,37 @@ class HueServicePactTest {
 
     @Test
     void aRunningRampShowsItsProgressAndNoStruggle() {
-        RampReads.ramping(Wire.message(PACT, HuePacts.RAMPING), "hue", LOUNGE);
+        RampReads.assertRamping(Wire.message(PACT, HuePacts.RAMPING), "hue", LOUNGE);
     }
 
     @Test
     void aRampWhoseLastPointFailedIsStruggling() {
-        RampReads.struggling(Wire.message(PACT, HuePacts.STRUGGLING), "hue", LOUNGE);
+        RampReads.assertStruggling(Wire.message(PACT, HuePacts.STRUGGLING), "hue", LOUNGE);
     }
 
     @Test
     void aRoomWithNoRampHasANullRamp() {
-        RampReads.noRamp(Wire.message(PACT, HuePacts.NO_RAMP), "hue", LOUNGE);
+        RampReads.assertNoRamp(Wire.message(PACT, HuePacts.NO_RAMP), "hue", LOUNGE);
     }
 
     @Test
     void aLaterLightingCommandCancelsARampAndIsNamed() {
-        RampReads.cancelled(Wire.message(PACT, HuePacts.OVERRIDDEN), "hue", LOUNGE, "overridden", true);
+        RampReads.assertCancelled(Wire.message(PACT, HuePacts.OVERRIDDEN), "hue", LOUNGE, "overridden", true);
     }
 
     @Test
     void aChangeFromOutsideCancelsARampWithNoCommandToName() {
-        RampReads.cancelled(Wire.message(PACT, HuePacts.EXTERNAL), "hue", LOUNGE, "external-change", false);
+        RampReads.assertCancelled(Wire.message(PACT, HuePacts.EXTERNAL), "hue", LOUNGE, "external-change", false);
     }
 
     @Test
     void aRampThatFailedAtItsEndNamesTheProblemAndTheStep() {
-        RampReads.failed(Wire.message(PACT, HuePacts.FAILED), "hue", LOUNGE, "ramp/end");
+        RampReads.assertFailed(Wire.message(PACT, HuePacts.FAILED), "hue", LOUNGE, "ramp/end");
     }
 
     @Test
     void aRampWhoseEndLandedSucceeded() {
-        RampReads.succeeded(Wire.message(PACT, HuePacts.SUCCEEDED), "hue", LOUNGE);
+        RampReads.assertSucceeded(Wire.message(PACT, HuePacts.SUCCEEDED), "hue", LOUNGE);
     }
 
     /**

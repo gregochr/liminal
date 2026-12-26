@@ -25,12 +25,15 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * PIT runs the home-control clients and the session engine in parts, one CI job each (pom.xml's pit- profiles). A
- * class in no part would never be mutated, and nothing else would say so.
+ * PIT runs in parts, one CI job each (pom.xml's pit- profiles). A class in no part would never be mutated, and nothing
+ * else would say so.
  */
 class PitPartsTest {
 
     private static final Path SOURCES = Path.of("src/main/java");
+
+    /** The packages PIT covers, subpackages included. */
+    private static final List<String> COVERED = List.of("homecontrol", "session", "service", "controller", "config");
 
     /** What a part mutates: its profile's classes, or its shared profile's, less the ones it leaves out. */
     private record Part(List<Pattern> targets, List<Pattern> excluded) {
@@ -45,7 +48,7 @@ class PitPartsTest {
     }
 
     @Test
-    void everyClassOfTheClientsAndTheEngineIsInExactlyOnePart() throws Exception {
+    void everyCoveredClassIsInExactlyOnePart() throws Exception {
         Map<String, Part> parts = parts();
 
         for (String name : classes()) {
@@ -71,15 +74,19 @@ class PitPartsTest {
     }
 
     private static List<String> classes() throws IOException {
-        try (Stream<Path> files = Stream.of("org/gregochr/liminal/homecontrol", "org/gregochr/liminal/session")
-            .flatMap(PitPartsTest::walk)) {
-            List<String> names = files.map(Path::toString)
-                .filter(file -> file.endsWith(".java") && !file.endsWith("package-info.java"))
-                .map(file -> SOURCES.relativize(Path.of(file)).toString().replace(".java", "").replace('/', '.'))
-                .toList();
-            assertThat(names).hasSizeGreaterThan(50);
-            return names;
+        List<String> names = new ArrayList<>();
+        for (String covered : COVERED) {
+            try (Stream<Path> files = walk("org/gregochr/liminal/" + covered)) {
+                List<String> found = files.map(Path::toString)
+                    .filter(file -> file.endsWith(".java") && !file.endsWith("package-info.java"))
+                    .map(file -> SOURCES.relativize(Path.of(file)).toString().replace(".java", "").replace('/', '.'))
+                    .toList();
+                assertThat(found).as(covered).isNotEmpty();
+                names.addAll(found);
+            }
         }
+        assertThat(names).hasSizeGreaterThan(50);
+        return names;
     }
 
     private static Stream<Path> walk(String directory) {

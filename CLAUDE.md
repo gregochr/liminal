@@ -286,13 +286,13 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
   real threads held at latches; Mockito is used where a fake would add nothing.
 - **Integration tests** (`*IT.java`, Failsafe): the whole API over HTTP (`BackendApiIT`), the engine against fake services
   (`EndToEndIT`), and the Quartz store over a restart, on H2 (`SchedulingRestartIT`) and on the PostgreSQL that compose
-  runs (`PostgresSchedulingIT`, which needs Docker).
+  runs (`PostgresSchedulingIT`, which needs Docker: without it a local build skips it, and a build in CI fails).
 - **Consumer pacts** (`HueServicePactTest`, `SonosServicePactTest`) write `pacts/external`, which home-control verifies.
 - Test counts and coverage are not written here: CI's backend and frontend jobs report them for every change.
-- **Coverage gate**: see "Coverage thresholds" below. **Raise the gates, never lower them.**
-- **Mutation testing** — PIT runs on every PR and weekly: `org.gregochr.liminal.service`
-  with the default mutators and a **mutation threshold of 70**, and `org.gregochr.liminal.homecontrol` and each part
-  of `.session` with the STRONGER mutators and a threshold of 85. See "PIT scope".
+- **Coverage gate**: 95% of lines and 90% of branches, as a bundle rule and on every class (see "Coverage thresholds"
+  below). **Never lower them.**
+- **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a
+  **mutation threshold of 85**. See "PIT scope".
 - **Frontend tests** — Vitest + Testing Library under jsdom: `cd frontend && npm test`, gated
   in the CI frontend job next to lint. `passWithNoTests` is off, so an empty run fails. The
   screen tests drive a rejecting API call through the real `NotifyProvider` and assert the
@@ -307,7 +307,7 @@ A controller test that calls the method directly is not an API test: the JSON th
 | `maven-surefire-plugin` | Runs unit tests (`*Test.java`), excludes integration tests |
 | `maven-failsafe-plugin` | Runs integration tests (`*IT.java`) in `verify` phase |
 | `jacoco-maven-plugin` | Coverage report and the gate of "Coverage thresholds" on `verify` |
-| `pitest-maven` | Mutation testing: the service layer; `homecontrol` under `-Ppit-homecontrol`; `session` in parts under `-Ppit-session` |
+| `pitest-maven` | Mutation testing, in parts chosen by the `pit-` profiles |
 
 ### Test dependencies
 | Dependency | Scope | Purpose |
@@ -334,7 +334,8 @@ A controller test that calls the method directly is not an API test: the JSON th
   scheduler and Spring context.
 
 - Checkstyle runs in `validate` with home-control's style rules (`build-config/checkstyle.xml`) and fails the build.
-  The size and complexity limits are not enabled yet. A new public type or method in `src/main` needs Javadoc.
+  Size and complexity limits are enabled: file 500 lines, method 60, cyclomatic complexity 12, NPath 200, class fan-out
+  25, 7 parameters. A new public type or method in `src/main` needs Javadoc.
 
 - SpotBugs with FindSecBugs runs in `verify` at effort Max, threshold High, `failOnError`, the same settings as
   home-control. `build-config/spotbugs-exclude.xml` holds one entry (CSRF, approved 2026-12-15); every entry needs a written
@@ -346,15 +347,13 @@ Two rules run in `verify` (`pom.xml`, the `check` execution):
 
 | Rule | Lines | Branches | Properties |
 |---|---|---|---|
-| `BUNDLE` (the whole project) | 0.80 | 0.80 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
-| `CLASS` (every class on its own) | 0.21 | 0.00 | `jacoco.class.line.coverage`, `jacoco.class.branch.coverage` |
+| `BUNDLE` (the whole project) | 0.95 | 0.90 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
+| `CLASS` (every class on its own) | 0.95 | 0.90 | `jacoco.line.coverage`, `jacoco.branch.coverage` |
 
-The per-class rule was added on 2026-12-15, **frozen at the lowest class of that day**, which has since been deleted.
-The standard is **95% lines / 90% branches per class**; the floor is ratcheted up towards it and is never lowered. Not
-every class meets the standard yet: see `target/site/jacoco/jacoco.csv` after `./mvnw verify`.
+This is home-control's standard. It is never lowered. Re-measure with `target/site/jacoco/jacoco.csv` after
+`./mvnw verify`.
 
-`pom.xml` lists what is excluded: the main class, `model`, `repository`, and also every controller, `SecurityConfig` and
-`VapidProperties`. That second group predates the uplift: it is to be removed, with tests, and never added to.
+Excluded from coverage: `LiminalApplication.java` only. Check `pom.xml` rather than trusting this paragraph.
 
 ### Frontend coverage
 
@@ -364,26 +363,31 @@ job and fails below the thresholds in `frontend/vitest.config.js`, which every f
 branches 90, functions 95, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
-One run a scope, so that no score can hide another's. The session engine is cut into parts because one run outlasts the
-job's 45-minute limit; `PitPartsTest` fails the build if a class is in no part or in two, or no job runs a part.
-Thresholds are in `pom.xml` and are ratcheted up, never down.
+One run a part, so that no score can hide another's. The session engine is cut into parts because one run outlasts the
+job's 45-minute limit. Every part uses the STRONGER mutators and a threshold of 85; thresholds are in `pom.xml` and are
+ratcheted up, never down.
 
-| Scope | Mutators | Threshold | Command |
-|---|---|---|---|
-| `service.*` | DEFAULTS | 70 | `./mvnw test-compile org.pitest:pitest-maven:mutationCoverage` |
-| `homecontrol.*` | STRONGER | 85 | the same with `-Ppit-homecontrol` |
-| `session.*`, in eight parts | STRONGER | 85 for each part | the same with `-Ppit-session,pit-session-<part>`: `stop`, `fade`, `engine`, `seek`, `keep`, `sleep`, `run`, `rest` |
+| Part (profile) | Mutates |
+|---|---|
+| `pit-service-alarm` | `service.alarm` |
+| `pit-service-rest` | every other `service` class |
+| `pit-web` | `controller`, `config` |
+| `pit-homecontrol` | `homecontrol` |
+| `pit-session` with `pit-session-`{`stop`, `fade`, `engine`, `seek`, `keep`, `sleep`, `run`, `rest`} | `session`, one job a part; `rest` takes every class the others do not name |
 
-All run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are tagged
-`pact` and left out of PIT, which must never rewrite the committed pact files.
+Run one with `./mvnw -Ppit-web test-compile org.pitest:pitest-maven:mutationCoverage`; a session part takes both
+profiles (`-Ppit-session,pit-session-fade`). A new `session` class falls into `pit-session-rest`, a new `service` class
+outside `service.alarm` into `pit-service-rest`. `PitPartsTest` fails the build if a class in these packages is in no
+part or in two, or if a part is not run by one job in each workflow.
 
-Expand to controllers once service coverage is solid.
+All parts run on every pull request (`ci.yml`, job `mutation`) and weekly (`pitest.yml`). Pact consumer tests are
+tagged `pact` and left out of PIT, which must never rewrite the committed pact files.
 
 ### GitHub Actions pipeline
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope; SonarCloud scan and quality gate, with both coverage reports. A job warms the Maven cache the PIT and SonarCloud jobs restore |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a part; SonarCloud scan and quality gate, with both coverage reports. A job warms the Maven cache the PIT and SonarCloud jobs restore |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly, and on PRs that change it, `pom.xml` or the npm manifests | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |
@@ -506,11 +510,10 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | Gap | Where | Why it matters |
 |---|---|---|
 | **An alarm from 01:00 to 01:59 is skipped when the clocks go forward** | `AlarmSchedule` | Once a year, and nobody is pushed. Said on the alarm screen |
-| **An `Error` while an alarm is handed to the engine is told to nobody** | `AlarmFiring.run` | It catches exceptions only, so no "Alarm failed" is sent. From the engine on, every `Throwable` is contained. Found by reading, not yet reproduced |
 | **No alarm fires while the database is down** | Quartz's job store | It is told as missed only once the database is back |
 | **A Stop or a cancelled snooze that could not be saved is forgotten on a restart** | `FiringLedger` | While the database is down it is held in memory only. After a restart a stopped wake or snooze can ring again |
 | **Nobody is told when liminal itself is down** | no watchdog | The app cannot push its own absence; the alarm is told as missed only once it is back |
-| **`Alarm` is both the table and the JSON** | `AlarmController` | The owner is kept off the wire and `AlarmRules.apply` copies only what a person may choose, so no known defect remains, but a new column is on the wire unless somebody remembers. Settings already have types of their own |
+| **`Alarm` is both the table and the answer's JSON** | `AlarmController` | Requests are read into `AlarmRequest`, but answers are still the entity: the owner and the last stop are kept off the wire, so no known defect remains, but a new column is sent unless somebody remembers. Settings already have types of their own |
 | **Throttling and tickets are per process** | `LoginThrottleService`, `SseTicketService` | They reset on restart; a login attack from many addresses is not stopped |
 
 ### Closed by the move to home-control (2026-12)
@@ -526,6 +529,7 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | Login reports every failure as bad credentials | `LoginScreen` tells a lock-out, an unreachable server and a wrong password apart |
 | Wake and sleep are two divergent ramp implementations | One engine (`session`) runs both |
 | The Spotify callback always fails | Spotify is gone |
+| An `Error` while an alarm is handed to the engine is told to nobody | `AlarmFiring.run` contains every `Throwable`, sends "Alarm failed" once and cleans up (`AlarmFiringFailureTest.anErrorThrownAsTheWakeIsStartedIsToldOnceAndCleanedUp` and `anErrorCarriedByTheEnginesAnswerIsToldOnceAndCleanedUp`) |
 
 ---
 

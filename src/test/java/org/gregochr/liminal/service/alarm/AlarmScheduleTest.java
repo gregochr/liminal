@@ -202,6 +202,7 @@ class AlarmScheduleTest {
         org.mockito.ArgumentCaptor<JobDetail> jobs = org.mockito.ArgumentCaptor.forClass(JobDetail.class);
         InOrder order = inOrder(quartz);
         order.verify(quartz).unscheduleJob(Jobs.alarmTrigger(1));
+        verify(quartz).unscheduleJob(Jobs.alarmTrigger(1));
         order.verify(quartz).scheduleJob(jobs.capture(), triggers.capture(), ArgumentMatchers.eq(true));
         assertThat(triggers.getValue()).extracting(Trigger::getKey).containsExactly(Jobs.alarmTrigger(1));
     }
