@@ -44,7 +44,7 @@ export const session = (over = {}) => ({
   ...over,
 })
 
-export const liveState = (over = {}) => ({ sleep: null, wakes: [], snoozes: [], banners: [], ...over })
+export const liveState = (over = {}) => ({ sleep: null, wakes: [], snoozes: [], banners: [], alarms: 'mark-1', ...over })
 
 export const alarm = (over = {}) => ({
   id: 7,

@@ -88,7 +88,8 @@ public class StateAssembler {
         List<EngineSession> sessions = engine.sessions(userId);
         List<LiveState.Banner> wrong = new ArrayList<>(banners.stopFailed(engine.unstopped(userId)));
         wrong.addAll(stored.banners());
-        return new LiveState(sleep(sessions), wakes(sessions), waiting(stored.snoozes(), sessions), wrong);
+        return new LiveState(sleep(sessions), wakes(sessions), waiting(stored.snoozes(), sessions), wrong,
+            stored.alarms());
     }
 
     /** What is stored may have changed: a read that is on its way, or done and not yet used, is out of date. */
@@ -96,9 +97,9 @@ public class StateAssembler {
         reading.remove(userId);
     }
 
-    private record Stored(List<LiveState.Snooze> snoozes, List<LiveState.Banner> banners) {
+    private record Stored(List<LiveState.Snooze> snoozes, List<LiveState.Banner> banners, String alarms) {
 
-        static final Stored NOTHING = new Stored(List.of(), List.of());
+        static final Stored NOTHING = new Stored(List.of(), List.of(), null);
     }
 
     /** One read at a time for each user; one that is late is used by the next picture. */
@@ -137,8 +138,11 @@ public class StateAssembler {
 
     private Stored read(long userId) {
         Stored last = last(userId);
-        return new Stored(orLast(() -> snoozes(userId), last.snoozes(), "snoozes"),
-            orLast(() -> banners(userId), last.banners(), "banners"));
+        List<Alarm> rows = orLast(() -> alarms.findByUserId(userId), null, "alarms");
+        List<LiveState.Snooze> snoozes = rows == null ? last.snoozes()
+            : orLast(() -> snoozes(rows), last.snoozes(), "snoozes");
+        return new Stored(snoozes, orLast(() -> banners(userId), last.banners(), "banners"),
+            rows == null ? last.alarms() : AlarmMark.of(rows));
     }
 
     /**
@@ -179,8 +183,8 @@ public class StateAssembler {
             .toList();
     }
 
-    private List<LiveState.Snooze> snoozes(long userId) {
-        return alarms.findByUserId(userId).stream().map(Alarm::getId).sorted()
+    private List<LiveState.Snooze> snoozes(List<Alarm> rows) {
+        return rows.stream().map(Alarm::getId).sorted()
             .flatMap(id -> schedule.snoozedUntil(id).map(at -> new LiveState.Snooze(id, at)).stream())
             .toList();
     }
