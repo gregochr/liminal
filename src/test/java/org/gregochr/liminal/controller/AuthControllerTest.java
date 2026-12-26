@@ -1,6 +1,9 @@
 package org.gregochr.liminal.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.service.ClientAddresses;
 import org.gregochr.liminal.service.FieldsException;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.LoginThrottleService;
@@ -11,7 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -19,6 +24,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.time.Duration;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,12 +45,15 @@ class AuthControllerTest {
     @Mock private JwtService jwtService;
 
     private final MutableClock clock = new MutableClock();
+    private AuthController controller;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        // A real throttle: a mock would fake the 429 rather than show it.
-        mvc = Mvc.of(new AuthController(userService, jwtService, new LoginThrottleService(clock)));
+        // A real throttle: a mock would fake the 429 rather than show it. The tunnel is at HERE.
+        controller = new AuthController(userService, jwtService, new LoginThrottleService(clock),
+            new ClientAddresses(HERE));
+        mvc = Mvc.of(controller);
     }
 
     private ResultActions send(String path, String body, String from) throws Exception {
@@ -132,6 +141,52 @@ class AuthControllerTest {
         verify(userService, times(5)).authenticate("alice", "wrong");
         // Another address has its own count.
         login("wrong", "203.0.113.8").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void behindTheTunnelEachCallerCloudflareNamesHasItsOwnCount() throws Exception {
+        refuse("wrong");
+        for (int i = 0; i < 5; i++) {
+            fromTunnel("203.0.113.20").andExpect(status().isUnauthorized());
+        }
+
+        fromTunnel("203.0.113.20").andExpect(status().isTooManyRequests());
+        fromTunnel("203.0.113.21").andExpect(status().isUnauthorized());
+    }
+
+    private ResultActions fromTunnel(String connecting) throws Exception {
+        return mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"alice\",\"password\":\"wrong\"}")
+            .header("CF-Connecting-IP", connecting)
+            .with(request -> {
+                request.setRemoteAddr(HERE);
+                return request;
+            }));
+    }
+
+    @Test
+    void theAddressIsTheConnectionsOwnBeneathWhatAFilterPutsOverIt() {
+        refuse("wrong");
+        Map<String, String> body = Map.of("username", "alice", "password", "wrong");
+        for (int i = 0; i < 5; i++) {
+            assertThat(controller.login(body, claiming("198.51.100." + i)).getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        }
+
+        assertThat(controller.login(body, claiming("198.51.100.9")).getStatusCode())
+            .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    /** A request from one connection, wrapped twice, the outer wrapper giving the address the caller wrote. */
+    private static HttpServletRequest claiming(String address) {
+        MockHttpServletRequest connection = new MockHttpServletRequest();
+        connection.setRemoteAddr("192.0.2.1");
+        return new HttpServletRequestWrapper(new HttpServletRequestWrapper(connection)) {
+            @Override
+            public String getRemoteAddr() {
+                return address;
+            }
+        };
     }
 
     @Test

@@ -1,12 +1,6 @@
 server:
-  # Required for the login throttle to mean anything. Behind the Cloudflare Tunnel every
-  # request arrives from the tunnel's address, so getRemoteAddr() would be identical for all
-  # users — per-IP throttling would then lock out everyone at once instead of one attacker.
-  # "framework" makes Spring honour X-Forwarded-For so getRemoteAddr() is the real client.
-  #
-  # Safe only for requests that come through the tunnel: these headers are caller-supplied and
-  # trustworthy only when something in front overwrites them. docker-compose.yml also publishes
-  # the app on the host's port 8084, where nothing does (CLAUDE.md, "Known gaps").
+  # So that a request the tunnel received over https is seen as https. The login throttle does not take the caller's
+  # address from these headers, which a caller can write: see ClientAddresses.
   forward-headers-strategy: framework
 
 spring:
@@ -14,7 +8,8 @@ spring:
     url: jdbc:postgresql://${DB_HOST:db}:${DB_PORT:5432}/${DB_NAME:liminal}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USERNAME:liminal}
-    password: ${DB_PASSWORD:liminal}
+    # No default: the app refuses to start without one (ProductionDatabasePassword).
+    password: ${DB_PASSWORD:}
     hikari:
       # A second line behind the bounds in the app and the session engine: a database that hangs, rather than fails,
       # gives its threads back. Quartz uses this datasource too; its statements and row locks take milliseconds here.
@@ -41,3 +36,9 @@ spring:
 home-control:
   sonos-url: ${HOME_CONTROL_SONOS_URL:}
   hue-url: ${HOME_CONTROL_HUE_URL:}
+
+liminal:
+  tunnel:
+    # The tunnel's name on the app's network (docker-compose.yml). Only a request from there is believed when it says
+    # who it is from, in CF-Connecting-IP.
+    host: ${LIMINAL_TUNNEL_HOST:cloudflare-tunnel}

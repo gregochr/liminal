@@ -1,21 +1,24 @@
 services:
   db:
-    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     environment:
       POSTGRES_DB: liminal
       POSTGRES_USER: liminal
-      POSTGRES_PASSWORD: liminal
-    ports:
-      - "5433:5432"
+      # From .env. It is set when the volume is first made; changing it later needs ALTER USER as well.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set to a random value}
+    # Not published on the host. To look inside: docker compose exec db psql -U liminal -d liminal
     volumes:
-      - liminal-pgdata-home-control:/var/lib/postgresql/data
+      # From PostgreSQL 18 the image keeps its data in a subdirectory named for the major, so the volume is mounted
+      # here. A volume of an older major stops the container with an error and its data is left as it is.
+      - liminal-pgdata-home-control:/var/lib/postgresql
 
   app:
     build: .
     restart: unless-stopped
     ports:
-      - "8084:8080"
+      # The host only: everyone else comes through the tunnel, which reaches the app as http://app:8080.
+      - "127.0.0.1:8084:8080"
     depends_on:
       - db
     environment:
@@ -23,7 +26,7 @@ services:
       DB_PORT: 5432
       DB_NAME: liminal
       DB_USERNAME: liminal
-      DB_PASSWORD: liminal
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set to a random value}
       # Belt and braces. The Dockerfile ENTRYPOINT also passes --spring.profiles.active=prod,
       # but that is a single point of failure: override `command:` and the prod profile
       # vanishes, taking the H2-console and default-JWT-secret guards with it.
@@ -44,7 +47,7 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
 
   cloudflare-tunnel:
-    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
 

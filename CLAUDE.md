@@ -119,6 +119,8 @@ browser ── REST + SSE ──> controller ─> service ─> session (engine) 
 - **The wake's music is a loop towards a goal**, tried until 10 minutes after the alarm was due, and for at least
   3 minutes if it starts late. If the chosen favourite
   cannot play, liminal keeps trying it and alerts; it plays nothing else instead (owner, 2026-12-23).
+- **A caller cannot choose the address the login throttle sees** (`ClientAddresses`): `CF-Connecting-IP` is believed
+  from the tunnel alone, and `X-Forwarded-For` and `Forwarded` are never used for it.
 - **What a person does by hand wins over the session**, for music and each light separately.
 - **Lights and music are separate**: a failure of one never stops the other. The sleep's light fade runs 10 minutes past
   the music.
@@ -458,7 +460,9 @@ Compose reads `.env`, which is never committed. The house's addresses go there, 
 | `CLOUDFLARE_TUNNEL_TOKEN` | yes | The tunnel |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | for alerts | Web Push keys; without them no alert is sent |
 | `HOME_CONTROL_SONOS_URL`, `HOME_CONTROL_HUE_URL` | set by compose | Where the services are. Use an IP address: their Host check refuses unknown names. The app refuses to start under `prod` without them |
-| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | set by compose | PostgreSQL |
+| `DB_PASSWORD` | yes | PostgreSQL's password, random. The app refuses to start under `prod` without one or on the old public default |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME` | set by compose | PostgreSQL |
+| `LIMINAL_TUNNEL_HOST` | no | The tunnel's name on the app's network, default `cloudflare-tunnel` |
 | `LIMINAL_TIMEZONE` | no | The zone of alarm times, default `Europe/London`. Compose does not pass it on |
 | `DEV_DB_PASSWORD` | no | The in-memory development database only |
 
@@ -467,7 +471,8 @@ Compose reads `.env`, which is never committed. The house's addresses go there, 
 ## Deployment
 
 [`README.md`, "Deploy"](README.md#deploy), has the steps, the first start on the new database among them.
-`docker-compose.yml` runs `db` (PostgreSQL), `app` (container port 8080, published on 8084) and `cloudflare-tunnel`.
+`docker-compose.yml` runs `db` (PostgreSQL, not published on the host), `app` (container port 8080, published on the
+host's 127.0.0.1:8084 only) and `cloudflare-tunnel`, which reaches the app as `http://app:8080`.
 Nothing is deployed on the new database before the standards pass has merged (`STEP-9G.md` section 4, "Going live").
 
 ---
@@ -507,8 +512,6 @@ this table only when a PR fixes it with a test that fails without the fix. Sever
 | **An alarm from 01:00 to 01:59 is skipped when the clocks go forward** | `AlarmSchedule` | Once a year, and nobody is pushed. Said on the alarm screen |
 | **No alarm fires while the database is down** | Quartz's job store | It is told as missed only once the database is back |
 | **A Stop or a cancelled snooze that could not be saved is forgotten on a restart** | `FiringLedger` | While the database is down it is held in memory only. After a restart a stopped wake or snooze can ring again |
-| **The database is published on the host with the password in the repository** | `docker-compose.yml`, `db` | Port 5433 is open to whoever reaches the host, and ufw does not cover a port Docker publishes. They could switch an alarm off |
-| **The app is published on the host and trusts forwarded headers** | `docker-compose.yml` port 8084, `application-prod.yml` | A caller who does not come through the tunnel can name any client address, so the login throttle does not hold them |
 | **Nobody is told when liminal itself is down** | no watchdog | The app cannot push its own absence; the alarm is told as missed only once it is back |
 | **`Alarm` is both the table and the answer's JSON** | `AlarmController` | Requests are read into `AlarmRequest`, but answers are still the entity: the owner and the last stop are kept off the wire, so no known defect remains, but a new column is sent unless somebody remembers. Settings already have types of their own |
 | **Throttling and tickets are per process** | `LoginThrottleService`, `SseTicketService` | They reset on restart; a login attack from many addresses is not stopped |
