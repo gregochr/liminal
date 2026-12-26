@@ -62,4 +62,15 @@ class NoteTest {
         assertThat(note.reached(START.plusSeconds(1))).isNull();
         assertThat(note.ranOut(START.plusSeconds(1))).isTrue();
     }
+
+    @Test
+    void aCarriedRampWithNoStartIsNotTakenForTheNewerOne() {
+        RampRequest unstarted = new RampRequest("wake-1-1", "wake", BigDecimal.ONE, BigDecimal.TEN, null, null, 1_000,
+            null, false);
+        Note started = fading(1_000);
+
+        assertThat(started.carrying(unstarted)).isEqualTo(started);
+        assertThat(Note.NONE.carrying(unstarted).ramp()).isEqualTo(unstarted);
+        assertThat(Note.NONE.carrying(unstarted).carrying(started.ramp()).ramp()).isEqualTo(started.ramp());
+    }
 }

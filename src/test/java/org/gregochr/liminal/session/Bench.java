@@ -26,6 +26,8 @@ abstract class Bench extends EngineFixture {
         CommandLookup lookup = new CommandLookup.NotFound();
         int states;
         int lookups;
+        /** The command last asked about. */
+        String asked;
 
         @Override
         public Optional<ServiceState> state() {
@@ -36,6 +38,7 @@ abstract class Bench extends EngineFixture {
         @Override
         public CommandLookup command(String commandId) {
             lookups++;
+            asked = commandId;
             return lookup;
         }
 

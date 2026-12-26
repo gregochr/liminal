@@ -217,13 +217,22 @@ final class Fade {
     }
 
     private Function<String, Optional<ResourceState>> latest(FollowedState view) {
-        if (member != null && calls.now().isAfter(member.endAt())) {
+        if (member != null && mayBeOver(member)) {
             look();
             if (fresh != null) {
                 return fresh::resource;
             }
         }
         return view::resource;
+    }
+
+    /** Whether its end has passed. One whose end cannot be told may be over, never running for ever. */
+    private boolean mayBeOver(RampMember ramp) {
+        Instant end = ramp.endAt();
+        if (end == null && ramp.startAt() != null && ramp.durationMs() > 0) {
+            end = ramp.startAt().plusMillis(ramp.durationMs());
+        }
+        return end == null || calls.now().isAfter(end);
     }
 
     /** The service is read now and then: what the follower holds goes stale when the service does. */
@@ -269,16 +278,26 @@ final class Fade {
     }
 
     private Optional<RampMember> ours(Optional<ResourceState> resource) {
-        return resource.map(ResourceState::ramp).filter(ramp -> request.rampKey().equals(ramp.rampKey()));
+        return resource.map(ResourceState::ramp).filter(this::isOurs);
+    }
+
+    /** By its key; one whose key cannot be read is ours if it is the command noted for this fade. */
+    private boolean isOurs(RampMember ramp) {
+        if (ramp.rampKey() != null) {
+            return request.rampKey().equals(ramp.rampKey());
+        }
+        return ramp.commandId() != null && ramp.commandId().equals(session.note(target.name()).commandId());
     }
 
     private void seen(RampMember ramp, Reported now) {
         member = ramp;
         reported = now;
-        commandId = ramp.commandId();
+        // Without an id that can be read, the one already known stands: with none, nothing could be asked about it.
+        String id = ramp.commandId() == null ? session.note(target.name()).commandId() : ramp.commandId();
+        commandId = id;
         forgottenSince = null;
-        // One whose length cannot be read is not kept over what is: nothing could be posted or reckoned from it.
-        session.note(target.name(), note -> note.posted(timed(ramp) ? asSeen(ramp) : note.ramp(), ramp.commandId(),
+        // One that cannot be reckoned from is not kept over what is.
+        session.note(target.name(), note -> note.posted(reckonable(ramp) ? asSeen(ramp) : note.ramp(), id,
             target.followed().get().epoch()));
         if (ramp.failures() >= TELL_AFTER && !struggling) {
             struggling = true;
@@ -306,7 +325,7 @@ final class Fade {
         Optional<RampMember> running = ours(shown);
         if (running.isPresent()) {
             seen(running.get(), shown.map(ResourceState::reported).orElse(null));
-            installed(running.get().commandId(), current);
+            installed(commandId, current);
             return Status.RUNNING;
         }
         return absent(shown, current, mayPost);
@@ -369,13 +388,20 @@ final class Fade {
         return true;
     }
 
-    private static boolean timed(RampMember ramp) {
-        return ramp.durationMs() > 0;
+    /** Whether its length, start and target can all be read: without them nothing can be worked out from it. */
+    private static boolean reckonable(RampMember ramp) {
+        return ramp.durationMs() > 0 && ramp.startAt() != null && ramp.to() != null;
     }
 
-    private static RampRequest asSeen(RampMember ramp) {
-        return new RampRequest(ramp.rampKey(), ramp.curve(), ramp.from(), ramp.to(), ramp.mirekFrom(),
-            ramp.mirekTo(), ramp.durationMs(), ramp.startAt(), ramp.thenOff());
+    /**
+     * What was seen, as a ramp to post. The key, curve and end action are as asked: they are liminal's own. The colour
+     * temperatures go together or not at all, as the service takes them.
+     */
+    private RampRequest asSeen(RampMember ramp) {
+        boolean warmth = ramp.mirekFrom() != null && ramp.mirekTo() != null;
+        return new RampRequest(request.rampKey(), request.curve(), ramp.from(), ramp.to(),
+            warmth ? ramp.mirekFrom() : null, warmth ? ramp.mirekTo() : null, ramp.durationMs(), ramp.startAt(),
+            request.thenOff());
     }
 
     /**
@@ -384,7 +410,7 @@ final class Fade {
      * start needs, it goes from the level there is now, for the time left, or not at all once there is none.
      */
     private Optional<RampRequest> standing() {
-        RampRequest kept = member != null && timed(member) ? asSeen(member) : session.note(target.name()).ramp();
+        RampRequest kept = member != null && reckonable(member) ? asSeen(member) : session.note(target.name()).ramp();
         // A start in the past needs where it started from.
         if (kept != null && (kept.from() != null || kept.startAt() == null)) {
             return Optional.of(kept);
