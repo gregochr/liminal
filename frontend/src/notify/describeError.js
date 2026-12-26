@@ -32,6 +32,18 @@ function fieldSummary(fields) {
   return parts.join('; ');
 }
 
+/**
+ * A failure as one line for the console: its own text and its stack. Much of that text comes from the
+ * server, so its line breaks are taken out: it must not be able to start a log line of its own.
+ */
+export function logText(error) {
+  const own = String(error);
+  const stack = typeof error?.stack === 'string' ? error.stack : '';
+  // Chrome's stack starts with the error's own text; Safari's and Firefox's leave it out.
+  const text = stack.includes(own) ? stack : `${own} ${stack}`;
+  return text.replaceAll(/[\r\n]+/g, ' ').trim();
+}
+
 export function describeError(error) {
   if (!error) return '';
 

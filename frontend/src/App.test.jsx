@@ -139,7 +139,7 @@ describe('App: live updates', () => {
     renderApp()
 
     expect(await screen.findByText(/Live updates are off/)).toBeInTheDocument()
-    expect(console.error).toHaveBeenCalledWith('Live updates failed:', expect.objectContaining({ status: 503 }))
+    expect(console.error).toHaveBeenCalledWith('Live updates failed:', expect.stringContaining('HTTP 503'))
   })
 
   it.each([

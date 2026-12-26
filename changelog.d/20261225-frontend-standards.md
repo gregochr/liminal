@@ -18,3 +18,6 @@ reads the list again. Stop everything says the stop was sent, not that it is sto
 
 Development tools are up to date: jsdom 31.3.0, Vite 8.4.4, @types/react 19.3.4, and the fixes `npm audit`
 offered without breaking changes.
+
+What the app writes to the browser's console about a failure is kept to one line, so that text from the server
+cannot pass for a log line of its own.

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import NotifyProvider from './NotifyProvider.jsx'
 import { useNotify } from './useNotify.js'
 import { httpError } from '../test/renderWithNotify.jsx'
+import { logText } from './describeError.js'
 
 // A stand-in screen: one button per kind of report.
 function Probe({ onReady }) {
@@ -44,7 +45,7 @@ describe('NotifyProvider', () => {
     expect(within(alert).getByText("Couldn't start Sleep")).toBeInTheDocument()
     expect(within(alert).getByText(/isn't responding/i)).toBeInTheDocument()
     expect(within(alert).getByText('The volume will not fade.')).toBeInTheDocument()
-    expect(console.error).toHaveBeenCalledWith("Couldn't start Sleep:", error)
+    expect(console.error).toHaveBeenCalledWith("Couldn't start Sleep:", logText(error))
   })
 
   it('keeps a failed action on screen until it is dismissed', async () => {
@@ -126,7 +127,7 @@ describe('NotifyProvider', () => {
     act(() => notify().actionFailed("Couldn't save", error))
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(console.error).toHaveBeenCalledWith("Couldn't save:", error)
+    expect(console.error).toHaveBeenCalledWith("Couldn't save:", logText(error))
   })
 
   it('lets a background notice give way before an action failure when the screen fills up', () => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { connectLiveUpdates } from '../sse.js';
 import { useNotify } from '../notify/useNotify.js';
+import { logText } from '../notify/describeError.js';
 
 /**
  * The live picture from the server: `state` is the last one received (null before the first), and `down`
@@ -17,7 +18,7 @@ export function useLiveUpdates() {
       setDown(false);
     },
     onDown: (error) => {
-      if (error) console.error('Live updates failed:', error);
+      if (error) console.error('Live updates failed:', logText(error));
       setDown(true);
     },
     onSleepFailed: ({ reason }) => {

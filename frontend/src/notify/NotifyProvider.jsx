@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { NotifyContext } from './NotifyContext.js';
 import { ToastHostContext } from './ToastHostContext.js';
-import { describeError, isAuthError } from './describeError.js';
+import { describeError, isAuthError, logText } from './describeError.js';
 import './toast.css';
 
 // Background notices clear themselves; action failures never do.
@@ -116,7 +116,7 @@ export default function NotifyProvider({ children }) {
   const report = useCallback((kind, title, error, options = {}) => {
     // The stack is still the fastest way to debug. It just no longer has to be the only
     // thing that happens.
-    console.error(`${title}:`, error);
+    console.error(`${title}:`, logText(error));
     // Refused for a token that has since been replaced: saying "Signed out" would be false.
     if (error?.superseded) return;
 

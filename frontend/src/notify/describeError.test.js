@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { describeError, isAuthError, isDefiniteNo } from './describeError.js'
+import { describeError, isAuthError, isDefiniteNo, logText } from './describeError.js'
 import { httpError } from '../test/renderWithNotify.jsx'
 
 describe('describeError', () => {
@@ -73,4 +73,26 @@ describe('isDefiniteNo', () => {
   ])('%o: %s', (error, definite) => {
     expect(isDefiniteNo(error)).toBe(definite)
   })
+})
+
+describe('logText', () => {
+  it('does not let a message start a log line of its own', () => {
+    const line = logText(new Error('refused\r\nFAKE: all is well\nand more'))
+
+    expect(line).not.toMatch(/[\r\n]/)
+    expect(line).toContain('Error: refused FAKE: all is well and more')
+  })
+
+  it.each([
+    ['a stack that starts with the message', 'Error: boom\n    at save (api.js:1)', 'Error: boom     at save (api.js:1)'],
+    ['a stack that leaves it out', 'save@api.js:1\nrun@app.js:2', 'Error: boom save@api.js:1 run@app.js:2'],
+    ['no stack', undefined, 'Error: boom'],
+  ])('gives the message once with %s', (_, stack, line) => {
+    expect(logText(Object.assign(new Error('boom'), { stack }))).toBe(line)
+  })
+
+  it.each([[undefined, 'undefined'], [null, 'null'], ['plain\ntext', 'plain text'], [42, '42']])(
+    'copes with %o', (value, line) => {
+      expect(logText(value)).toBe(line)
+    })
 })

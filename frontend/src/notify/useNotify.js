@@ -23,7 +23,7 @@ import { NotifyContext } from './NotifyContext.js';
  *   onRetry      adds a "Try again" button (loads only; re-tapping the button is the retry
  *                for an action)
  *
- * Both methods also console.error the original error, so DevTools still gets the stack.
+ * Both methods also console.error the error's text and stack, on one line (logText in describeError.js).
  */
 export function useNotify() {
   const notify = useContext(NotifyContext);

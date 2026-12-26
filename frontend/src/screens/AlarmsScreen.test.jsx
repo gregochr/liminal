@@ -27,6 +27,7 @@ function show(alarmList = [], cfg = config()) {
 }
 
 const press = (name) => userEvent.click(screen.getByRole('button', { name }))
+const tapSwitch = () => userEvent.click(screen.getByRole('checkbox'))
 const set = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 const CLOCK_NOTE = /does not ring on the Sunday the clocks go forward/
 
@@ -313,7 +314,7 @@ describe('AlarmsScreen: the list', () => {
     alarmsApi.toggleEnabled.mockRejectedValue(httpError(409))
     show([alarm({ enabled })])
 
-    await userEvent.click(screen.getByRole('checkbox'))
+    await tapSwitch()
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent(title)
@@ -337,7 +338,9 @@ describe('AlarmsScreen: what a failed change leaves true', () => {
       await press(/^Edit alarm at/)
       await press('Delete')
     },
-    toggleEnabled: () => userEvent.click(screen.getByRole('checkbox')),
+    toggleEnabled: async () => {
+      await tapSwitch()
+    },
   }
 
   it.each(Object.keys(changes).flatMap(change => [

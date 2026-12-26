@@ -14,6 +14,7 @@ import { useSessionActions } from './session/useSessionActions.js';
 import { stopGaveUp } from './session/text.js';
 import { useAlarmActions } from './alarms/useAlarmActions.js';
 import { useNotify } from './notify/useNotify.js';
+import { logText } from './notify/describeError.js';
 
 // Signing out waits this long, at most, for the server to forget this device.
 const SIGN_OUT_WAIT_MS = 3000;
@@ -24,7 +25,7 @@ async function forgetAlerts() {
   try {
     await Promise.race([signOutAlerts(), limit]);
   } catch (error) {
-    console.error('Could not turn off alerts at sign-out:', error);
+    console.error('Could not turn off alerts at sign-out:', logText(error));
   } finally {
     clearTimeout(timer);
   }
