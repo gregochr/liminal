@@ -41,8 +41,8 @@
         <!-- Coverage thresholds -->
         <jacoco.line.coverage>0.80</jacoco.line.coverage>
         <jacoco.branch.coverage>0.80</jacoco.branch.coverage>
-        <!-- Per-class floor, frozen at the lowest class measured on 2026-12-15 (SonosPlaybackService: 21.4% lines,
-             0% branches). It stops any class getting worse. The standard is 95% lines / 90% branches per class
+        <!-- Per-class floor, frozen at the lowest class measured on 2026-12-15 (a class of the old Sonos client, since
+             deleted: 21.4% lines, 0% branches). It stops any class getting worse. The standard is 95% lines / 90% branches per class
              and these are ratcheted up towards it, never down. -->
         <jacoco.class.line.coverage>0.21</jacoco.class.line.coverage>
         <jacoco.class.branch.coverage>0.00</jacoco.class.branch.coverage>
@@ -63,11 +63,11 @@
         <sonar.organization>gregochr</sonar.organization>
         <sonar.projectKey>gregochr_liminal</sonar.projectKey>
         <!-- The whole repository is analysed, so the frontend, workflows and Dockerfile are not missed. Left out:
-             only vendored files (local-repo, node_modules), generated files (target, the frontend's dist, coverage
+             only vendored files (node_modules), generated files (target, the frontend's dist, coverage
              and Vite output in static/) and the pact files the tests write. The test trees are analysed as tests:
              they are excluded from the sources only because a file cannot be both. -->
         <sonar.sources>.</sonar.sources>
-        <sonar.exclusions>local-repo/**,pacts/**,target/**,**/node_modules/**,frontend/dist/**,frontend/coverage/**,src/main/resources/static/**,src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.exclusions>
+        <sonar.exclusions>pacts/**,target/**,**/node_modules/**,frontend/dist/**,frontend/coverage/**,src/main/resources/static/**,src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.exclusions>
         <sonar.tests>src/test,frontend/src</sonar.tests>
         <sonar.test.inclusions>src/test/**,frontend/src/**/*.test.js,frontend/src/**/*.test.jsx,frontend/src/test/**</sonar.test.inclusions>
         <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
@@ -889,12 +889,5 @@
             </properties>
         </profile>
     </profiles>
-
-    <repositories>
-        <repository>
-            <id>local-libs</id>
-            <url>file://${project.basedir}/local-repo</url>
-        </repository>
-    </repositories>
 
 </project>

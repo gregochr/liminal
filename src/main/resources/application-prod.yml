@@ -4,9 +4,9 @@ server:
   # users — per-IP throttling would then lock out everyone at once instead of one attacker.
   # "framework" makes Spring honour X-Forwarded-For so getRemoteAddr() is the real client.
   #
-  # Only safe because the app is reachable solely through the tunnel: these headers are
-  # caller-supplied and trustworthy only when something in front overwrites them. If the
-  # container is ever exposed directly, this must be reconsidered.
+  # Safe only for requests that come through the tunnel: these headers are caller-supplied and
+  # trustworthy only when something in front overwrites them. docker-compose.yml also publishes
+  # the app on the host's port 8084, where nothing does (CLAUDE.md, "Known gaps").
   forward-headers-strategy: framework
 
 spring:

@@ -11,10 +11,10 @@ name: Dependabot auto-merge
 # signature of PushService.send(). main was red before anyone looked.
 #
 # So the job now checks branch protection first and skips the merge when it is
-# absent, leaving a comment on the PR instead. Branch protection is unavailable
-# on a private repo on the free plan — the API returns "Upgrade to GitHub Pro" —
-# so on this repo today nothing auto-merges. The moment protection is configured
-# with the CI checks marked required, this starts working with no edit here.
+# absent, with a warning on the run. Protection was unavailable while the
+# repository was private; it is public now, and until the owner configures it
+# nothing auto-merges. The moment protection is configured with the CI checks
+# marked required, this starts working with no edit here.
 #
 # Major-version bumps are deliberately left for manual review regardless: those
 # are the ones that change behavior (see the vite 8 / vite-plugin-pwa peer break
