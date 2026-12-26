@@ -58,6 +58,32 @@ class FadeUnreadableTest extends FadeBench {
     }
 
     @Test
+    void anEndThatIsSaidIsTheOneGoneBy() {
+        Fade fade = following(ramp("command-1", SLEEP_KEY, NOW, END.plusSeconds(60)));
+        int read = reads.states;
+        seconds(630);
+
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.RUNNING);
+        assertThat(reads.states).isEqualTo(read);
+    }
+
+    @Test
+    void withNeitherAnEndNorALengthTheStartSaysNothingOfWhenItEnds() {
+        Fade fade = following(new RampMember("command-1", SLEEP_KEY, "logarithmic", BigDecimal.TEN, BigDecimal.ZERO,
+            null, null, 0, NOW.plusSeconds(100), null, true, "scheduled", 0, null, null));
+        reads.lookup = ended("succeeded", null, null);
+
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.SUCCEEDED);
+    }
+
+    @Test
+    void theIdTheServiceSaysIsNotedOverAnEarlierOne() {
+        following(ramp("command-2", SLEEP_KEY, NOW, END));
+
+        assertThat(session.note(TARGET).commandId()).isEqualTo("command-2");
+    }
+
+    @Test
     void theCommandAlreadyKnownStandsWhenItsIdCannotBeRead() {
         Fade fade = following(ramp(null, SLEEP_KEY, NOW, END));
         assertThat(session.note(TARGET).commandId()).isEqualTo("command-1");
