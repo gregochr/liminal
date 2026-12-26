@@ -242,6 +242,14 @@ class SettlerTest extends SettlerFixture {
     }
 
     @Test
+    void aStopThatArrivesAsTheAnswerIsReadStillWins() {
+        reads.states.add(Optional.of(INSTALLED));
+        reads.onState = stop::stop;
+
+        assertThat(settle(ID, EXPECTED)).isEqualTo(new Settlement.Stopped());
+    }
+
+    @Test
     void aSignalAlreadyStoppedAsksTheServiceNothing() {
         reads.states.add(Optional.of(INSTALLED));
         reads.lookups.add(found("running"));

@@ -98,6 +98,15 @@ class JpaSessionStoreTest {
     }
 
     @Test
+    void addingASleepDisablesNoAlarmWhoseNumberItsOwnerHappensToHave() {
+        Alarm once = alarm(AlarmType.ONE_OFF);
+
+        store.add(record("sleep-1-1", SessionKind.SLEEP, once.getId()));
+
+        assertThat(alarms.findById(once.getId())).get().extracting(Alarm::getEnabled).isEqualTo(true);
+    }
+
+    @Test
     void aOneOffDatedAfterTheFiringIsLeftToRing() {
         Alarm later = alarm(AlarmType.ONE_OFF);
         later.setDate(LocalDate.ofInstant(STARTED, ZoneOffset.UTC).plusDays(1));
