@@ -16,6 +16,8 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.Map;
+import java.util.Arrays;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,17 +73,43 @@ class AlarmServiceTest extends AlarmServiceFixture {
         assertThat(alarms.count()).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"07:30:12", "07:30:00.000000001", "06:59:59.999999"})
+    void aTimeFinerThanAMinuteIsRefusedOnCreateAndOnChange(String time) throws SchedulerException {
+        Alarm fine = weekly();
+        fine.setWakeTime(LocalTime.parse(time));
+
+        assertThat(refusal(fine)).containsOnly(Map.entry("wakeTime", "Choose a time to the minute, without seconds."));
+        assertThat(alarms.count()).isZero();
+
+        long id = service.create(sam, weekly()).getId();
+        assertThatThrownBy(() -> service.update(sam, id, fine)).isInstanceOf(FieldsException.class);
+        assertThat(alarms.findById(id).orElseThrow().getWakeTime()).isEqualTo(LocalTime.of(7, 30));
+        assertThat(scheduled(id)).isEqualTo("0 30 7 ? * MON,FRI");
+    }
+
     @Test
-    void aTimeIsKeptToTheMinuteAndTheScheduleIsMarkedWithWhatIsKept() throws SchedulerException {
-        Alarm wanted = weekly();
-        wanted.setWakeTime(LocalTime.of(7, 30, 12, 345_678_912));
+    void theScheduleIsMarkedWithTheTimeThatIsKept() throws SchedulerException {
+        long id = service.create(sam, weekly()).getId();
 
-        long id = service.create(sam, wanted).getId();
-
-        Alarm kept = alarms.findById(id).orElseThrow();
-        assertThat(kept.getWakeTime()).isEqualTo(LocalTime.of(7, 30));
         assertThat(quartz.getJobDetail(JobKey.jobKey("alarm-" + id, "alarms")).getJobDataMap()
             .getString("fingerprint")).contains("|07:30|");
+    }
+
+    @Test
+    void aDayThatIsEmptyIsRefusedWhateverElseIsThere() {
+        Alarm only = weekly();
+        only.setDays(Arrays.asList((DayOfWeek) null));
+        Alarm among = weekly();
+        among.setDays(Arrays.asList(DayOfWeek.MONDAY, null, DayOfWeek.FRIDAY));
+        Alarm once = oneOff(LocalDate.of(2026, 3, 3), LocalTime.of(7, 0));
+        once.setDays(Arrays.asList((DayOfWeek) null));
+
+        for (Alarm wanted : List.of(only, among, once)) {
+            assertThat(refusal(wanted))
+                .containsOnly(Map.entry("days", "One of the days is empty. Choose the days again."));
+        }
+        assertThat(alarms.count()).isZero();
     }
 
     @Test

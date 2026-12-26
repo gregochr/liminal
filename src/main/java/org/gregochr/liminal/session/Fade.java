@@ -277,8 +277,8 @@ final class Fade {
         reported = now;
         commandId = ramp.commandId();
         forgottenSince = null;
-        RampRequest asSeen = asSeen(ramp);
-        session.note(target.name(), note -> note.posted(asSeen, ramp.commandId(),
+        // One whose length cannot be read is not kept over what is: nothing could be posted or reckoned from it.
+        session.note(target.name(), note -> note.posted(timed(ramp) ? asSeen(ramp) : note.ramp(), ramp.commandId(),
             target.followed().get().epoch()));
         if (ramp.failures() >= TELL_AFTER && !struggling) {
             struggling = true;
@@ -369,6 +369,10 @@ final class Fade {
         return true;
     }
 
+    private static boolean timed(RampMember ramp) {
+        return ramp.durationMs() > 0;
+    }
+
     private static RampRequest asSeen(RampMember ramp) {
         return new RampRequest(ramp.rampKey(), ramp.curve(), ramp.from(), ramp.to(), ramp.mirekFrom(),
             ramp.mirekTo(), ramp.durationMs(), ramp.startAt(), ramp.thenOff());
@@ -380,7 +384,7 @@ final class Fade {
      * start needs, it goes from the level there is now, for the time left, or not at all once there is none.
      */
     private Optional<RampRequest> standing() {
-        RampRequest kept = member != null ? asSeen(member) : session.note(target.name()).ramp();
+        RampRequest kept = member != null && timed(member) ? asSeen(member) : session.note(target.name()).ramp();
         // A start in the past needs where it started from.
         if (kept != null && (kept.from() != null || kept.startAt() == null)) {
             return Optional.of(kept);

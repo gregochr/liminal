@@ -2,6 +2,8 @@ package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.RampRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -12,6 +14,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** What is kept of a fade reads back as it was written. */
 class NoteTest {
+
+    private static final Instant START = Instant.parse("2026-12-14T07:00:00Z");
 
     @Test
     void aFadeIsReadBackAsItWasKept() {
@@ -39,5 +43,23 @@ class NoteTest {
     void aLineThatCannotBeReadIsPassedOverAndTheRestAreKept() {
         assertThat(Note.read("sonos:lounge;not-a-number;;;\nsonos:bed1;12;9;;"))
             .containsOnly(Map.entry("sonos:bed1", new Note(12, 9, null, null, null)));
+    }
+
+    private static Note fading(long durationMs) {
+        return new Note(null, null, new RampRequest("wake-1-1", "wake", new BigDecimal("10"), new BigDecimal("40"),
+            null, null, durationMs, START, false), null, null);
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0, -5})
+    void aRampWithNoLengthIsWhereItBeganBeforeItsStartAndOverFromThenOn(long durationMs) {
+        Note note = fading(durationMs);
+
+        assertThat(note.reached(START.minusSeconds(1))).isEqualTo(10);
+        assertThat(note.ranOut(START.minusSeconds(1))).isFalse();
+        assertThat(note.reached(START)).isNull();
+        assertThat(note.ranOut(START)).isTrue();
+        assertThat(note.reached(START.plusSeconds(1))).isNull();
+        assertThat(note.ranOut(START.plusSeconds(1))).isTrue();
     }
 }

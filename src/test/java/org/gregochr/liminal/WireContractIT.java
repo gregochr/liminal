@@ -152,7 +152,7 @@ class WireContractIT {
                 TIMED + "\"startVolume\":\"5\",\"targetVolume\":30.9,\"rampDurationMinutes\":\"10\"}",
                 "{\"alarmType\":1,\"date\":\"2099-03-01\",\"wakeTime\":\"07:00\"," + VOLUMES + "}",
                 "{\"alarmType\":\"ONE_OFF\",\"date\":[2099,3,1],\"wakeTime\":[7,0]," + VOLUMES + "}",
-                "{\"alarmType\":\"ONE_OFF\",\"date\":\"2099-03-01T00:00:00Z\",\"wakeTime\":\"07:00:00.5\","
+                "{\"alarmType\":\"ONE_OFF\",\"date\":\"2099-03-01T00:00:00Z\",\"wakeTime\":\"07:00:00\","
                     + VOLUMES + "}")) {
             answers(call("POST", "/api/alarms", body), 201, once);
         }
@@ -179,6 +179,9 @@ class WireContractIT {
                 "", "null", "[]", "nonsense")) {
             answers(call("POST", "/api/alarms", body), 400, UNREADABLE);
         }
+        refusedForFields(call("POST", "/api/alarms",
+            "{\"alarmType\":\"ONE_OFF\",\"date\":\"2099-03-01\",\"wakeTime\":\"07:00:00.5\"," + VOLUMES + "}"),
+            "Please check what you entered.", "{\"wakeTime\":\"Choose a time to the minute, without seconds.\"}");
         refusedForFields(call("POST", "/api/alarms",
             "{\"alarmType\":\"ONE_OFF\",\"date\":\"\",\"wakeTime\":\"07:00\"," + VOLUMES + "}"),
             "Please check what you entered.", "{\"date\":\"Choose a date.\"}");

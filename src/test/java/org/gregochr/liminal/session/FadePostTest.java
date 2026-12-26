@@ -8,6 +8,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import org.gregochr.liminal.homecontrol.ResourceState;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -160,5 +162,35 @@ class FadePostTest extends FadeBench {
         fade().tick(() -> true);
 
         assertThat(posted).singleElement().extracting(RampRequest::durationMs).isEqualTo(duration);
+    }
+
+    private static ResourceState untimed() {
+        return new ResourceState(room("PLAYING", "radio_one", 20, List.of("lounge")), null,
+            member(SLEEP_KEY, NOW, 0, 0));
+    }
+
+    @Test
+    void aRunningFadeWhoseLengthCannotBeReadIsNotKeptOverTheOnePosted() {
+        Fade fade = fade();
+        fade.tick(() -> true);
+        followed.put(LOUNGE, untimed());
+
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.RUNNING);
+        assertThat(session.note(TARGET).ramp().durationMs()).isEqualTo(600_000);
+    }
+
+    @Test
+    void aFadeLostAfterItsLengthCouldNotBeReadIsPostedAgainWithALength() {
+        Fade fade = fade();
+        fade.tick(() -> true);
+        followed.put(LOUNGE, untimed());
+        fade.tick(() -> true);
+        followed.put(LOUNGE, at(room("PLAYING", "radio_one", 20, List.of("lounge"))));
+        epoch = "epoch-2";
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.PENDING);
+        posted.clear();
+
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.RUNNING);
+        assertThat(posted).singleElement().extracting(RampRequest::durationMs).isEqualTo(600_000L);
     }
 }

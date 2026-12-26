@@ -66,6 +66,10 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
         if (ramp == null || ramp.from() == null || ramp.startAt() == null || ranOut(now)) {
             return null;
         }
+        // A ramp with no length is only still to run before its start, where it is as it began.
+        if (ramp.durationMs() <= 0) {
+            return ramp.from().intValue();
+        }
         long gone = Math.max(0, Duration.between(ramp.startAt(), now).toMillis());
         return ramp.from().add(ramp.to().subtract(ramp.from()).multiply(BigDecimal.valueOf(gone))
             .divide(BigDecimal.valueOf(ramp.durationMs()), 0, RoundingMode.HALF_UP)).intValue();
