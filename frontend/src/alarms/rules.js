@@ -1,13 +1,14 @@
-/** Why the form would be refused, by field, as the server names them. Empty when it can be sent. */
-export function alarmProblems({ type, days, date, time }, now = new Date()) {
+/**
+ * What is missing from the form, by field, as the server names them. Empty when it can be sent. Whether a
+ * one-off's time has passed is left to the server: it rings by the server's clock and time zone, not this device's.
+ */
+export function alarmProblems({ type, days, date, time }) {
   const problems = {};
   if (!time) problems.wakeTime = 'Choose a time.';
   if (type === 'RECURRING') {
     if (!days.length) problems.days = 'Choose at least one day.';
   } else if (!date) {
     problems.date = 'Choose a date.';
-  } else if (time && new Date(`${date}T${time}`) <= now) {
-    problems.date = 'That time has already passed.';
   }
   return problems;
 }

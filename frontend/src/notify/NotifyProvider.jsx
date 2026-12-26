@@ -2,7 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { NotifyContext } from './NotifyContext.js';
 import { ToastHostContext } from './ToastHostContext.js';
-import { describeError, isAuthError } from './describeError.js';
+import { describeError, isAuthError, logText } from './describeError.js';
 import './toast.css';
 
 // Background notices clear themselves; action failures never do.
@@ -18,11 +18,8 @@ const timeFormat = { hour: '2-digit', minute: '2-digit', hour12: true };
 function trim(items) {
   const next = [...items];
   while (next.length > MAX_VISIBLE) {
-    let victim = next.length - 1;
-    for (let i = next.length - 1; i >= 0; i--) {
-      if (next[i].kind === 'background') { victim = i; break; }
-    }
-    next.splice(victim, 1);
+    // The oldest is last. With no background notice this is -1, which splice also reads as the last.
+    next.splice(next.findLastIndex(item => item.kind === 'background'), 1);
   }
   return next;
 }
@@ -67,10 +64,9 @@ function ActionToast({ item, onDismiss }) {
 
 function NoticeRow({ item, onDismiss }) {
   useEffect(() => {
-    if (item.persist) return undefined;
     const timer = setTimeout(() => onDismiss(item.id), BACKGROUND_MS);
     return () => clearTimeout(timer);
-  }, [item.persist, item.id, onDismiss]);
+  }, [item.id, onDismiss]);
 
   // Detail and consequence share a line here, so each must read as its own sentence.
   const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -96,7 +92,7 @@ function NoticeRow({ item, onDismiss }) {
 // something the user did not ask for and cannot act on.
 function NoticeCard({ items, onDismiss }) {
   return (
-    <div className="toast toast-background" role="status">
+    <div className="toast toast-background">
       <div className="toast-icon" aria-hidden="true">i</div>
       <div className="toast-body">
         {items.map(item => (
@@ -120,7 +116,9 @@ export default function NotifyProvider({ children }) {
   const report = useCallback((kind, title, error, options = {}) => {
     // The stack is still the fastest way to debug. It just no longer has to be the only
     // thing that happens.
-    console.error(`${title}:`, error);
+    console.error(`${title}:`, logText(error));
+    // Refused for a token that has since been replaced: saying "Signed out" would be false.
+    if (error?.superseded) return;
 
     // A 401 bounces the app to the login screen. Three requests in flight means three
     // 401s; one "signed out" explains the bounce better than three "couldn't ..."s.
@@ -140,7 +138,6 @@ export default function NotifyProvider({ children }) {
           detail: options.detail ?? describeError(error),
           consequence: options.consequence,
           onRetry: options.onRetry,
-          persist: options.persist,
         };
 
     setItems(prev => {
@@ -149,26 +146,22 @@ export default function NotifyProvider({ children }) {
     });
   }, []);
 
-  // For a failure that has fixed itself: a warning that outlives its cause is its own lie.
-  const clear = useCallback((key) => {
-    setItems(prev => prev.filter(i => i.key !== key));
-  }, []);
-
   const notify = useMemo(() => ({
     actionFailed: (title, error, options) => report('action', title, error, options),
     backgroundFailed: (title, error, options) => report('background', title, error, options),
-    clear,
-  }), [report, clear]);
+  }), [report]);
 
+  const notices = items.filter(i => i.kind === 'background');
   const region = (
-    <div className="toast-region" role="region" aria-label="Notifications">
+    <section className="toast-region" aria-label="Notifications">
       {items.filter(i => i.kind === 'action').map(item => (
         <ActionToast key={item.id} item={item} onDismiss={dismiss} />
       ))}
-      {items.some(i => i.kind === 'background') && (
-        <NoticeCard items={items.filter(i => i.kind === 'background')} onDismiss={dismiss} />
-      )}
-    </div>
+      {/* Always there, so that a notice added to it later is announced. */}
+      <div className="toast-polite" aria-live="polite">
+        {notices.length > 0 && <NoticeCard items={notices} onDismiss={dismiss} />}
+      </div>
+    </section>
   );
 
   return (

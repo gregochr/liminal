@@ -20,7 +20,8 @@ link"). The reference is home-control's `CLAUDE.md` ("Engineering standards"), `
 "Testing & CI") and a PR ratchets the gate up; a gate is raised, never lowered.
 
 Target gates: Checkstyle, SpotBugs with FindSecBugs, ArchUnit layering and cycle rules, Maven
-dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage threshold 85%;
+dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage per file 95% statements, functions and lines and
+90% branches;
 PIT on every PR with a threshold; SonarCloud quality gate on new code; CodeQL, OWASP
 Dependency-Check, Dependabot; linting for workflows, Dockerfiles, YAML and shell. `./mvnw clean
 verify` runs locally what CI's backend job runs.
@@ -264,7 +265,8 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 
 ### Alarms (clock icon)
 - Alarms grouped by day of week, with the wake favourite, volumes, ramp and recurrence
-- Add and edit form; refuses a past one-off and a repeating alarm without days, and shows the server's field errors
+- Add and edit form; refuses a repeating alarm without days and shows the server's field errors, among them the server's
+  refusal of a past one-off (the device's clock is not asked)
 - Notes a room's volume cap below the target, and the 01:00 to 01:59 Sunday clock-change limit
 
 ### Settings (cog icon)
@@ -356,9 +358,10 @@ every class meets the standard yet: see `target/site/jacoco/jacoco.csv` after `.
 
 ### Frontend coverage
 
-`npm run test:coverage` (Vitest, v8 provider, every file under `frontend/src`) runs in CI's frontend
-job and fails below the thresholds in `frontend/vitest.config.js`, which every file must meet on its own: statements 85,
-branches 90, functions 85, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
+`npm run test:coverage` (Vitest, v8 provider; every file under `frontend/src`, `frontend/public`'s scripts and
+`pwa.config.js`) runs in CI's frontend
+job and fails below the thresholds in `frontend/vitest.config.js`, which every file must meet on its own: statements 95,
+branches 90, functions 95, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
 One run a scope, so that no score can hide another's. The session engine is cut into parts because one run outlasts the
@@ -380,7 +383,7 @@ Expand to controllers once service coverage is solid.
 
 | Workflow | When | What it gates |
 |---|---|---|
-| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope, behind a job that warms their Maven cache; SonarCloud scan and quality gate, with both coverage reports |
+| `ci.yml` | PR + push | Backend `mvn verify` (JDK 25); frontend `npm ci` → lint → tests with coverage → runtime audit → build; Docker image build; Lint (actionlint, hadolint, yamllint, ShellCheck); PIT on PRs, one job a scope; SonarCloud scan and quality gate, with both coverage reports. A job warms the Maven cache the PIT and SonarCloud jobs restore |
 | `codeql.yml` | PR + push + weekly | Java and JavaScript, `security-and-quality` suite |
 | `security-scan.yml` | weekly, and on PRs that change it, `pom.xml` or the npm manifests | OWASP Dependency-Check (CVSS ≥ 7) + npm audit |
 | `pitest.yml` | weekly | Mutation testing |

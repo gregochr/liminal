@@ -1,6 +1,7 @@
 package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.Contained;
+import org.gregochr.liminal.homecontrol.StopSignal;
 import org.gregochr.liminal.model.SavedSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -22,6 +24,7 @@ final class SavedSessions {
     private static final Logger LOG = LoggerFactory.getLogger(SavedSessions.class);
 
     private final SessionContext context;
+    private final StopSignal retrying = new StopSignal();
 
     /** The read that is out, if any: there is never a second. */
     private StoreRead<List<SavedSession>> reading;
@@ -40,12 +43,36 @@ final class SavedSessions {
     }
 
     /**
+     * Takes up what was saved, and where that cannot be done now, tries again on a thread of its own, until it is done
+     * or the engine is closed.
+     */
+    void takeUp(Consumer<SavedSession> adopt, Runnable allRead, BooleanSupplier closed) {
+        if (!takeUpOnce(adopt, allRead)) {
+            context.ports().spawner().spawn("resume", () -> {
+                do {
+                    try {
+                        context.ports().pause().await(retrying, Fade.RETRY);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                } while (!closed.getAsBoolean() && !takeUpOnce(adopt, allRead));
+            });
+        }
+    }
+
+    /** Ends the wait before another try: the engine is closed. */
+    void stopRetrying() {
+        retrying.stop();
+    }
+
+    /**
      * Hands over every saved session that may still matter, the newest first: a room two of them name is the later
      * one's. Then says they are all in, and clears out the old ones.
      *
      * @return false if they could not be read, or have not been yet, which is tried again
      */
-    boolean takeUp(Consumer<SavedSession> adopt, Runnable allRead) {
+    private boolean takeUpOnce(Consumer<SavedSession> adopt, Runnable allRead) {
         if (reading == null) {
             reading = StoreRead.start(context.ports().spawner(), "saved sessions", () -> context.store()
                 .openOrEndedSince(context.ports().now().minus(Registry.STILL_STOPPABLE)), LOG,

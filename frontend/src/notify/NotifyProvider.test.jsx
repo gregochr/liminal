@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import NotifyProvider from './NotifyProvider.jsx'
 import { useNotify } from './useNotify.js'
 import { httpError } from '../test/renderWithNotify.jsx'
+import { logText } from './describeError.js'
 
 // A stand-in screen: one button per kind of report.
 function Probe({ onReady }) {
@@ -21,6 +22,9 @@ function mount() {
   )
   return () => notify
 }
+
+// Background failures share one card.
+const cards = () => [...document.querySelectorAll('[aria-live="polite"] .toast-background')]
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -41,7 +45,7 @@ describe('NotifyProvider', () => {
     expect(within(alert).getByText("Couldn't start Sleep")).toBeInTheDocument()
     expect(within(alert).getByText(/isn't responding/i)).toBeInTheDocument()
     expect(within(alert).getByText('The volume will not fade.')).toBeInTheDocument()
-    expect(console.error).toHaveBeenCalledWith("Couldn't start Sleep:", error)
+    expect(console.error).toHaveBeenCalledWith("Couldn't start Sleep:", logText(error))
   })
 
   it('keeps a failed action on screen until it is dismissed', async () => {
@@ -64,10 +68,10 @@ describe('NotifyProvider', () => {
     act(() => notify().backgroundFailed("Couldn't load your speakers", httpError(500)))
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent("Couldn't load your speakers")
+    expect(cards()[0]).toHaveTextContent("Couldn't load your speakers")
 
     act(() => { vi.advanceTimersByTime(11000) })
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(cards()).toHaveLength(0)
   })
 
   it('puts several background failures in one card rather than one each', () => {
@@ -78,20 +82,19 @@ describe('NotifyProvider', () => {
       notify().backgroundFailed("Couldn't load your Hue rooms", httpError(502))
     })
 
-    const cards = screen.getAllByRole('status')
-    expect(cards).toHaveLength(1)
-    expect(cards[0]).toHaveTextContent("Couldn't load your speakers")
-    expect(cards[0]).toHaveTextContent("Couldn't load your Sonos households")
-    expect(cards[0]).toHaveTextContent("Couldn't load your Hue rooms")
+    expect(cards()).toHaveLength(1)
+    expect(cards()[0]).toHaveTextContent("Couldn't load your speakers")
+    expect(cards()[0]).toHaveTextContent("Couldn't load your Sonos households")
+    expect(cards()[0]).toHaveTextContent("Couldn't load your Hue rooms")
   })
 
-  it('can keep a background failure up when it matters', () => {
-    vi.useFakeTimers()
+  it('takes a quiet notice down when it is dismissed', async () => {
     const notify = mount()
-    act(() => notify().backgroundFailed('Live updates are off', new Error('x'), { persist: true }))
+    act(() => notify().backgroundFailed("Couldn't load your speakers", httpError(502)))
 
-    act(() => { vi.advanceTimersByTime(60000) })
-    expect(screen.getByRole('status')).toHaveTextContent('Live updates are off')
+    await userEvent.click(screen.getByRole('button', { name: "Dismiss: Couldn't load your speakers" }))
+
+    expect(cards()).toHaveLength(0)
   })
 
   it('replaces a repeat of the same failure instead of stacking copies', () => {
@@ -117,6 +120,16 @@ describe('NotifyProvider', () => {
     expect(alerts[0]).toHaveTextContent('Signed out')
   })
 
+  it('logs a refusal of a replaced token, and shows nothing', () => {
+    const notify = mount()
+    const error = Object.assign(new Error('Unauthorized'), { superseded: true })
+
+    act(() => notify().actionFailed("Couldn't save", error))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(console.error).toHaveBeenCalledWith("Couldn't save:", logText(error))
+  })
+
   it('lets a background notice give way before an action failure when the screen fills up', () => {
     const notify = mount()
     act(() => {
@@ -128,7 +141,7 @@ describe('NotifyProvider', () => {
     })
 
     expect(screen.getAllByRole('alert')).toHaveLength(4)
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(cards()).toHaveLength(0)
   })
 
   it('offers "Try again" for a load and runs it', async () => {
@@ -142,14 +155,16 @@ describe('NotifyProvider', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('takes a warning down by key once its cause has gone', () => {
+  // A live region added together with its text is often not announced.
+  it('has its polite region in place before any notice, and puts notices inside it', () => {
     const notify = mount()
-    act(() => notify().backgroundFailed('Live updates are off', new Error('x'), { key: 'sse-ticket', persist: true }))
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    const region = screen.getByRole('region', { name: 'Notifications' })
+    const polite = region.querySelector('[aria-live="polite"]')
+    expect(polite).toBeEmptyDOMElement()
 
-    act(() => notify().clear('sse-ticket'))
+    act(() => notify().backgroundFailed("Couldn't load your speakers", httpError(500)))
 
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(polite).toHaveTextContent("Couldn't load your speakers")
   })
 
   it('refuses to be used without a provider, rather than silently dropping errors', () => {

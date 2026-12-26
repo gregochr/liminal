@@ -14,6 +14,7 @@ import { useSessionActions } from './session/useSessionActions.js';
 import { stopGaveUp } from './session/text.js';
 import { useAlarmActions } from './alarms/useAlarmActions.js';
 import { useNotify } from './notify/useNotify.js';
+import { logText } from './notify/describeError.js';
 
 // Signing out waits this long, at most, for the server to forget this device.
 const SIGN_OUT_WAIT_MS = 3000;
@@ -24,7 +25,7 @@ async function forgetAlerts() {
   try {
     await Promise.race([signOutAlerts(), limit]);
   } catch (error) {
-    console.error('Could not turn off alerts at sign-out:', error);
+    console.error('Could not turn off alerts at sign-out:', logText(error));
   } finally {
     clearTimeout(timer);
   }
@@ -34,11 +35,6 @@ async function forgetAlerts() {
 function withAlarm(list, saved) {
   if (!saved?.id) return list;
   return list.some(a => a.id === saved.id) ? list.map(a => (a.id === saved.id ? saved : a)) : [...list, saved];
-}
-
-// Changes when an alarm starts or stops ringing, moves on, or is snoozed.
-function alarmKey({ wakes, snoozes }) {
-  return [...wakes.map(w => `${w.alarmId}:${w.phase}`), ...snoozes.map(s => `${s.alarmId}:snoozed`)].sort((a, b) => a.localeCompare(b)).join(',');
 }
 
 // Everything behind the sign-in. It is unmounted on sign-out, which closes the event stream and forgets
@@ -105,18 +101,22 @@ function SignedIn({ onLogout }) {
     return () => { cancelled = true; };
   }, [loadAttempt, notify, retryLoad, stamp]);
 
-  // The list is read again after a change, and when what the state says of an alarm changes: the server switches
-  // off a one-off that has rung. It may do so late, with nothing in the state to show it, so the list is also read
-  // when the alarms are opened and when the page comes back into view. The key is null until the first state.
-  const wakeKey = live.state ? alarmKey(live.state) : null;
+  // The list is read again after a change made here, and when the server's mark of the stored alarms changes,
+  // whoever changed them. No mark means the server has not read them, not that they changed.
+  const sentMark = live.state?.alarms ?? null;
+  const [alarmsMark, setAlarmsMark] = useState(null);
+  if (sentMark !== null && sentMark !== alarmsMark) setAlarmsMark(sentMark);
   const [listVersion, setListVersion] = useState(0);
   const refreshAlarms = useCallback(() => setListVersion(n => n + 1), []);
   const alarmActions = useAlarmActions(({ saved, removed }) => {
     alarmChanges.current += 1;
     setAlarmList(list => (removed ? list.filter(a => a.id !== removed) : withAlarm(list, saved)));
     refreshAlarms();
-  });
+    // A failure that leaves the list in doubt only reads it again: nothing was confirmed to count.
+  }, refreshAlarms);
 
+  // A read that fails is not tried again until the next change, which may be days away. So the list is also read
+  // when the alarms are opened, and when the page comes back into view.
   const showScreen = (next) => {
     setScreen(next);
     if (next === 'alarms') refreshAlarms();
@@ -131,7 +131,7 @@ function SignedIn({ onLogout }) {
   }, [refreshAlarms]);
 
   useEffect(() => {
-    if (loading || (wakeKey === null && listVersion === 0)) return undefined;
+    if (loading || (alarmsMark === null && listVersion === 0)) return undefined;
     // A later read wins, whatever order the answers come in.
     let superseded = false;
     alarmsApi.list().then(
@@ -148,7 +148,7 @@ function SignedIn({ onLogout }) {
       },
     );
     return () => { superseded = true; };
-  }, [loading, wakeKey, listVersion, notify]);
+  }, [loading, alarmsMark, listVersion, notify]);
 
   if (loading) {
     return (
@@ -156,6 +156,7 @@ function SignedIn({ onLogout }) {
         <div className="app-name">Liminal</div>
         <div className="app-tagline">sleep transitions</div>
         <div className="spinner" />
+        <output className="sr-only">Loading</output>
       </div>
     );
   }

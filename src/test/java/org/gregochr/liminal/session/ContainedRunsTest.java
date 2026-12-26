@@ -328,6 +328,7 @@ class ContainedRunsTest extends EngineFixture {
         refuse(" stop ");
 
         stopThatGivesUp();
+        assertThat(bodies).singleElement().asString().contains("could not stop the music");
 
         refuseNothing();
         aLaterPressPauses();
@@ -345,6 +346,18 @@ class ContainedRunsTest extends EngineFixture {
 
         sonos.room("lounge").online = true;
         aLaterPressPauses();
+    }
+
+    @Test
+    void aStopOfLightsWithNoThreadNamesTheLights() {
+        startSleep(sleep(List.of(), List.of(LAMPS)));
+        minutes(1);
+        refuse(" stop ");
+
+        engine.stopSleep(USER);
+        seconds(10);
+
+        assertThat(bodies).singleElement().asString().contains("could not stop the lights in lamps");
     }
 
     @Test

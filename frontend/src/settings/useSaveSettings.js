@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { config as configApi } from '../api.js';
 import { useNotify } from '../notify/useNotify.js';
+import { isDefiniteNo } from '../notify/describeError.js';
 
 /**
  * Changes are held as a draft of the whole configuration until saved, so that switching a service on and
@@ -45,7 +46,9 @@ export function useSaveSettings({ config, draft, setDraft, onSaved }) {
     } catch (error) {
       setFields(error.fields ?? {});
       notify.actionFailed("Couldn't save your settings", error, {
-        consequence: 'Nothing was saved. Alarms and Sleep keep using the previous settings.',
+        consequence: isDefiniteNo(error)
+          ? 'Nothing was saved. Alarms and Sleep keep using the previous settings.'
+          : 'It is not known whether they were saved. Save them again to be sure.',
       });
     } finally {
       inFlight.current = false;

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useState } from 'react'
-import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { act, render, renderHook, screen, waitFor, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import SettingsScreen from './SettingsScreen.jsx'
 import NotifyProvider from '../notify/NotifyProvider.jsx'
@@ -328,6 +328,36 @@ describe('SettingsScreen: saving', () => {
     expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('35')
   })
 
+  it.each([
+    ['a lost answer', new TypeError('Failed to fetch'), 'It is not known whether they were saved. Save them again to be sure.'],
+    ['an answer from a proxy', httpError(502), 'It is not known whether they were saved. Save them again to be sure.'],
+    ['a refusal', httpError(409), 'Nothing was saved.'],
+  ])('claims only what %s shows', async (_, problem, consequence) => {
+    configApi.update.mockRejectedValue(problem)
+    await show()
+    fireEvent.change(screen.getByLabelText(/Fade Duration/), { target: { value: '80' } })
+
+    await press('Save settings')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(consequence)
+    expect(screen.getByLabelText(/Fade Duration/)).toHaveValue('80')
+  })
+
+  it('sends one save at a time, even when asked twice before the screen has caught up', async () => {
+    configApi.update.mockReturnValue(new Promise(() => {}))
+    const view = renderHook(
+      () => useSaveSettings({ config: config(), draft: config(), setDraft: () => {}, onSaved }),
+      { wrapper: NotifyProvider },
+    )
+
+    act(() => {
+      view.result.current.save()
+      view.result.current.save()
+    })
+
+    expect(configApi.update).toHaveBeenCalledTimes(1)
+  })
+
   it('keeps a change made while the save was on its way', async () => {
     let answer
     configApi.update.mockReturnValue(new Promise(resolve => { answer = resolve }))
@@ -349,6 +379,53 @@ describe('SettingsScreen: saving', () => {
     expect(screen.queryByRole('button', { name: /Speaker Rooms/ })).not.toBeInTheDocument()
     await press('Load settings again')
     expect(onReload).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([['ok', 'connected'], ['error', 'not reachable']])('says %s in words, not only in colour', async (result, words) => {
+    health.check.mockResolvedValue(result)
+    await show()
+
+    expect(await screen.findByRole('button', { name: `Health Check (chris): ${words}` })).toBeInTheDocument()
+  })
+
+  it('says not reachable when the server is not there', async () => {
+    health.check.mockRejectedValue(new TypeError('Failed to fetch'))
+    await show()
+
+    expect(await screen.findByRole('button', { name: 'Health Check (chris): not reachable' })).toBeInTheDocument()
+  })
+
+  it('says in words that it is checking', async () => {
+    health.check.mockReturnValue(new Promise(() => {}))
+    await show()
+
+    expect(screen.getByRole('button', { name: 'Health Check (chris): checking' })).toBeInTheDocument()
+  })
+
+  it('moves focus to the chosen rooms when the button pressed goes', async () => {
+    await show()
+    await open('Speaker Rooms')
+    await tick('Kitchen')
+    const list = () => screen.getByRole('list', { name: /Chosen rooms/ })
+
+    screen.getByRole('button', { name: 'Move Kitchen up' }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(list()).toHaveFocus()
+
+    screen.getByRole('button', { name: 'Remove Kitchen' }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(list()).toHaveFocus()
+  })
+
+  it('leaves focus on an Up button that stays', async () => {
+    await show(config({ sonosRooms: [{ key: 'bedroom', name: 'Bedroom' }, { key: 'kitchen', name: 'Kitchen' }, { key: 'hall', name: 'Hall' }] }))
+    await open('Speaker Rooms')
+    const up = screen.getByRole('button', { name: 'Move Hall up' })
+
+    up.focus()
+    await userEvent.keyboard('{Enter}')
+
+    expect(up).toHaveFocus()
   })
 
   it('checks health again on request, and signs out', async () => {
@@ -532,7 +609,7 @@ describe('SettingsScreen: a config with parts missing', () => {
     let answer
     health.check.mockReturnValue(new Promise(resolve => { answer = resolve }))
     const view = renderWithNotify(<Harness cfg={null} currentUser={undefined} />)
-    expect(screen.getByRole('button', { name: 'Health Check' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Health Check: checking' })).toBeInTheDocument()
     view.unmount()
 
     await act(async () => answer('ok'))

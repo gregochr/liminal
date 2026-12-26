@@ -140,12 +140,12 @@ jobs:
           echo "The suite was skipped deliberately — see the 'Detect docs-only change' job."
           echo "This check reports success so branch protection is satisfied."
 
-  # ── Maven cache for the PIT jobs ────────────────────────────────────────────
-  # One job downloads what the mutation jobs need and saves it; they only restore it. See the action for why.
+  # ── Maven cache for the PIT and SonarCloud jobs ────────────────────────────────────────────
+  # One job downloads what the mutation and SonarCloud jobs need and saves it; they only restore it. See the action
+  # for why.
   deps:
     needs: changes
     name: Maven dependencies (warm cache)
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -385,7 +385,8 @@ jobs:
   # analysed. It always reports: if a job it needs did not succeed it fails, rather than being skipped, which
   # branch protection would read as success.
   sonar:
-    needs: [changes, backend, frontend]
+    # Not in the required-jobs check below: without the warm cache the job downloads for itself.
+    needs: [changes, backend, frontend, deps]
     if: ${{ !cancelled() }}
     name: SonarCloud — scan & quality gate
     runs-on: ubuntu-latest
@@ -421,7 +422,17 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
-          cache: maven
+
+      # Read-only, and the warm job's cache rather than setup-java's: that one is saved by whichever job misses first,
+      # which may not have had the test dependencies (Maven Central then answered this job HTTP 429 on 2026-12-25).
+      - name: Restore the Maven cache
+        if: env.DOCS_ONLY != 'true' && needs.deps.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: ${{ needs.deps.outputs.key }}
 
       - name: Download the JaCoCo report
         if: env.DOCS_ONLY != 'true'
