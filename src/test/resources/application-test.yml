@@ -8,6 +8,12 @@
 # is "Quartz persists and the schema step does not wipe it", which is dialect-independent, and
 # an in-memory database keeps the check fast. A Postgres Testcontainers IT is worth adding
 # when something dialect-specific needs covering.
+# The tests call the app on 127.0.0.1, so it listens there and nowhere else. Left on every address with port 0,
+# macOS can give it a port that another socket already holds on 127.0.0.1 (a fake, or any program on the
+# machine), and that socket then answers the test's calls in the app's place.
+server:
+  address: 127.0.0.1
+
 spring:
   datasource:
     url: jdbc:h2:mem:liminal-it;DB_CLOSE_DELAY=-1

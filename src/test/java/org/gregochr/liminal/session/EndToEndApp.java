@@ -32,11 +32,15 @@ final class EndToEndApp {
     }
 
     void start() {
+        start(0);
+    }
+
+    void start(int port) {
         context = new SpringApplicationBuilder(LiminalApplication.class)
             .profiles("test")
             .initializers(started -> EndToEndStandIns.register((GenericApplicationContext) started, clock, ports,
                 () -> databaseDown))
-            .run("--server.port=0", "--liminal.timezone=UTC", "--spring.jpa.hibernate.ddl-auto=update",
+            .run("--server.port=" + port, "--liminal.timezone=UTC", "--spring.jpa.hibernate.ddl-auto=update",
                 "--spring.datasource.url=jdbc:h2:mem:" + database + ";DB_CLOSE_DELAY=-1",
                 "--spring.quartz.scheduler-name=" + database,
                 "--home-control.sonos-url=" + sonosUrl, "--home-control.hue-url=" + hueUrl);
