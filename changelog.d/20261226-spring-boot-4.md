@@ -4,3 +4,4 @@ liminal now runs on Spring Boot 4.2.1 (Spring Framework 7, Spring Security 7, Hi
 as before apart from these: a signed-in CORS preflight is answered 200 with no CORS headers where it was 403; an RFC 7239
 `Forwarded` header is no longer heeded; server-sent events have a space after `data:`; and `config_rooms.position` and
 `config_hue_groups.position` gain a `>= 0` check.
+The development database console at `/h2-console` is removed, so no page may now be framed (`X-Frame-Options: DENY`).

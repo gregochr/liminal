@@ -42,6 +42,7 @@ class SecurityConfigTest {
 
     private static final String SECRET = "test-secret-key-that-is-at-least-32-bytes-long";
     private static final String CONSOLE = "/h2-console/login.do";
+    private static final String UNKNOWN = "/nothing-here/login.do";
     private static final String ALARMS = "/api/alarms";
     private static final String EVENTS = "/api/events";
 
@@ -49,7 +50,7 @@ class SecurityConfigTest {
     @RestController
     static class Everything {
         @RequestMapping({"/api/auth/register", "/api/auth/login", "/actuator/health", "/api/events",
-            "/api/events/ticket", "/api/alarms", "/h2-console/login.do", "/index.html"})
+            "/api/events/ticket", "/api/alarms", "/index.html"})
         String ok() {
             return "ok";
         }
@@ -146,23 +147,21 @@ class SecurityConfigTest {
         }))).isEqualTo(200);
     }
 
-    @Test
-    void outsideProductionTheDatabaseConsoleIsOpenAndMayBeFramedByItself() throws Exception {
-        start("dev");
+    @ParameterizedTest
+    @ValueSource(strings = {"dev", "prod"})
+    void theFormerDatabaseConsoleAnswersAsAnyUnknownPathDoes(String profile) throws Exception {
+        start(profile);
 
-        MvcResult result = mvc.perform(get(CONSOLE)).andReturn();
-
-        assertThat(result.getResponse().getStatus()).isEqualTo(200);
-        assertThat(result.getResponse().getHeader("X-Frame-Options")).isEqualTo("SAMEORIGIN");
+        assertThat(status(get(CONSOLE))).isEqualTo(status(get(UNKNOWN))).isEqualTo(404);
+        assertThat(status(signedIn(CONSOLE))).isEqualTo(status(signedIn(UNKNOWN))).isEqualTo(404);
     }
 
     @Test
-    void inProductionTheDatabaseConsoleIsRefusedToEverybody() throws Exception {
-        start("prod");
+    void noPageMayBeFramedNotEvenByThisSite() throws Exception {
+        start();
 
-        assertThat(status(get(CONSOLE))).isEqualTo(401);
-        assertThat(status(signedIn(CONSOLE))).isEqualTo(403);
-        assertThat(status(get("/index.html"))).isEqualTo(200);
+        assertThat(mvc.perform(get("/index.html")).andReturn().getResponse().getHeader("X-Frame-Options"))
+            .isEqualTo("DENY");
     }
 
     @Test

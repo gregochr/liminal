@@ -28,10 +28,6 @@ spring:
     hibernate:
       ddl-auto: update
 
-  h2:
-    console:
-      enabled: false
-
   quartz:
     properties:
       # Without this Quartz cannot read job data back from a Postgres bytea column.

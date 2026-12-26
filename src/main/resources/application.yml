@@ -24,10 +24,6 @@ spring:
       ddl-auto: create-drop
     open-in-view: false
 
-  h2:
-    console:
-      enabled: true
-
   # Quartz persistence.
   #
   # Without this Quartz uses the in-memory RAMJobStore, and since nothing re-registered

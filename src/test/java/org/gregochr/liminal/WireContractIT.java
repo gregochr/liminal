@@ -312,7 +312,7 @@ class WireContractIT {
         assertThat(response.headers().allValues("Pragma")).containsExactly("no-cache");
         assertThat(response.headers().allValues("Expires")).containsExactly("0");
         assertThat(response.headers().allValues("X-Content-Type-Options")).containsExactly("nosniff");
-        assertThat(response.headers().allValues("X-Frame-Options")).containsExactly("SAMEORIGIN");
+        assertThat(response.headers().allValues("X-Frame-Options")).containsExactly("DENY");
         assertThat(response.headers().allValues("X-XSS-Protection")).containsExactly("0");
         assertThat(response.headers().allValues("Set-Cookie")).isEmpty();
         assertThat(response.headers().allValues("Strict-Transport-Security")).isEmpty();
@@ -360,6 +360,18 @@ class WireContractIT {
             .containsExactly("application/vnd.spring-boot.actuator.v3+json");
         answers(call("GET", "/actuator/health/liveness", null), 404, "");
         answers(call("GET", "/actuator/health/readiness", null), 404, "");
+    }
+
+    @Test
+    void theFormerDatabaseConsoleAnswersAsAnyUnknownPathDoes() throws Exception {
+        token = null;
+
+        HttpResponse<String> console = call("GET", "/h2-console/", null);
+        HttpResponse<String> unknown = call("GET", "/nothing-here/", null);
+
+        assertThat(console.statusCode()).isEqualTo(unknown.statusCode()).isEqualTo(404);
+        assertThat(console.body().replaceAll("\"timestamp\":\"[^\"]+\"", "").replace("/h2-console/", "/nothing-here/"))
+            .isEqualTo(unknown.body().replaceAll("\"timestamp\":\"[^\"]+\"", ""));
     }
 
     private static String line(BufferedReader reader) throws Exception {
