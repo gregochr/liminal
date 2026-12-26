@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
+import org.gregochr.liminal.homecontrol.WireStates;
 import org.gregochr.liminal.homecontrol.FakeService;
 import org.gregochr.liminal.homecontrol.FollowedState;
 import org.gregochr.liminal.homecontrol.Reported;
@@ -102,6 +103,9 @@ abstract class FakeApi implements AutoCloseable {
         ramps.clear();
     }
 
+    /** What is done to each {@code ramp} member as it is written, to the follower and to a read alike; or null. */
+    Consumer<ObjectNode> spoil;
+
     private FollowedState heard;
     private FollowedState stuck;
 
@@ -127,6 +131,11 @@ abstract class FakeApi implements AutoCloseable {
             }
         }
         heard = new FollowedState("epoch-" + epoch, resources);
+        if (spoil != null) {
+            Map<String, ResourceState> read = new LinkedHashMap<>();
+            resources.forEach((path, state) -> read.put(path, WireStates.resource(written(state))));
+            return new FollowedState(heard.epoch(), read);
+        }
         return heard;
     }
 
@@ -403,8 +412,17 @@ abstract class FakeApi implements AutoCloseable {
         }
         ObjectNode body = JSON.createObjectNode();
         ObjectNode states = body.putObject("resources");
-        current().resources().forEach((name, state) -> states.set(name, StateJson.of(state)));
+        current();
+        heard.resources().forEach((name, state) -> states.set(name, written(state)));
         return new Answer(200, false, body.toString());
+    }
+
+    private ObjectNode written(ResourceState state) {
+        ObjectNode json = StateJson.of(state);
+        if (spoil != null && state.ramp() != null) {
+            spoil.accept((ObjectNode) json.get("ramp"));
+        }
+        return json;
     }
 
     ObjectNode catalogue() {

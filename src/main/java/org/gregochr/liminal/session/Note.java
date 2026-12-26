@@ -47,7 +47,9 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
      * With another room's fade, if that is newer than its own: without a command, which belongs to the other room.
      */
     Note carrying(RampRequest other) {
-        boolean newer = ramp == null || ramp.startAt() == null || ramp.startAt().isBefore(other.startAt());
+        // One with no start is not known to be newer than anything.
+        boolean newer = ramp == null || ramp.startAt() == null
+            || other.startAt() != null && ramp.startAt().isBefore(other.startAt());
         return newer ? new Note(level, heard, other, null, null) : this;
     }
 
@@ -65,6 +67,10 @@ record Note(Integer level, Integer heard, RampRequest ramp, String commandId, St
     Integer reached(Instant now) {
         if (ramp == null || ramp.from() == null || ramp.startAt() == null || ranOut(now)) {
             return null;
+        }
+        // A ramp with no length is only still to run before its start, where it is as it began.
+        if (ramp.durationMs() <= 0) {
+            return ramp.from().intValue();
         }
         long gone = Math.max(0, Duration.between(ramp.startAt(), now).toMillis());
         return ramp.from().add(ramp.to().subtract(ramp.from()).multiply(BigDecimal.valueOf(gone))

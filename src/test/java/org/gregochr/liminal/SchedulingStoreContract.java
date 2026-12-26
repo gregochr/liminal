@@ -138,7 +138,7 @@ abstract class SchedulingStoreContract {
         String database = fresh();
         Instant missed = now().toInstant(ZoneOffset.UTC).minus(Duration.ofMinutes(minutesDown));
         Instant lastDue = missed.plus(Duration.ofDays(
-            Duration.between(missed, Instant.now().minusSeconds(1)).toDays()));
+            Duration.between(missed, Instant.now()).toDays()));
         long id;
         long userId;
         try (ConfigurableApplicationContext first = start(database)) {
@@ -194,7 +194,7 @@ abstract class SchedulingStoreContract {
         try (ConfigurableApplicationContext first = start(database)) {
             first.getBean(FakeEngine.class).settleAtOnce = false;
             id = first.getBean(AlarmService.class)
-                .create(user(first), daily(LocalTime.now(ZoneOffset.UTC).plusHours(12))).getId();
+                .create(user(first), daily(now().toLocalTime().plusHours(12))).getId();
             first.getBean(Scheduler.class).triggerJob(JobKey.jobKey("alarm-" + id, "alarms"));
             cutShort = nextFiring(first);
         }
@@ -215,7 +215,7 @@ abstract class SchedulingStoreContract {
             first.getBean(FakeEngine.class).settleAtOnce = false;
             long userId = user(first);
             id = first.getBean(AlarmService.class)
-                .create(userId, daily(LocalTime.now(ZoneOffset.UTC).plusHours(12))).getId();
+                .create(userId, daily(now().toLocalTime().plusHours(12))).getId();
             first.getBean(Scheduler.class).triggerJob(JobKey.jobKey("alarm-" + id, "alarms"));
             nextFiring(first);
 
