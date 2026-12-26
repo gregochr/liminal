@@ -286,7 +286,7 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
   (`EndToEndIT`), and the Quartz store over a restart, on H2 (`SchedulingRestartIT`) and on the PostgreSQL that compose
   runs (`PostgresSchedulingIT`, which needs Docker: without it a local build skips it, and a build in CI fails).
 - **Consumer pacts** (`HueServicePactTest`, `SonosServicePactTest`) write `pacts/external`, which home-control verifies.
-- **Test counts** (measured 2026-12-26): 2110 unit tests, 77 integration tests and 449 frontend tests.
+- Test counts and coverage are not written here: CI's backend and frontend jobs report them for every change.
 - **Coverage gate**: 95% of lines and 90% of branches, as a bundle rule and on every class (see "Coverage thresholds"
   below). **Never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a
