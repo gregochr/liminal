@@ -12,8 +12,10 @@ import java.util.List;
  * @param wakes at most one for each alarm
  * @param snoozes the snoozes waiting
  * @param banners what is wrong
+ * @param alarms an opaque mark that changes whenever the stored alarms do, or null if they were never read
  */
-public record LiveState(Sleep sleep, List<Wake> wakes, List<Snooze> snoozes, List<Banner> banners) {
+public record LiveState(Sleep sleep, List<Wake> wakes, List<Snooze> snoozes, List<Banner> banners,
+        String alarms) {
 
     /** A sleep session. */
     public record Sleep(SessionPhase phase, Integer volume, Integer targetVolume, Instant startAt, Instant endAt) {

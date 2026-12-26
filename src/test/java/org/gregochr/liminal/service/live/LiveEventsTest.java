@@ -21,9 +21,9 @@ import static org.mockito.Mockito.when;
 
 class LiveEventsTest {
 
-    private static final LiveState EMPTY = new LiveState(null, List.of(), List.of(), List.of());
+    private static final LiveState EMPTY = new LiveState(null, List.of(), List.of(), List.of(), null);
     private static final LiveState SNOOZED = new LiveState(null, List.of(),
-        List.of(new LiveState.Snooze(3, java.time.Instant.EPOCH)), List.of());
+        List.of(new LiveState.Snooze(3, java.time.Instant.EPOCH)), List.of(), null);
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
 
     /** A browser that writes down what it is sent, and can be made to stop reading. */

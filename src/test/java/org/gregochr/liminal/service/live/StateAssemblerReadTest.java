@@ -1,5 +1,6 @@
 package org.gregochr.liminal.service.live;
 
+import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.service.engine.SessionPhase;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +38,25 @@ class StateAssemblerReadTest extends StateAssemblerFixture {
         when(alarms.findByUserId(2L)).thenThrow(down());
         when(alarms.findByUserIdAndEnabledTrue(2L)).thenThrow(down());
         assertThat(assembler.build(2).snoozes()).isEmpty();
+    }
+
+    @Test
+    void theMarkFollowsTheStoredAlarmsNotTheSessionsAndIsKeptWhileTheyCannotBeRead() {
+        Alarm on = Alarm.builder().id(5L).enabled(true).build();
+        Alarm off = Alarm.builder().id(5L).enabled(false).build();
+        when(alarms.findByUserId(1L)).thenThrow(down()).thenReturn(List.of(on), List.of(on), List.of(off))
+            .thenThrow(down());
+
+        String neverRead = assembler.build(1).alarms();
+        String first = assembler.build(1).alarms();
+        engine.sessions.put(1L, List.of(session(5L, LATE, SessionPhase.RUNNING, 4)));
+        String ringing = assembler.build(1).alarms();
+        String switchedOff = assembler.build(1).alarms();
+        String databaseDown = assembler.build(1).alarms();
+
+        assertThat(neverRead).isNull();
+        assertThat(first).isNotNull().isEqualTo(ringing).isNotEqualTo(switchedOff);
+        assertThat(databaseDown).isEqualTo(switchedOff);
     }
 
     @Test
