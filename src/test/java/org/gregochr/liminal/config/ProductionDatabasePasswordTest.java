@@ -16,27 +16,37 @@ class ProductionDatabasePasswordTest {
         return environment;
     }
 
+    private static MockEnvironment given(String profile, String value) {
+        return profile(profile).withProperty("spring.datasource.password", value);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     void productionRefusesToStartWithoutOne(String password) {
-        assertThatThrownBy(() -> new ProductionDatabasePassword(password, profile("prod")))
+        assertThatThrownBy(() -> new ProductionDatabasePassword(given("prod", password)))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("DB_PASSWORD is not set");
+    }
+
+    @Test
+    void productionRefusesToStartWhenNoneIsConfigured() {
+        assertThatThrownBy(() -> new ProductionDatabasePassword(profile("prod")))
             .isInstanceOf(IllegalStateException.class).hasMessageContaining("DB_PASSWORD is not set");
     }
 
     @Test
     void productionRefusesTheOldPublicDefault() {
-        assertThatThrownBy(() -> new ProductionDatabasePassword("liminal", profile("prod")))
+        assertThatThrownBy(() -> new ProductionDatabasePassword(given("prod", "liminal")))
             .isInstanceOf(IllegalStateException.class).hasMessageContaining("old default");
     }
 
     @Test
     void productionStartsOnAnyOther() {
-        assertThatCode(() -> new ProductionDatabasePassword("a-random-value", profile("prod")))
+        assertThatCode(() -> new ProductionDatabasePassword(given("prod", "a-random-value")))
             .doesNotThrowAnyException();
     }
 
     @Test
     void developmentIsNotHeldToIt() {
-        assertThatCode(() -> new ProductionDatabasePassword("", profile("test"))).doesNotThrowAnyException();
+        assertThatCode(() -> new ProductionDatabasePassword(profile("test"))).doesNotThrowAnyException();
     }
 }

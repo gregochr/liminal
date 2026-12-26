@@ -1,6 +1,5 @@
 package org.gregochr.liminal.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Component;
@@ -15,11 +14,11 @@ public class ProductionDatabasePassword {
     static final String OLD_PUBLIC_DEFAULT = "liminal";
 
     /** Checks the password the datasource is given. */
-    public ProductionDatabasePassword(@Value("${spring.datasource.password:}") String password,
-            Environment environment) {
+    public ProductionDatabasePassword(Environment environment) {
         if (!environment.acceptsProfiles(Profiles.of("prod"))) {
             return;
         }
+        String password = environment.getProperty("spring.datasource.password", "");
         if (password.isBlank()) {
             throw new IllegalStateException("DB_PASSWORD is not set. Refusing to start: set it to a random value.");
         }
