@@ -122,6 +122,95 @@ describe('api calls of STEP-9G 3.9', () => {
   })
 })
 
+describe('api refusals', () => {
+  afterEach(() => {
+    setToken(null)
+    setAuthErrorHandler(null)
+  })
+
+  it('keeps a token stored since the refused request was sent', async () => {
+    const onAuth = vi.fn()
+    setAuthErrorHandler(onAuth)
+    setToken('old')
+    let answer
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(resolve => { answer = resolve })))
+    const refused = config.get()
+
+    setToken('new')
+    answer(new Response('', { status: 401 }))
+
+    await expect(refused).rejects.toThrow('Unauthorized')
+    expect(getToken()).toBe('new')
+    expect(onAuth).not.toHaveBeenCalled()
+  })
+
+  // The body AuthController answers a wrong password with.
+  it("passes on a refused sign-in in the server's words, ending no session", async () => {
+    const onAuth = vi.fn()
+    setAuthErrorHandler(onAuth)
+    respond(401, { error: 'Invalid username or password' })
+
+    const error = await auth.login('u', 'p').catch(e => e)
+
+    expect(error.message).toBe('Invalid username or password')
+    expect(error.status).toBe(401)
+    expect(error.fromServer).toBe(true)
+    expect(onAuth).not.toHaveBeenCalled()
+  })
+
+  it("does not take Spring's own error body for a sentence from the app", async () => {
+    respond(500, { timestamp: '2026-12-24T07:00:00Z', status: 500, error: 'Internal Server Error', path: '/api/sleep/start' })
+
+    const error = await sleep.start().catch(e => e)
+
+    expect(error.message).toBe('HTTP 500')
+    expect(error.fromServer).toBeUndefined()
+  })
+
+  it('marks only a refusal of a replaced token as superseded', async () => {
+    let answers = []
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { answers.push(resolve) })))
+    const refuse = () => answers.shift()(new Response('', { status: 401 }))
+    setToken('old')
+    const stale = config.get().catch(e => e)
+    setToken('new')
+    const first = config.get().catch(e => e)
+    const second = config.get().catch(e => e)
+
+    refuse()
+    expect((await stale).superseded).toBe(true)
+    refuse()
+    expect((await first).superseded).toBe(false)
+    refuse()
+    expect((await second).superseded).toBe(false)
+  })
+
+  it('signs out on a 401 before the app has asked to be told', async () => {
+    setToken('jwt')
+    respond(401, '')
+
+    await expect(config.get()).rejects.toThrow('Unauthorized')
+
+    expect(getToken()).toBeNull()
+  })
+
+  it('does not take a page that is not the app\'s for an answer', async () => {
+    respond(200, '<html>Sign in to the network</html>', 'text/html')
+
+    const error = await config.update({}).catch(e => e)
+
+    expect(error.message).toBe('The answer was not from the Liminal server.')
+    expect(error.status).toBeUndefined()
+    expect(error.fromServer).toBeUndefined()
+  })
+
+  it.each(['null', '{"code":7}'])('shows no raw JSON to a person: %s', async (body) => {
+    respond(500, body)
+
+    await expect(sleep.start()).rejects.toThrow('HTTP 500')
+  })
+})
+
 describe('api answers', () => {
   it('names the subscription to delete, and reads the 204', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
@@ -133,7 +222,7 @@ describe('api answers', () => {
 
   it.each([
     [200, 'application/json', '{"a":1}', { a: 1 }],
-    [200, 'text/plain', 'jwt', 'jwt'],
+    [200, 'text/plain', '"jwt"', 'jwt'],
     [204, 'text/plain', null, null],
   ])('reads a %i %s', async (status, type, body, expected) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status, headers: { 'content-type': type } })))
@@ -141,15 +230,15 @@ describe('api answers', () => {
     await expect(config.get()).resolves.toEqual(expected)
   })
 
-  it('reads an empty answer as nothing', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 202, headers: { 'content-length': '0' } })))
+  it('reads an empty answer as nothing, whether or not its length was sent', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 202 })))
 
     await expect(sleep.start()).resolves.toBeNull()
   })
 
   it.each([
     ['{"message":"from message"}', 'from message', true],
-    ['{"code":7}', '{"code":7}', undefined],
+    ['{"code":7}', 'HTTP 500', undefined],
     ['<html>no title</html>', 'HTTP 500', undefined],
   ])('takes the reason from %s', async (body, message, fromServer) => {
     respond(500, body)
@@ -171,10 +260,15 @@ describe('api answers', () => {
   it.each([
     [() => Promise.resolve({ ok: true }), 'ok'],
     [() => Promise.resolve({ ok: false }), 'error'],
-    [() => Promise.reject(new Error('down')), 'error'],
   ])('reports health (%#)', async (answer, expected) => {
     vi.stubGlobal('fetch', vi.fn(answer))
 
     await expect(health.check()).resolves.toBe(expected)
+  })
+
+  it('leaves a server that is not there to the caller', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    await expect(health.check()).rejects.toThrow('Failed to fetch')
   })
 })

@@ -21,7 +21,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       // Everything the app ships, whether or not a test imports it, so an untested file counts as 0%.
-      include: ['src/**/*.{js,jsx}', 'public/push-sw.js', 'pwa.config.js'],
+      // Patterns, not names, so that a new file cannot be missed.
+      include: ['src/**/*.{js,jsx,mjs,cjs}', 'public/**/*.js', 'pwa.config.js'],
       exclude: ['src/**/*.test.{js,jsx}', 'src/test/**'],
       // lcov paths start at the repository root (frontend/src/...), which is the SonarCloud scan's base directory.
       reporter: ['text-summary', 'text', 'html', ['lcov', { projectRoot: '..' }]],
@@ -29,9 +30,9 @@ export default defineConfig({
       // them on its own. Never lower.
       thresholds: {
         perFile: true,
-        statements: 85,
+        statements: 95,
         branches: 90,
-        functions: 85,
+        functions: 95,
         lines: 95,
       },
     },

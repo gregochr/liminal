@@ -61,7 +61,7 @@ export function useSessionActions(stuck = false) {
       return;
     }
     const found = outcomes.find(o => o !== NOTHING_FOUND) ?? NOTHING_FOUND;
-    setNotice(outcomeText(found) ?? (stuck ? SENT_AGAIN : 'Stopping.'));
+    setNotice(outcomeText(found) ?? (stuck ? SENT_AGAIN : 'Stop sent.'));
   });
 
   return {
@@ -70,7 +70,7 @@ export function useSessionActions(stuck = false) {
     notice: !stuck && notice === SENT_AGAIN ? null : notice,
     stopEverything,
     startSleep: () => act('sleep-start', sleepApi.start,
-      "Couldn't start Sleep", 'Sleep has not started. The volume will not fade.'),
+      "Couldn't start Sleep", 'The Sleep card shows whether one is running.'),
     stopSleep: () => stopOne('sleep-stop', sleepApi.stop, "Couldn't stop Sleep", 'Sleep may still be running.'),
     stopAlarm: (id) => stopOne(`stop-${id}`, () => alarmsApi.stop(id),
       "Couldn't stop the alarm", 'The alarm may still be playing.'),

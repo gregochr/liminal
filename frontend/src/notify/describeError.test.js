@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { describeError, isAuthError } from './describeError.js'
+import { describeError, isAuthError, isDefiniteNo, logText } from './describeError.js'
 import { httpError } from '../test/renderWithNotify.jsx'
 
 describe('describeError', () => {
@@ -12,12 +12,12 @@ describe('describeError', () => {
   })
 
   it("shows the app's own message on a 503 instead of guessing from the status", () => {
-    expect(describeError(httpError(503, 'Sonos did not respond'))).toBe('Sonos did not respond (HTTP 503)')
+    expect(describeError(httpError(503, 'Sonos did not respond'))).toBe('Sonos did not respond')
   })
 
   it('turns a bare 500 into words, but keeps a message the server actually wrote', () => {
     expect(describeError(httpError(500))).toBe('The server hit an error (HTTP 500).')
-    expect(describeError(httpError(500, 'Sonos did not respond'))).toBe('Sonos did not respond (HTTP 500)')
+    expect(describeError(httpError(500, 'Sonos did not respond'))).toBe('Sonos did not respond')
   })
 
   it("passes through the server's own explanation for a 409", () => {
@@ -59,4 +59,40 @@ describe('describeError', () => {
     expect(describeError(new Error(''))).toBe('Something went wrong.')
     expect(describeError(undefined)).toBe('')
   })
+})
+
+describe('isDefiniteNo', () => {
+  it.each([
+    [httpError(400), true],
+    [httpError(409, 'Already pending'), true],
+    [httpError(503, 'Sonos cannot be checked'), true],
+    [httpError(500), false],
+    [httpError(302), false],
+    [new TypeError('Failed to fetch'), false],
+    [undefined, false],
+  ])('%o: %s', (error, definite) => {
+    expect(isDefiniteNo(error)).toBe(definite)
+  })
+})
+
+describe('logText', () => {
+  it('does not let a message start a log line of its own', () => {
+    const line = logText(new Error('refused\r\nFAKE: all is well\nand more'))
+
+    expect(line).not.toMatch(/[\r\n]/)
+    expect(line).toContain('Error: refused FAKE: all is well and more')
+  })
+
+  it.each([
+    ['a stack that starts with the message', 'Error: boom\n    at save (api.js:1)', 'Error: boom     at save (api.js:1)'],
+    ['a stack that leaves it out', 'save@api.js:1\nrun@app.js:2', 'Error: boom save@api.js:1 run@app.js:2'],
+    ['no stack', undefined, 'Error: boom'],
+  ])('gives the message once with %s', (_, stack, line) => {
+    expect(logText(Object.assign(new Error('boom'), { stack }))).toBe(line)
+  })
+
+  it.each([[undefined, 'undefined'], [null, 'null'], ['plain\ntext', 'plain text'], [42, '42']])(
+    'copes with %o', (value, line) => {
+      expect(logText(value)).toBe(line)
+    })
 })
