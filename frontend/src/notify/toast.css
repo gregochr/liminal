@@ -10,6 +10,8 @@
   /* The region spans the screen; only the toasts themselves take taps. */
   pointer-events: none;
 }
+/* Lays its card out as the region would; taps beside the card still pass through. */
+.toast-polite { width: 100%; display: flex; flex-direction: column; align-items: center; }
 .toast {
   pointer-events: auto;
   width: 100%; max-width: 456px;

@@ -14,6 +14,7 @@ import { useSessionActions } from './session/useSessionActions.js';
 import { stopGaveUp } from './session/text.js';
 import { useAlarmActions } from './alarms/useAlarmActions.js';
 import { useNotify } from './notify/useNotify.js';
+import { logText } from './notify/describeError.js';
 
 // Signing out waits this long, at most, for the server to forget this device.
 const SIGN_OUT_WAIT_MS = 3000;
@@ -24,7 +25,7 @@ async function forgetAlerts() {
   try {
     await Promise.race([signOutAlerts(), limit]);
   } catch (error) {
-    console.error('Could not turn off alerts at sign-out:', error);
+    console.error('Could not turn off alerts at sign-out:', logText(error));
   } finally {
     clearTimeout(timer);
   }
@@ -111,7 +112,8 @@ function SignedIn({ onLogout }) {
     alarmChanges.current += 1;
     setAlarmList(list => (removed ? list.filter(a => a.id !== removed) : withAlarm(list, saved)));
     refreshAlarms();
-  });
+    // A failure that leaves the list in doubt only reads it again: nothing was confirmed to count.
+  }, refreshAlarms);
 
   // A read that fails is not tried again until the next change, which may be days away. So the list is also read
   // when the alarms are opened, and when the page comes back into view.
@@ -154,6 +156,7 @@ function SignedIn({ onLogout }) {
         <div className="app-name">Liminal</div>
         <div className="app-tagline">sleep transitions</div>
         <div className="spinner" />
+        <output className="sr-only">Loading</output>
       </div>
     );
   }
