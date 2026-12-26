@@ -35,7 +35,7 @@ class SonosServicePactTest {
 
     @Test
     void thePactHasItsRequestsAndItsMessages() {
-        Wire.hasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.REPOST, SonosPacts.PAUSE,
+        Wire.assertHasExactly(PACT, List.of(SonosPacts.SLEEP, SonosPacts.WAKE, SonosPacts.REPOST, SonosPacts.PAUSE,
             SonosPacts.CATALOGUE, SonosPacts.STATE, SonosPacts.STATE_GROUP, SonosPacts.PLAY_ALONE,
             SonosPacts.PLAY_GROUP, SonosPacts.PLAY_UNKNOWN, SonosPacts.PLAY_UNPLAYABLE, SonosPacts.PLAY_OFFLINE,
             SonosPacts.UNMUTE, SonosPacts.VOLUME, SonosPacts.COMMAND, SonosPacts.LISTING, SonosPacts.SNAPSHOT,
@@ -76,37 +76,37 @@ class SonosServicePactTest {
 
     @Test
     void aRunningRampShowsItsProgressAndNoStruggle() {
-        RampReads.ramping(Wire.message(PACT, SonosPacts.RAMPING), "sonos", LOUNGE);
+        RampReads.assertRamping(Wire.message(PACT, SonosPacts.RAMPING), "sonos", LOUNGE);
     }
 
     @Test
     void aRampWhoseLastPointFailedIsStruggling() {
-        RampReads.struggling(Wire.message(PACT, SonosPacts.STRUGGLING), "sonos", LOUNGE);
+        RampReads.assertStruggling(Wire.message(PACT, SonosPacts.STRUGGLING), "sonos", LOUNGE);
     }
 
     @Test
     void aRoomWithNoRampHasANullRamp() {
-        RampReads.noRamp(Wire.message(PACT, SonosPacts.NO_RAMP), "sonos", LOUNGE);
+        RampReads.assertNoRamp(Wire.message(PACT, SonosPacts.NO_RAMP), "sonos", LOUNGE);
     }
 
     @Test
     void aPauseCommandCancelsARampAndIsNamed() {
-        RampReads.cancelled(Wire.message(PACT, SonosPacts.PAUSED), "sonos", LOUNGE, "paused", true);
+        RampReads.assertCancelled(Wire.message(PACT, SonosPacts.PAUSED), "sonos", LOUNGE, "paused", true);
     }
 
     @Test
     void aSpeakerThatStaysOfflineCancelsARampWithNoCommandToName() {
-        RampReads.cancelled(Wire.message(PACT, SonosPacts.OFFLINE), "sonos", LOUNGE, "device-offline", false);
+        RampReads.assertCancelled(Wire.message(PACT, SonosPacts.OFFLINE), "sonos", LOUNGE, "device-offline", false);
     }
 
     @Test
     void aRampThatFailedAtItsPauseNamesTheProblemAndTheStep() {
-        RampReads.failed(Wire.message(PACT, SonosPacts.FAILED), "sonos", LOUNGE, "ramp/pause");
+        RampReads.assertFailed(Wire.message(PACT, SonosPacts.FAILED), "sonos", LOUNGE, "ramp/pause");
     }
 
     @Test
     void aRampWhoseEndLandedSucceeded() {
-        RampReads.succeeded(Wire.message(PACT, SonosPacts.SUCCEEDED), "sonos", LOUNGE);
+        RampReads.assertSucceeded(Wire.message(PACT, SonosPacts.SUCCEEDED), "sonos", LOUNGE);
     }
 
     /**

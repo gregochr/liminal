@@ -55,15 +55,16 @@ Somebody silently switching off a wake-up is worse than a data leak.
 ## What CI already enforces — don't spend findings here
 
 - **Backend**: `./mvnw clean verify` — compile, Surefire unit tests, Failsafe,
-  JaCoCo merge and threshold check (bundle rule plus a per-class floor), Checkstyle, SpotBugs with FindSecBugs,
-  ArchUnit rules and dependency analysis.
+  JaCoCo merge and threshold check (95% lines / 90% branches, bundle and per class), Checkstyle, SpotBugs with
+  FindSecBugs, ArchUnit rules and dependency analysis.
 - **Frontend**: `npm ci` (strict, no `--legacy-peer-deps`), ESLint, Vitest with coverage floors per file,
   `npm audit --omit=dev --audit-level=high`, `vite build`.
 - **Docker**: the image is built on every PR (non-root user, HEALTHCHECK, pinned bases).
 - **Lint**: actionlint, hadolint, yamllint (strict) and ShellCheck on every PR.
 - **CodeQL**: `security-and-quality` for `java-kotlin` and
   `javascript-typescript`, gated on error-severity results.
-- **PIT** on every PR and weekly: `service.*` at 70 (DEFAULTS), `homecontrol.*` and `session.*` at 85 (STRONGER).
+- **PIT** on every PR and weekly, in parts: `service.alarm`, the rest of `service`, `controller` with `config`,
+  `homecontrol`, and `session` in eight parts, each at 85 (STRONGER).
 - **SonarCloud**: scan and quality gate, with both coverage reports.
 - **Weekly, and on dependency changes**: OWASP Dependency-Check (fails at CVSS ≥ 7), npm audit.
 
@@ -103,8 +104,8 @@ useful findings. Logic, security, concurrency, and reliability are.
 
 They are listed in `CLAUDE.md`, "Known gaps", with what the move to home-control closed
 and why. They are not accepted debt: reporting one again is fine if you add a concrete
-failure scenario, and a fix removes its row. The coverage and PIT gates are being ratcheted
-up to the standard; do not report them as broken, and never suggest lowering them.
+failure scenario, and a fix removes its row. The coverage and PIT gates are at home-control's
+standard; never suggest lowering them.
 
 ## Merge rules and standards
 

@@ -39,6 +39,29 @@ import java.util.List;
 @Builder
 public class Alarm {
 
+    /** The quietest a volume may be. */
+    public static final int MIN_VOLUME = 0;
+    /** The loudest a volume may be. */
+    public static final int MAX_VOLUME = 100;
+    /** The shortest ramp. */
+    public static final int MIN_RAMP_MINUTES = 1;
+    /** The longest ramp. */
+    public static final int MAX_RAMP_MINUTES = 240;
+    /** Said when there is no time. */
+    public static final String NO_WAKE_TIME = "Choose a time.";
+    /** Said when there is no starting volume. */
+    public static final String NO_START_VOLUME = "Choose a starting volume.";
+    /** Said when the starting volume is out of range. */
+    public static final String START_VOLUME_RANGE = "Choose a starting volume from 0 to 100.";
+    /** Said when there is no volume to wake to. */
+    public static final String NO_TARGET_VOLUME = "Choose a volume to wake to.";
+    /** Said when the volume to wake to is out of range. */
+    public static final String TARGET_VOLUME_RANGE = "Choose a volume to wake to from 0 to 100.";
+    /** Said when there is no ramp length. */
+    public static final String NO_RAMP_MINUTES = "Choose how long the music takes to rise.";
+    /** Said when the ramp length is out of range. */
+    public static final String RAMP_MINUTES_RANGE = "Choose how long the music takes to rise from 1 to 240 minutes.";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -70,30 +93,30 @@ public class Alarm {
 
     private LocalDate date;
 
-    @NotNull(message = "Choose a time.")
+    @NotNull(message = NO_WAKE_TIME)
     @Column(nullable = false)
     private LocalTime wakeTime;
 
     // Bounds, not decoration. targetVolume had no ceiling, and this is a speaker beside
     // someone's bed — "100" is the loudest the hardware should ever be asked for, and a
     // request for 10000 is a safety question rather than a data-quality one.
-    @NotNull(message = "Choose a starting volume.")
-    @Min(value = 0, message = "Choose a starting volume from 0 to 100.")
-    @Max(value = 100, message = "Choose a starting volume from 0 to 100.")
+    @NotNull(message = NO_START_VOLUME)
+    @Min(value = MIN_VOLUME, message = START_VOLUME_RANGE)
+    @Max(value = MAX_VOLUME, message = START_VOLUME_RANGE)
     @Column(nullable = false)
     private Integer startVolume;
 
-    @NotNull(message = "Choose a volume to wake to.")
-    @Min(value = 0, message = "Choose a volume to wake to from 0 to 100.")
-    @Max(value = 100, message = "Choose a volume to wake to from 0 to 100.")
+    @NotNull(message = NO_TARGET_VOLUME)
+    @Min(value = MIN_VOLUME, message = TARGET_VOLUME_RANGE)
+    @Max(value = MAX_VOLUME, message = TARGET_VOLUME_RANGE)
     @Column(nullable = false)
     private Integer targetVolume;
 
     // 1..240. Zero would divide by zero in the ramp arithmetic; the UI offers 5..60, so this
     // is deliberately wider than the UI rather than a mirror of it.
-    @NotNull(message = "Choose how long the music takes to rise.")
-    @Min(value = 1, message = "Choose how long the music takes to rise from 1 to 240 minutes.")
-    @Max(value = 240, message = "Choose how long the music takes to rise from 1 to 240 minutes.")
+    @NotNull(message = NO_RAMP_MINUTES)
+    @Min(value = MIN_RAMP_MINUTES, message = RAMP_MINUTES_RANGE)
+    @Max(value = MAX_RAMP_MINUTES, message = RAMP_MINUTES_RANGE)
     @Column(nullable = false)
     private Integer rampDurationMinutes;
 

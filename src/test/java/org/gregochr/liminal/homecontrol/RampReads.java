@@ -9,7 +9,8 @@ import java.time.Instant;
  * What liminal reads from a ramp's events (STEP-9, section 4, "Progress"), asserted on the messages of its pacts: the
  * progress display from {@code reported} and the {@code ramp} member; the "struggling" push from {@code failures}
  * and {@code lastProblem}; "recovered" from {@code failures} back at 0; "failed" and the end of a ramp from its
- * {@code command} event. A message that does not say what liminal reads fails here, in liminal's own build.
+ * {@code command} event. A message that does not say what liminal reads fails here, in liminal's own build. Each method
+ * checks the message a test hands it, and is named by what it asserts.
  */
 final class RampReads {
 
@@ -26,7 +27,7 @@ final class RampReads {
     }
 
     /** A state with a ramp that is running and whose points land. */
-    static void ramping(JsonNode message, String service, String resource) {
+    static void assertRamping(JsonNode message, String service, String resource) {
         JsonNode data = data(message, "state", service, resource);
         assertThat(data.path("reported").path("online").asBoolean()).isTrue();
         JsonNode ramp = data.path("ramp");
@@ -43,21 +44,21 @@ final class RampReads {
     }
 
     /** A state with a ramp whose last point failed: the "struggling" push. */
-    static void struggling(JsonNode message, String service, String resource) {
+    static void assertStruggling(JsonNode message, String service, String resource) {
         JsonNode ramp = data(message, "state", service, resource).path("ramp");
         assertThat(ramp.path("failures").asInt()).isPositive();
         assertThat(ramp.path("lastProblem").path("type").asText()).startsWith(PactBodies.PROBLEM_PREFIX);
     }
 
     /** A state with no ramp: the member is there, and null. */
-    static void noRamp(JsonNode message, String service, String resource) {
+    static void assertNoRamp(JsonNode message, String service, String resource) {
         JsonNode data = data(message, "state", service, resource);
         assertThat(data.has("ramp")).as("a state always carries its ramp member").isTrue();
         assertThat(data.path("ramp").isNull()).isTrue();
     }
 
     /** A ramp's {@code cancelled} outcome, with the reason and, where a command caused it, that command's id. */
-    static void cancelled(JsonNode message, String service, String resource, String reason, boolean byCommand) {
+    static void assertCancelled(JsonNode message, String service, String resource, String reason, boolean byCommand) {
         JsonNode data = data(message, "command", service, resource);
         assertThat(data.path("command").asText()).isEqualTo("ramp");
         assertThat(data.path("status").asText()).isEqualTo("cancelled");
@@ -67,7 +68,7 @@ final class RampReads {
     }
 
     /** A ramp that failed, with the problem and the step that failed. */
-    static void failed(JsonNode message, String service, String resource, String step) {
+    static void assertFailed(JsonNode message, String service, String resource, String step) {
         JsonNode data = data(message, "command", service, resource);
         assertThat(data.path("command").asText()).isEqualTo("ramp");
         assertThat(data.path("status").asText()).isEqualTo("failed");
@@ -77,7 +78,7 @@ final class RampReads {
     }
 
     /** A ramp whose end landed. */
-    static void succeeded(JsonNode message, String service, String resource) {
+    static void assertSucceeded(JsonNode message, String service, String resource) {
         JsonNode data = data(message, "command", service, resource);
         assertThat(data.path("command").asText()).isEqualTo("ramp");
         assertThat(data.path("status").asText()).isEqualTo("succeeded");

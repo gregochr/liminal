@@ -287,4 +287,20 @@ class LiveEventsTest {
 
         assertThat(browser.heartbeat()).isFalse();
     }
+
+    @Test
+    void aHeartbeatForABrowserThatIsStuckGivesItUp() throws Exception {
+        when(assembler.build(1)).thenReturn(EMPTY);
+        Recording browser = new Recording();
+        browser.reading = false;
+        live.open(1, browser);
+        assertThat(browser.sending.await(5, TimeUnit.SECONDS)).isTrue();
+        clock.advance(Browser.STUCK);
+
+        live.heartbeat();
+
+        assertThat(live.open()).isZero();
+        browser.read.countDown();
+        assertThat(browser.closed.await(5, TimeUnit.SECONDS)).isTrue();
+    }
 }

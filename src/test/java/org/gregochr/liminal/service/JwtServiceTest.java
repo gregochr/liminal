@@ -124,4 +124,13 @@ class JwtServiceTest {
 
         assertThat(jwtService.isValid(endless)).isFalse();
     }
+
+    @Test
+    void refusesToStartInProductionWithNoSecretAtAll() {
+        Environment production = prodEnvironment();
+
+        assertThatThrownBy(() -> new JwtService(null, production))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("not set");
+    }
 }

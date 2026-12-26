@@ -49,8 +49,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scope: service
-            profile: ''
+          - scope: service-alarm
+            profile: '-Ppit-service-alarm'
+          - scope: service-rest
+            profile: '-Ppit-service-rest'
+          - scope: web
+            profile: '-Ppit-web'
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
           - scope: session-stop
@@ -91,7 +95,7 @@ jobs:
             ~/.m2/wrapper
           key: ${{ needs.deps.outputs.key }}
 
-      # The scopes are pom.xml's: the service layer, where the ramp arithmetic, fade curves and scheduling live, the
+      # The parts are pom.xml's: the service layer (alarms and the rest), the controllers and configuration, the
       # home-control clients, and the session engine in parts.
       - name: Run PIT
         id: pit

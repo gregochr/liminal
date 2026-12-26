@@ -122,4 +122,14 @@ class SleepServiceTest {
 
         assertThatThrownBy(() -> service.start(1)).isInstanceOf(UnavailableException.class);
     }
+
+    @Test
+    void soundAloneOrLightsAloneCanBeStartedWithoutTheOthersChoices() {
+        chosen(true, ROOMS, RAIN, false, List.of());
+        service.start(1);
+        chosen(false, List.of(), null, true, GROUPS);
+        service.start(1);
+
+        assertThat(engine.sleeps).hasSize(2);
+    }
 }

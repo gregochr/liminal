@@ -63,6 +63,14 @@ class SignedInUsersTest {
     }
 
     @Test
+    void aNoIsNotRememberedAsAYes() {
+        when(repository.findById(1L)).thenReturn(named("sam"));
+
+        assertThat(users.stillNamed(1, "alex")).isFalse();
+        assertThat(users.stillNamed(1, "alex")).isFalse();
+    }
+
+    @Test
     void aYesIsBelievedForAWhileForThatNameOnly() {
         when(repository.findById(1L)).thenReturn(named("sam"));
         users.stillNamed(1, "sam");

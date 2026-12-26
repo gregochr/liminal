@@ -173,8 +173,8 @@ jobs:
         run: echo "Every changed path is documentation; no job needs a dependency."
 
   # ── Mutation testing ────────────────────────────────────────────────────────
-  # PIT on every pull request, one job per scope so that no score hides another's. Each run fails below its own
-  # threshold (pom.xml): the service layer at 70, the home-control clients and each part of the session engine at 85.
+  # PIT on every pull request, one job per scope so that no score hides another's. Each run fails below 85
+  # (pom.xml).
   # pitest.yml runs them all weekly.
   mutation:
     # Never skipped because the warm job failed: a skipped required check reads as a pass.
@@ -187,8 +187,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - scope: service
-            profile: ''
+          - scope: service-alarm
+            profile: '-Ppit-service-alarm'
+          - scope: service-rest
+            profile: '-Ppit-service-rest'
+          - scope: web
+            profile: '-Ppit-web'
           - scope: homecontrol
             profile: '-Ppit-homecontrol'
           - scope: session-stop
@@ -236,7 +240,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x mvnw
-          # PROFILE is empty or one -P option.
+          # PROFILE is one -P option.
           read -r -a options <<< "$PROFILE"
           ./mvnw ${options[@]+"${options[@]}"} test-compile org.pitest:pitest-maven:mutationCoverage \
             --batch-mode --no-transfer-progress

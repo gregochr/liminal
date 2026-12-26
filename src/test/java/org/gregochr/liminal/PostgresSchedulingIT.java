@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The scheduling store on the PostgreSQL image that compose runs, with the connection timeouts that production runs
  * with, read from its file. It needs Docker: without it a developer's build skips these, and a build in CI fails.
  */
-class PostgresSchedulingIT extends SchedulingStoreContract {
+class PostgresSchedulingIT extends SchedulingBreakageContract {
 
     private static final Logger LOG = LoggerFactory.getLogger(PostgresSchedulingIT.class);
     private static final Set<String> CREATED = new HashSet<>();

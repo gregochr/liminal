@@ -1,6 +1,7 @@
 package org.gregochr.liminal.service.alarm;
 
 import lombok.extern.slf4j.Slf4j;
+import org.gregochr.liminal.homecontrol.Contained;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.service.UserNews;
@@ -13,10 +14,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 
 /**
  * What happens when Quartz says an alarm or a snooze is due. It returns only once the firing is saved, cancelled or
  * given up, so that one cut short is fired again after the restart.
+ *
+ * <p>Whatever is thrown here, an error included, goes no further than the step it was thrown in: a wake that cannot be
+ * started is told, and what follows a firing is still done.
  */
 @Component
 @Slf4j
@@ -76,19 +81,23 @@ public class AlarmFiring {
         }
     }
 
+    /** What a read of the alarm found, kept apart from a read that failed. */
+    private record Read(Optional<Alarm> alarm) {
+    }
+
     /**
      * Rings the alarm if it should still ring, and waits until that is settled. Nothing here waits for the database
      * longer than a bound: one that does not answer is one that cannot be read, and the alarm rings.
      */
     public void run(Due firing) {
-        try {
-            begun(firing).join();
-        } catch (RuntimeException e) {
-            log.error("A wake could not be started — alarmId={}", firing.alarmId(), e);
-            notifications.alert(firing.userId(), "Alarm failed", "liminal could not start your alarm.");
-        } finally {
-            settle(firing);
+        FiringResult result = Contained.call(() -> begun(firing).join(), log,
+            "A wake could not be started — alarmId=" + firing.alarmId());
+        if (result == null) {
+            Contained.call(Executors.callable(() -> notifications.alert(firing.userId(), "Alarm failed",
+                "liminal could not start your alarm.")), log,
+                "A failed alarm could not be told — alarmId=" + firing.alarmId());
         }
+        settle(firing);
     }
 
     /**
@@ -130,14 +139,12 @@ public class AlarmFiring {
         if (cancelled(firing)) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
         }
-        Optional<Alarm> alarm;
-        try {
-            alarm = store.get(() -> alarms.findById(firing.alarmId()));
-        } catch (RuntimeException e) {
-            log.warn("An alarm could not be read as it fired; it rings all the same — alarmId={}: {}",
-                firing.alarmId(), e.getClass().getSimpleName());
+        Read read = Contained.call(() -> new Read(store.get(() -> alarms.findById(firing.alarmId()))), log,
+            "An alarm could not be read as it fired; it rings all the same — alarmId=" + firing.alarmId());
+        if (read == null) {
             return ring(firing, firing.userId());
         }
+        Optional<Alarm> alarm = read.alarm();
         if (alarm.isEmpty() || stoppedSince(alarm.get(), firing)
                 || !firing.snooze() && (moved(alarm.get(), firing) || !stillDue(alarm.get(), firing))) {
             return CompletableFuture.completedFuture(FiringResult.CANCELLED);
@@ -158,13 +165,9 @@ public class AlarmFiring {
     }
 
     private boolean snoozeStands(Due firing) {
-        try {
-            return store.get(() -> schedule.snoozeStands(firing.alarmId(), firing.mark()));
-        } catch (RuntimeException e) {
-            log.warn("A snooze could not be looked up as it fired; it rings — alarmId={}: {}", firing.alarmId(),
-                e.getClass().getSimpleName());
-            return true;
-        }
+        Boolean stands = Contained.call(() -> store.get(() -> schedule.snoozeStands(firing.alarmId(), firing.mark())),
+            log, "A snooze could not be looked up as it fired; it rings — alarmId=" + firing.alarmId());
+        return stands == null || stands;
     }
 
     /** Whether the saved record says it was stopped at or after the time it fell due, before a restart perhaps. */
@@ -217,11 +220,7 @@ public class AlarmFiring {
             return;
         }
         long alarmId = firing.alarmId();
-        try {
-            store.get(() -> schedule.cancelSnoozeSetBy(alarmId, userId, handOver));
-        } catch (RuntimeException e) {
-            log.warn("A pending snooze could not be cancelled — alarmId={}: {}", alarmId,
-                e.getClass().getSimpleName());
-        }
+        Contained.call(() -> store.get(() -> schedule.cancelSnoozeSetBy(alarmId, userId, handOver)), log,
+            "A pending snooze could not be cancelled — alarmId=" + alarmId);
     }
 }

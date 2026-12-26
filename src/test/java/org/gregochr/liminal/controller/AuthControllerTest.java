@@ -1,99 +1,149 @@
 package org.gregochr.liminal.controller;
 
-import org.gregochr.liminal.model.Role;
 import org.gregochr.liminal.model.User;
+import org.gregochr.liminal.service.FieldsException;
 import org.gregochr.liminal.service.JwtService;
 import org.gregochr.liminal.service.LoginThrottleService;
 import org.gregochr.liminal.service.UserService;
+import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Duration;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @ExtendWith(MockitoExtension.class)
 class AuthControllerTest {
 
+    private static final String WRONG = "Invalid username or password";
+    private static final String HERE = "203.0.113.7";
+    private static final String REGISTRATION =
+        "{\"username\":\"alice\",\"displayName\":\"Alice\",\"password\":\"pass123\"}";
+
     @Mock private UserService userService;
     @Mock private JwtService jwtService;
 
-    private AuthController controller;
-    private LoginThrottleService loginThrottleService;
-    private org.springframework.mock.web.MockHttpServletRequest request;
+    private final MutableClock clock = new MutableClock();
+    private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        // Real throttle, not a mock: one of these tests asserts a 429 after repeated
-        // failures, which a mock would fake rather than demonstrate.
-        loginThrottleService = new LoginThrottleService(java.time.Clock.systemUTC());
-        controller = new AuthController(userService, jwtService, loginThrottleService);
-
-        request = new org.springframework.mock.web.MockHttpServletRequest();
-        request.setRemoteAddr("203.0.113.7");
+        // A real throttle: a mock would fake the 429 rather than show it.
+        mvc = Mvc.of(new AuthController(userService, jwtService, new LoginThrottleService(clock)));
     }
 
-    // -- Register --
-
-    @Test
-    void register_returns201WithToken() {
-        User user = User.builder().id(1L).username("alice").displayName("Alice").role(Role.USER).build();
-        when(userService.register("alice", "Alice", "pass123")).thenReturn(user);
-        when(jwtService.generateToken(1L, "alice")).thenReturn("jwt-token");
-
-        ResponseEntity<?> response = controller.register(Map.of(
-                "username", "alice",
-                "displayName", "Alice",
-                "password", "pass123"));
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) response.getBody();
-        assertThat(body).containsEntry("token", "jwt-token");
+    private ResultActions send(String path, String body, String from) throws Exception {
+        return mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body)
+            .with(request -> {
+                request.setRemoteAddr(from);
+                return request;
+            }));
     }
 
-    @Test
-    void register_returns409WhenUsernameTaken() {
-        when(userService.register("alice", "Alice", "pass"))
-                .thenThrow(new IllegalArgumentException("Username already taken"));
-
-        ResponseEntity<?> response = controller.register(Map.of(
-                "username", "alice",
-                "displayName", "Alice",
-                "password", "pass"));
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    private ResultActions login(String password, String from) throws Exception {
+        return send("/api/auth/login", "{\"username\":\"alice\",\"password\":\"" + password + "\"}", from);
     }
 
-    // -- Login --
+    private void refuse(String password) {
+        when(userService.authenticate("alice", password)).thenThrow(new IllegalArgumentException(WRONG));
+    }
 
-    @Test
-    void login_returns200WithToken() {
-        User user = User.builder().id(1L).username("alice").build();
-        when(userService.authenticate("alice", "pass123")).thenReturn(user);
-        when(jwtService.generateToken(1L, "alice")).thenReturn("jwt-token");
-
-        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "pass123"), request);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        @SuppressWarnings("unchecked")
-        Map<String, String> body = (Map<String, String>) response.getBody();
-        assertThat(body).containsEntry("token", "jwt-token");
+    private void accept(String password) {
+        when(userService.authenticate("alice", password))
+            .thenReturn(User.builder().id(Mvc.USER).username("alice").build());
+        when(jwtService.generateToken(Mvc.USER, "alice")).thenReturn("jwt-token");
     }
 
     @Test
-    void login_returns401OnBadCredentials() {
-        when(userService.authenticate("alice", "wrong"))
-                .thenThrow(new IllegalArgumentException("Invalid username or password"));
+    void registeringAnswers201WithATokenForTheNewUser() throws Exception {
+        when(userService.register("alice", "Alice", "pass123"))
+            .thenReturn(User.builder().id(Mvc.USER).username("alice").build());
+        when(jwtService.generateToken(Mvc.USER, "alice")).thenReturn("jwt-token");
 
-        ResponseEntity<?> response = controller.login(Map.of("username", "alice", "password", "wrong"), request);
+        send("/api/auth/register", REGISTRATION, HERE)
+            .andExpect(status().isCreated())
+            .andExpect(content().json("{\"token\":\"jwt-token\"}", JsonCompareMode.STRICT));
+    }
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    @Test
+    void registeringATakenNameAnswers409() throws Exception {
+        when(userService.register("alice", "Alice", "pass123"))
+            .thenThrow(new IllegalArgumentException("Username already taken: alice"));
+
+        send("/api/auth/register", REGISTRATION, HERE)
+            .andExpect(status().isConflict())
+            .andExpect(content().json("{\"error\":\"Username already taken: alice\"}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void registeringWithABadFieldAnswers400NamingIt() throws Exception {
+        when(userService.register(null, null, null))
+            .thenThrow(new FieldsException(Map.of("username", "Choose a username.")));
+
+        send("/api/auth/register", "{}", HERE)
+            .andExpect(status().isBadRequest())
+            .andExpect(content().json("{\"error\":\"Please check what you entered.\","
+                + "\"fields\":{\"username\":\"Choose a username.\"}}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void theRightPasswordAnswersAToken() throws Exception {
+        accept("pass123");
+
+        login("pass123", HERE).andExpect(status().isOk())
+            .andExpect(content().json("{\"token\":\"jwt-token\"}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void theWrongPasswordAnswers401() throws Exception {
+        refuse("wrong");
+
+        login("wrong", HERE).andExpect(status().isUnauthorized())
+            .andExpect(content().json("{\"error\":\"" + WRONG + "\"}", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void repeatedFailuresAreThrottledWithoutCheckingThePasswordAndSayHowLongToWait() throws Exception {
+        refuse("wrong");
+        for (int i = 0; i < 5; i++) {
+            login("wrong", HERE).andExpect(status().isUnauthorized());
+        }
+        clock.advance(Duration.ofMinutes(1));
+
+        login("wrong", HERE).andExpect(status().isTooManyRequests())
+            .andExpect(header().string("Retry-After", "840"))
+            .andExpect(content().json("{\"error\":\"Too many failed attempts. Try again later.\"}",
+                JsonCompareMode.STRICT));
+        verify(userService, times(5)).authenticate("alice", "wrong");
+        // Another address has its own count.
+        login("wrong", "203.0.113.8").andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void aCorrectPasswordForgetsTheFailuresForThatName() throws Exception {
+        refuse("wrong");
+        accept("right");
+        for (int i = 0; i < 4; i++) {
+            login("wrong", HERE).andExpect(status().isUnauthorized());
+        }
+        login("right", HERE).andExpect(status().isOk());
+
+        login("wrong", HERE).andExpect(status().isUnauthorized());
+        login("wrong", HERE).andExpect(status().isUnauthorized());
     }
 }
