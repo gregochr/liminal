@@ -113,6 +113,17 @@ class AlarmServiceTest extends AlarmServiceFixture {
     }
 
     @Test
+    void daysNotSaidAtAllAreOnlyWantedOfARepeatingAlarm() {
+        Alarm repeating = weekly();
+        repeating.setDays(null);
+        Alarm once = oneOff(LocalDate.of(2026, 3, 3), LocalTime.of(7, 0));
+        once.setDays(null);
+
+        assertThat(refusal(repeating)).containsOnly(Map.entry("days", "Choose at least one day."));
+        assertThat(service.create(sam, once).getDays()).isEmpty();
+    }
+
+    @Test
     void changingReschedulesAndLeavesARunningWakeAlone() throws SchedulerException {
         long id = service.create(sam, weekly()).getId();
         Alarm later = weekly();

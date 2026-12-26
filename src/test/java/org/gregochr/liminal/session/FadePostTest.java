@@ -193,4 +193,31 @@ class FadePostTest extends FadeBench {
         assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.RUNNING);
         assertThat(posted).singleElement().extracting(RampRequest::durationMs).isEqualTo(600_000L);
     }
+
+    @Test
+    void whatThisFadeLastSawIsPostedAgainOverAnythingNotedSince() {
+        Fade fade = running();
+        RampRequest elsewhere = new RampRequest("other-1", "linear", BigDecimal.TEN, BigDecimal.ONE, null, null, 1_000,
+            NOW.plusSeconds(1), false);
+        session.note(TARGET, note -> note.carrying(elsewhere));
+        followed.put(LOUNGE, at(room("PLAYING", "radio_one", 20, List.of("lounge"))));
+        epoch = "epoch-2";
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.PENDING);
+        posted.clear();
+
+        assertThat(fade.tick(() -> true)).isEqualTo(Fade.Status.RUNNING);
+        assertThat(posted).singleElement().extracting(RampRequest::rampKey).isEqualTo(SLEEP_KEY);
+    }
+
+    @Test
+    void aRunningFadeIsKeptAsItIsSeen() {
+        Fade fade = fade();
+        fade.tick(() -> true);
+        followed.put(LOUNGE, new ResourceState(room("PLAYING", "radio_one", 20, List.of("lounge")), null,
+            member(SLEEP_KEY, NOW, 500_000, 0)));
+
+        fade.tick(() -> true);
+
+        assertThat(session.note(TARGET).ramp().durationMs()).isEqualTo(500_000);
+    }
 }

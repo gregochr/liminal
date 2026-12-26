@@ -13,6 +13,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 
@@ -31,6 +32,8 @@ class EmptyValuesIT {
     private static final String SETTINGS = "{\"sonosEnabled\":false,\"hueEnabled\":false,\"sleepMinutes\":30,"
         + "\"sleepCurve\":\"linear\",\"sonosRooms\":%s,\"hueGroups\":%s,\"wakeFavourite\":%s}";
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @Autowired private MockMvc mockMvc;
 
     private String token;
@@ -40,10 +43,10 @@ class EmptyValuesIT {
     void signUp() throws Exception {
         String person = "{\"username\":\"empty\",\"displayName\":\"E\",\"password\":\"correct-horse-battery\"}";
         String answer = send(HttpMethod.POST, "/api/auth/register", person).getContentAsString();
-        token = answer.replaceAll(".*\"token\":\"([^\"]+)\".*", "$1");
+        token = JSON.readTree(answer).path("token").asString();
         String monday = ALARM.formatted("[\"MONDAY\"]", "07:00");
         String made = send(HttpMethod.POST, "/api/alarms", monday).getContentAsString();
-        alarm = Long.parseLong(made.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        alarm = JSON.readTree(made).path("id").asLong();
     }
 
     private MockHttpServletResponse send(HttpMethod method, String path, String body) throws Exception {
