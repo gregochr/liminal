@@ -60,19 +60,96 @@ cp .env.example .env
 
 [`CLAUDE.md`](CLAUDE.md#environment-variables) lists every variable.
 
+### Replacing an older copy on the same box
+
+An older copy of liminal and this one have the same compose project name and both use port 8084, so stop the old one
+first. In the old folder, here `~/liminal`, run this **without** `-v`, which keeps its database volume. It also removes
+the old network, which must happen or the fixed subnet cannot be applied:
+
+```bash
+docker compose down
+```
+
+Keep the old app image under a name of its own, as building the new copy takes the name `liminal-app`:
+
+```bash
+docker image tag liminal-app liminal-app-old
+```
+
+Move the old folder aside:
+
+```bash
+mv ~/liminal ~/liminal-old
+```
+
+Clone the repository fresh, over SSH:
+
+```bash
+git clone git@github.com:gregochr/liminal.git ~/liminal
+```
+
+Do not copy the old `.env`: make a new one from `.env.example`. Only the tunnel token may be reused, and only if it is
+liminal's own tunnel.
+
+**The tunnel.** Liminal runs its own `cloudflared` container and must have a tunnel of **its own**. Never give it the
+token of a `cloudflared` that already serves other sites on the box: Cloudflare would spread every site's requests over
+both, and the other sites' requests would fail in the container, which cannot reach them. If the public hostname is a
+route of the box's own tunnel, then in the Cloudflare dashboard delete it there and add it to liminal's tunnel with the
+service `http://app:8080`. A hostname can be on one tunnel only and is down between the two changes, so do this once the
+new copy is up (step 7 below).
+
+**Going back.** In the new folder, `~/liminal`, stop the new copy:
+
+```bash
+docker compose down
+```
+
+In the Cloudflare dashboard, delete the hostname's route from liminal's tunnel and put it back as it was. Give the old
+image its name again:
+
+```bash
+docker image tag liminal-app-old liminal-app
+```
+
+Then, in `~/liminal-old`, start the old copy. `-p liminal` is needed: the folder has a new name, and without it compose
+would make a new, empty volume instead of using the old one.
+
+```bash
+docker compose -p liminal up -d
+```
+
+**When you are content** with the new copy, delete the old folder:
+
+```bash
+rm -rf ~/liminal-old
+```
+
+Delete the old database volume. This cannot be undone:
+
+```bash
+docker volume rm liminal_liminal-pgdata
+```
+
+Delete the old image:
+
+```bash
+docker image rm liminal-app-old
+```
+
 ### The first start on the new database
 
 The move to home-control starts on an empty database, in a new volume (`liminal-pgdata-home-control`). Nothing is
-carried over.
+carried over. If an older copy runs on the box, do the steps above first, as far as the new clone.
 
 1. Set a **new** `JWT_SECRET`, also if you have one already. User ids start again at 1.
 2. Set `DB_PASSWORD` and the other settings above.
 3. Add the firewall rules that let `LIMINAL_SUBNET` reach ports 8781 and 8782 on the host:
    home-control's [`docs/SETUP.md`](https://github.com/gregochr/home-control/blob/main/docs/SETUP.md), section 5.
-4. Check the tunnel's route in the Cloudflare dashboard, before the first start: the public hostname's service must be
-   `http://app:8080`. A route to the host's address and port 8084 stops working, because that port is now open to the
-   host alone. Leave Cloudflare's "Remove visitor IP headers" transform off: without `CF-Connecting-IP` every visitor
-   counts as one for the login throttle.
+4. Check the tunnel in the Cloudflare dashboard, before the first start: `CLOUDFLARE_TUNNEL_TOKEN` is the token of
+   liminal's own tunnel, and if the public hostname is one of its routes, the service must be `http://app:8080`. If the
+   hostname is still a route of another tunnel, leave it until step 7. A route to the host's address and port 8084 stops
+   working, because that port is now open to the host alone. Leave Cloudflare's "Remove visitor IP headers" transform
+   off: without `CF-Connecting-IP` every visitor counts as one for the login throttle.
 5. Check that `docker version` shows a server of 28.0 or later: older ones let other machines on the same network
    segment reach a port published on 127.0.0.1.
 6. Start it:
@@ -81,11 +158,13 @@ carried over.
    docker compose up -d --build
    ```
 
-7. Register again, then choose the rooms, favourites and lights in Settings, and set the alarms.
-8. On **each** phone, turn alerts on again in Settings and send a test alert. The new database holds no subscriptions.
-9. Make the checks under "Going live" in home-control's `docs/STEP-9G.md`, section 4.
+7. If the public hostname is still a route of another tunnel, move it to liminal's tunnel now, as under "The tunnel"
+   above.
+8. Register again, then choose the rooms, favourites and lights in Settings, and set the alarms.
+9. On **each** phone, turn alerts on again in Settings and send a test alert. The new database holds no subscriptions.
+10. Make the checks under "Going live" in home-control's `docs/STEP-9G.md`, section 4.
 
-The old database volume is left alone; delete it when you are content.
+The old database volume is left alone; delete it when you are content, as above.
 
 Later updates are the `docker compose` command again.
 
