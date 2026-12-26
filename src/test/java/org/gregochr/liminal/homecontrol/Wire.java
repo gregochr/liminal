@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import au.com.dius.pact.core.model.V4Interaction;
 import au.com.dius.pact.core.model.V4Pact;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 
 /** Readers for the messages of liminal's pacts. */
@@ -50,7 +50,7 @@ final class Wire {
             .findFirst().orElseThrow(() -> new AssertionError("The pact has no message " + description));
         try {
             return JSON.readTree(text);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new AssertionError("The message " + description + " is not JSON", e);
         }
     }

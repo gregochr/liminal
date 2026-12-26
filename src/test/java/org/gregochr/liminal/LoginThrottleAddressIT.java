@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class LoginThrottleAddressIT {
 
-    private static final String FORWARDING = "server.forward-headers-strategy=framework";
+    private static final String FORWARDING = "server.request.header.forwarded.strategy=framework";
 
     /** The statuses of this many wrong passwords, each for a name of its own so that only the address is counted. */
     private static List<Integer> guesses(int port, String run, int many, Headers headers)

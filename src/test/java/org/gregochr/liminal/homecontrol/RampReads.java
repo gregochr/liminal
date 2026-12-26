@@ -2,7 +2,7 @@ package org.gregochr.liminal.homecontrol;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import java.time.Instant;
 
 /**
@@ -18,10 +18,10 @@ final class RampReads {
     }
 
     private static JsonNode data(JsonNode message, String type, String service, String resource) {
-        assertThat(message.path("type").asText()).isEqualTo(type);
-        assertThat(message.path("service").asText()).isEqualTo(service);
-        assertThat(message.path("resource").asText()).isEqualTo(resource);
-        assertThat(message.path("epoch").asText()).matches(PactBodies.UUID_REGEX);
+        assertThat(message.path("type").asString()).isEqualTo(type);
+        assertThat(message.path("service").asString()).isEqualTo(service);
+        assertThat(message.path("resource").asString()).isEqualTo(resource);
+        assertThat(message.path("epoch").asString()).matches(PactBodies.UUID_REGEX);
         assertThat(message.path("seq").isIntegralNumber()).isTrue();
         return message.path("data");
     }
@@ -32,12 +32,12 @@ final class RampReads {
         assertThat(data.path("reported").path("online").asBoolean()).isTrue();
         JsonNode ramp = data.path("ramp");
         assertThat(ramp.isObject()).isTrue();
-        assertThat(ramp.path("rampKey").asText()).matches(PactBodies.RAMP_KEY_REGEX);
-        assertThat(ramp.path("state").asText()).isIn("scheduled", "running", "ending");
+        assertThat(ramp.path("rampKey").asString()).matches(PactBodies.RAMP_KEY_REGEX);
+        assertThat(ramp.path("state").asString()).isIn("scheduled", "running", "ending");
         assertThat(ramp.path("from").isNumber()).isTrue();
         assertThat(ramp.path("to").isNumber()).isTrue();
-        assertThat(Instant.parse(ramp.path("endAt").asText()))
-            .isAfterOrEqualTo(Instant.parse(ramp.path("startAt").asText()));
+        assertThat(Instant.parse(ramp.path("endAt").asString()))
+            .isAfterOrEqualTo(Instant.parse(ramp.path("startAt").asString()));
         assertThat(ramp.path("failures").asInt()).as("a ramp that is not struggling has 0 failures").isZero();
         assertThat(ramp.has("lastProblem")).isTrue();
         assertThat(ramp.path("lastProblem").isNull()).isTrue();
@@ -47,7 +47,7 @@ final class RampReads {
     static void assertStruggling(JsonNode message, String service, String resource) {
         JsonNode ramp = data(message, "state", service, resource).path("ramp");
         assertThat(ramp.path("failures").asInt()).isPositive();
-        assertThat(ramp.path("lastProblem").path("type").asText()).startsWith(PactBodies.PROBLEM_PREFIX);
+        assertThat(ramp.path("lastProblem").path("type").asString()).startsWith(PactBodies.PROBLEM_PREFIX);
     }
 
     /** A state with no ramp: the member is there, and null. */
@@ -60,28 +60,28 @@ final class RampReads {
     /** A ramp's {@code cancelled} outcome, with the reason and, where a command caused it, that command's id. */
     static void assertCancelled(JsonNode message, String service, String resource, String reason, boolean byCommand) {
         JsonNode data = data(message, "command", service, resource);
-        assertThat(data.path("command").asText()).isEqualTo("ramp");
-        assertThat(data.path("status").asText()).isEqualTo("cancelled");
-        assertThat(data.path("cancelReason").asText()).isEqualTo(reason);
+        assertThat(data.path("command").asString()).isEqualTo("ramp");
+        assertThat(data.path("status").asString()).isEqualTo("cancelled");
+        assertThat(data.path("cancelReason").asString()).isEqualTo(reason);
         assertThat(data.has("byCommandId")).isEqualTo(byCommand);
-        assertThat(data.path("clientId").asText()).isEqualTo(PactBodies.CLIENT);
+        assertThat(data.path("clientId").asString()).isEqualTo(PactBodies.CLIENT);
     }
 
     /** A ramp that failed, with the problem and the step that failed. */
     static void assertFailed(JsonNode message, String service, String resource, String step) {
         JsonNode data = data(message, "command", service, resource);
-        assertThat(data.path("command").asText()).isEqualTo("ramp");
-        assertThat(data.path("status").asText()).isEqualTo("failed");
-        assertThat(data.path("problem").path("type").asText()).startsWith(PactBodies.PROBLEM_PREFIX);
-        assertThat(data.path("problem").path("failedStep").asText()).isEqualTo(step);
+        assertThat(data.path("command").asString()).isEqualTo("ramp");
+        assertThat(data.path("status").asString()).isEqualTo("failed");
+        assertThat(data.path("problem").path("type").asString()).startsWith(PactBodies.PROBLEM_PREFIX);
+        assertThat(data.path("problem").path("failedStep").asString()).isEqualTo(step);
         assertThat(data.has("cancelReason")).isFalse();
     }
 
     /** A ramp whose end landed. */
     static void assertSucceeded(JsonNode message, String service, String resource) {
         JsonNode data = data(message, "command", service, resource);
-        assertThat(data.path("command").asText()).isEqualTo("ramp");
-        assertThat(data.path("status").asText()).isEqualTo("succeeded");
-        assertThat(Instant.parse(data.path("finishedAt").asText())).isNotNull();
+        assertThat(data.path("command").asString()).isEqualTo("ramp");
+        assertThat(data.path("status").asString()).isEqualTo("succeeded");
+        assertThat(Instant.parse(data.path("finishedAt").asString())).isNotNull();
     }
 }

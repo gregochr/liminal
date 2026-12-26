@@ -1,7 +1,7 @@
 package org.gregochr.liminal.homecontrol;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -55,7 +55,8 @@ final class EventMirror {
         if (type == null || epoch == null || !event.path("seq").isIntegralNumber()) {
             return broken();
         }
-        long seq = event.path("seq").longValue();
+        // Of any size, as a whole number: only its low 64 bits are compared.
+        long seq = event.path("seq").bigIntegerValue().longValue();
         if ("snapshot".equals(type)) {
             return snapshot(id, epoch, seq, event.path("data"), trusted);
         }
@@ -81,7 +82,7 @@ final class EventMirror {
     private static JsonNode parse(String data) {
         try {
             return HomeControlHttp.JSON.readTree(data);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }

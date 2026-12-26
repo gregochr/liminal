@@ -1,7 +1,7 @@
 package org.gregochr.liminal;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.service.engine.EngineNews;
@@ -73,7 +73,7 @@ class BackendApiIT {
         token = null;
         return body(call("POST", "/api/auth/register",
             "{\"username\":\"" + name + "\",\"displayName\":\"A\",\"password\":\"a-long-password\"}"))
-            .get("token").asText();
+            .get("token").asString();
     }
 
     private HttpRequest.Builder request(String path) {
@@ -138,7 +138,7 @@ class BackendApiIT {
 
         assertThat(catalogue.at("/sonos/available").asBoolean()).isFalse();
         assertThat(catalogue.at("/sonos/rooms").isEmpty()).isTrue();
-        assertThat(catalogue.at("/hue/zones/0/rooms/0").asText()).isEqualTo("rooms/atrium");
+        assertThat(catalogue.at("/hue/zones/0/rooms/0").asString()).isEqualTo("rooms/atrium");
     }
 
     @Test
@@ -175,7 +175,7 @@ class BackendApiIT {
 
         JsonNode snooze = body(call("POST", path + "/snooze", null));
         assertThat(snooze.get("alarmId").asLong()).isEqualTo(id);
-        assertThat(snooze.get("restartAt").asText()).endsWith("Z");
+        assertThat(snooze.get("restartAt").asString()).endsWith("Z");
         expect(call("POST", path + "/snooze", null), 409, "{'error':'This alarm is already snoozed.'}");
         expect(call("DELETE", path + "/snooze", null), 204, null);
         expect(call("POST", path + "/stop", null), 200, "{'outcome':'QUIET'}");
@@ -186,7 +186,7 @@ class BackendApiIT {
         String weekly = "{\"alarmType\":\"RECURRING\",\"wakeTime\":\"07:00\"," + VOLUMES + ",\"days\":";
         expect(call("PUT", path, weekly + "[]}"), 400, null);
         expect(call("PUT", path, weekly + "[\"MONDAY\"]}"), 200, null);
-        assertThat(body(call("GET", "/api/alarms", null)).get(0).get("days").get(0).asText()).isEqualTo("MONDAY");
+        assertThat(body(call("GET", "/api/alarms", null)).get(0).get("days").get(0).asString()).isEqualTo("MONDAY");
 
         String mine = token;
         token = register();
@@ -248,7 +248,7 @@ class BackendApiIT {
     @Test
     void theEventStreamSendsThePictureAndThenFailures() throws Exception {
         engine.sessions.put(userId, List.of(FakeEngine.sleep(SessionPhase.RUNNING)));
-        String ticket = body(call("POST", "/api/events/ticket", null)).get("ticket").asText();
+        String ticket = body(call("POST", "/api/events/ticket", null)).get("ticket").asString();
         token = null;
         HttpResponse<InputStream> stream = http.send(request("/api/events?ticket=" + ticket).GET().build(),
             HttpResponse.BodyHandlers.ofInputStream());
@@ -259,7 +259,7 @@ class BackendApiIT {
                 new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
             assertThat(next(reader, "event:")).isEqualTo("event:state");
             JsonNode state = json.readTree(next(reader, "data:").substring(5));
-            assertThat(state.at("/sleep/phase").asText()).isEqualTo("RUNNING");
+            assertThat(state.at("/sleep/phase").asString()).isEqualTo("RUNNING");
             assertThat(state.at("/sleep/startAt").isNull()).isTrue();
             assertThat(state.get("wakes").isEmpty()).isTrue();
 

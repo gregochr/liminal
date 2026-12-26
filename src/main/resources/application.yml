@@ -2,6 +2,11 @@ spring:
   application:
     name: liminal
 
+  # The API's JSON is written and read as it was with Jackson 2: members in the order declared, enums by name, a
+  # missing number read as none. WireContractIT holds it.
+  jackson:
+    use-jackson2-defaults: true
+
   datasource:
     url: jdbc:h2:mem:liminal
     driver-class-name: org.h2.Driver
@@ -15,14 +20,9 @@ spring:
       connection-timeout: 3000
 
   jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: create-drop
     open-in-view: false
-
-  h2:
-    console:
-      enabled: true
 
   # Quartz persistence.
   #
@@ -53,6 +53,13 @@ spring:
       org.quartz.scheduler.makeSchedulerThreadDaemon: true
       org.quartz.threadPool.makeThreadsDaemons: true
       org.quartz.threadPool.threadCount: 20
+
+# /actuator/health answers its status alone, as before Spring Boot 4 added the liveness and readiness groups.
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: false
 
 # Zone in which alarm wall-clock times ("07:00") are interpreted. Explicit on purpose: the JVM
 # default is UTC in a container, which fired every alarm an hour late during British Summer

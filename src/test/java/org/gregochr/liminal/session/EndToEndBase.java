@@ -89,7 +89,7 @@ abstract class EndToEndBase {
         seconds(20);
         HttpResponse<String> response = answer.get(EndToEndClient.SECONDS, TimeUnit.SECONDS);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-        return FakeApi.JSON.readTree(response.body()).get("outcome").asText();
+        return FakeApi.JSON.readTree(response.body()).get("outcome").asString();
     }
 
     static String alarmPath(long alarmId, String action) {

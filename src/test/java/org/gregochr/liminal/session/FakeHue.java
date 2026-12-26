@@ -1,6 +1,6 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.gregochr.liminal.homecontrol.Reported;
 
 import java.io.IOException;
@@ -68,7 +68,7 @@ final class FakeHue extends FakeApi {
             return null;
         }
         boolean past = body.has("startAt")
-            && Instant.parse(body.get("startAt").asText()).isBefore(sim.clock.instant());
+            && Instant.parse(body.get("startAt").asString()).isBefore(sim.clock.instant());
         boolean wrong = body.has("mirekFrom") && !body.has("mirekTo")
             || past && (!body.has("from") || body.has("mirekTo") && !body.has("mirekFrom"));
         return wrong ? Answer.problem(400, false, "invalid-request", null) : null;

@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service.push;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.service.FieldsException;
 import org.junit.jupiter.api.Test;
@@ -119,7 +119,7 @@ class NotificationServiceTest extends NotificationFixture {
         assertThat(delivered).isEqualTo(1);
         assertThat(endpoints(sam)).containsExactlyInAnyOrder(ENDPOINT, refused, silent, redirected);
         assertThat(payloads).hasSize(6).allSatisfy(payload -> assertThat(new ObjectMapper().readTree(payload)
-            .get("body").asText()).isEqualTo("Body \"quoted\""));
+            .get("body").asString()).isEqualTo("Body \"quoted\""));
         assertThat(allLogged()).contains("status=500", "TimeoutException").doesNotContain("push.example.test");
     }
 

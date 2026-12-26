@@ -1,6 +1,6 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -79,7 +79,7 @@ final class EndToEndClient {
         token = null;
         token = call(POST, "/api/auth/register",
             "{\"username\":\"" + name + "\",\"displayName\":\"A\",\"password\":\"a-long-password\"}", 201)
-            .get("token").asText();
+            .get("token").asString();
     }
 
     long userId() {
@@ -87,7 +87,7 @@ final class EndToEndClient {
     }
 
     String eventTicket() {
-        return call(POST, "/api/events/ticket", null, 200).get("ticket").asText();
+        return call(POST, "/api/events/ticket", null, 200).get("ticket").asString();
     }
 
     EndToEndStream listen() throws IOException, InterruptedException {

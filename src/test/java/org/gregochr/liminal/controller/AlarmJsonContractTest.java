@@ -1,7 +1,7 @@
 package org.gregochr.liminal.controller;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.gregochr.liminal.support.ProductionObjectMapper;
@@ -43,7 +43,7 @@ class AlarmJsonContractTest {
     }
 
     /** The alarm the controller hands to the service for this body. */
-    private Alarm read(String body) throws JsonProcessingException {
+    private Alarm read(String body) throws JacksonException {
         return mapper.readValue(body, AlarmRequest.class).toAlarm();
     }
 

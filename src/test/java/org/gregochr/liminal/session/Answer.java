@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Collection;
 import java.nio.charset.StandardCharsets;
 import java.net.URLDecoder;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /** What a fake service answers. */
 record Answer(int status, boolean applied, String body) {

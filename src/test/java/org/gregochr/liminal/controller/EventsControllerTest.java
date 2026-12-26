@@ -1,6 +1,6 @@
 package org.gregochr.liminal.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
 import org.gregochr.liminal.service.SseTicketService;
@@ -55,7 +55,7 @@ class EventsControllerTest {
             .andExpect(jsonPath("$.expiresInSeconds").value(60))
             .andReturn().getResponse().getContentAsString();
 
-        String ticket = new ObjectMapper().readTree(body).get("ticket").asText();
+        String ticket = new ObjectMapper().readTree(body).get("ticket").asString();
         assertThat(tickets.resolve(ticket)).contains(Mvc.USER);
     }
 

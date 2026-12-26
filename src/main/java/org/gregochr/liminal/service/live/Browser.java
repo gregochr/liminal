@@ -1,7 +1,6 @@
 package org.gregochr.liminal.service.live;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
@@ -124,7 +123,7 @@ class Browser implements Runnable {
         String body;
         try {
             body = json.writeValueAsString(assembler.build(userId));
-        } catch (JsonProcessingException | RuntimeException e) {
+        } catch (RuntimeException e) {
             log.error("The state could not be built — userId={}: {}", userId, e.getClass().getSimpleName());
             return;
         }

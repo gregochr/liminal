@@ -1,8 +1,9 @@
 package org.gregochr.liminal.homecontrol;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
@@ -10,7 +11,6 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.List;
@@ -25,7 +25,8 @@ final class HomeControlHttp implements ServiceReads {
     /** The label every request carries. */
     static final String CLIENT_ID = "liminal";
 
-    static final ObjectMapper JSON = new ObjectMapper();
+    /** With Jackson 2's defaults, which the services' answers were first read with. */
+    static final ObjectMapper JSON = JsonMapper.builderWithJackson2Defaults().build();
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeControlHttp.class);
     private static final String PREFER_WAIT = "wait=10";
@@ -73,9 +74,9 @@ final class HomeControlHttp implements ServiceReads {
                 request.contentType(MediaType.APPLICATION_JSON).body(JSON.writeValueAsBytes(body));
             }
             return request.exchange((sent, response) -> CommandResults.of(kind, new CommandResults.Answer(
-                response.getStatusCode().value(), response.getHeaders().containsKey("Preference-Applied"),
+                response.getStatusCode().value(), response.getHeaders().containsHeader("Preference-Applied"),
                 WireReader.body(response.getBody()), response.getHeaders().getFirst("Location"))));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             LOG.debug("A home-control command got no answer: {}", e.getClass().getSimpleName());
             return CommandResults.ofFailure(e);
         }

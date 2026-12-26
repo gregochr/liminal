@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service.live;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.Test;
 

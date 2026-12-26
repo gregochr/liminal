@@ -1,9 +1,9 @@
 package org.gregochr.liminal.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.gregochr.liminal.config.ValidationErrorHandler;
 import org.gregochr.liminal.support.ProductionObjectMapper;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -21,7 +21,7 @@ final class Mvc {
     /** The signed-in user; not the id of any alarm in these tests. */
     static final long USER = 7L;
 
-    private static final ObjectMapper JSON = ProductionObjectMapper.create();
+    private static final JsonMapper JSON = ProductionObjectMapper.create();
 
     private Mvc() {
     }
@@ -30,7 +30,7 @@ final class Mvc {
         return MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new ValidationErrorHandler())
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
-            .setMessageConverters(new MappingJackson2HttpMessageConverter(JSON))
+            .setMessageConverters(new JacksonJsonHttpMessageConverter(JSON))
             .build();
     }
 

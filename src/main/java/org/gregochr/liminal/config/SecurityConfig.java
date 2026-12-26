@@ -1,12 +1,9 @@
 package org.gregochr.liminal.config;
 
 import jakarta.servlet.DispatcherType;
-import java.util.List;
-import org.springframework.core.env.Environment;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -22,11 +19,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
-    private final Environment environment;
 
-    /** Creates the configuration with the JWT filter and the environment used to detect the production profile. */
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, Environment environment) {
-        this.environment = environment;
+    /** Creates the configuration with the JWT filter. */
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
     }
 
@@ -36,7 +31,6 @@ public class SecurityConfig {
      */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-        boolean console = !List.of(environment.getActiveProfiles()).contains("prod");
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -50,11 +44,6 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/actuator/health"
                         ).permitAll()
-                        // The H2 console is dev-only. Refused under the prod profile, rather than left to
-                        // the last rule below, which lets everything through: application-prod.yml turning the
-                        // console off must not be the only thing that keeps it shut.
-                        .requestMatchers("/h2-console/**")
-                        .access((authentication, request) -> new AuthorizationDecision(console))
                         // The event stream is the one endpoint a ticket may reach. Listed
                         // before /api/** so it wins, and it still accepts a normal JWT.
                         .requestMatchers("/api/events").hasAnyRole("USER", "STREAM")
@@ -65,7 +54,6 @@ public class SecurityConfig {
                         .requestMatchers("/api/**").hasRole("USER")
                         .anyRequest().permitAll()
                 )
-                .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin())) // H2 console
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
