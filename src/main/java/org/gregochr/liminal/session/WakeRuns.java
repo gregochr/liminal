@@ -290,7 +290,7 @@ public final class WakeRuns {
                 tell(firing, "No wake-up music", plan.lacking());
                 plans.startingWithout(plan);
             }
-            Instant least = context.ports().now().plus(SessionEngine.LATE_DEADLINE);
+            Instant least = context.ports().now().plus(TakingUp.LATE_DEADLINE);
             engine.startWake(plan, firing.deadline().isAfter(least) ? firing.deadline() : least)
                 .thenAccept(firing.result()::complete);
             done(firing);

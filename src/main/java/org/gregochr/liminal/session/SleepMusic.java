@@ -2,6 +2,7 @@ package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.RampRequest;
 import org.gregochr.liminal.homecontrol.Reported;
+import org.gregochr.liminal.homecontrol.ResourceState;
 import org.gregochr.liminal.homecontrol.ServiceState;
 
 import java.math.BigDecimal;
@@ -28,9 +29,12 @@ final class SleepMusic {
     private final Calls calls;
     private final SleepPlan plan;
     private final List<String> mine;
+    /** Whether liminal has restarted since the sleep began, when a play it sent before may still be on its way. */
+    private final boolean resumed;
     private boolean regrouped;
 
-    SleepMusic(Session session, Calls calls) {
+    SleepMusic(Session session, Calls calls, boolean resumed) {
+        this.resumed = resumed;
         this.session = session;
         this.calls = calls;
         this.plan = (SleepPlan) session.plan();
@@ -103,16 +107,27 @@ final class SleepMusic {
         if (reply.outcome() == Reply.Outcome.ENDED) {
             return false;
         }
-        return reply.outcome() == Reply.Outcome.FAILED ? failed(reply.reason()) : awaitPlaying(use);
+        if (reply.outcome() != Reply.Outcome.FAILED) {
+            return awaitPlaying(use, Duration.ZERO);
+        }
+        // Stale: queued behind something, which after a restart may be the play this sleep sent before it. Only the
+        // state can say whose music comes of it.
+        return resumed && "stale".equals(reply.reason())
+            ? awaitPlaying(use, Calls.SETTLE_LIMIT) : failed(reply.reason());
     }
 
-    private boolean awaitPlaying(List<String> use) {
-        Instant since = calls.tick();
+    /** Waits for the favourite to show; while a command is pending, for as long as given, it has had no time yet. */
+    private boolean awaitPlaying(List<String> use, Duration queued) {
+        Instant first = calls.tick();
+        Instant since = first;
         while (unchanged()) {
             Optional<ServiceState> fresh = calls.ports().sonos().state();
             if (fresh.filter(state -> playingThere(state, use)
                     && Rooms.doing(state, use.get(0), plan.favourite()) == Rooms.Doing.OURS).isPresent()) {
                 return true;
+            }
+            if (calls.since(first).compareTo(queued) < 0 && pending(fresh, use.get(0))) {
+                since = calls.tick();
             }
             boolean coming = fresh.filter(state -> Rooms.transitioning(state, use.get(0))
                 && Rooms.doing(state, use.get(0), plan.favourite()) == Rooms.Doing.OURS).isPresent();
@@ -124,6 +139,11 @@ final class SleepMusic {
             }
         }
         return false;
+    }
+
+    private static boolean pending(Optional<ServiceState> fresh, String room) {
+        return fresh.flatMap(state -> state.resource(Rooms.path(room)))
+            .map(ResourceState::pendingCommandId).isPresent();
     }
 
     private boolean failed(String reason) {
