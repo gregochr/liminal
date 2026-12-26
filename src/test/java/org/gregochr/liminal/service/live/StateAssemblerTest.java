@@ -103,6 +103,25 @@ class StateAssemblerTest {
     }
 
     @Test
+    void theMarkFollowsTheStoredAlarmsNotTheSessionsAndIsKeptWhileTheyCannotBeRead() {
+        Alarm on = Alarm.builder().id(5L).enabled(true).build();
+        Alarm off = Alarm.builder().id(5L).enabled(false).build();
+        when(alarms.findByUserId(1L)).thenThrow(down()).thenReturn(List.of(on), List.of(on), List.of(off))
+            .thenThrow(down());
+
+        String neverRead = assembler.build(1).alarms();
+        String first = assembler.build(1).alarms();
+        engine.sessions.put(1L, List.of(session(5L, LATE, SessionPhase.RUNNING, 4)));
+        String ringing = assembler.build(1).alarms();
+        String switchedOff = assembler.build(1).alarms();
+        String databaseDown = assembler.build(1).alarms();
+
+        assertThat(neverRead).isNull();
+        assertThat(first).isNotNull().isEqualTo(ringing).isNotEqualTo(switchedOff);
+        assertThat(databaseDown).isEqualTo(switchedOff);
+    }
+
+    @Test
     void aDatabaseThatHangsDoesNotHoldBackARingingAlarmAndItsAnswerIsUsedWhenItComes() throws Exception {
         CountDownLatch answer = new CountDownLatch(1);
         List<Thread> readers = new CopyOnWriteArrayList<>();
