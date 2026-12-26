@@ -1,6 +1,6 @@
 package org.gregochr.liminal.homecontrol;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.time.format.DateTimeFormatter;

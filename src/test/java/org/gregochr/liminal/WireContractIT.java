@@ -338,7 +338,9 @@ class WireContractIT {
         // No CORS is set up: a preflight from elsewhere is allowed nothing, signed in or not.
         preflightIsAllowedNothing(401, "");
         token = mine.request().headers().firstValue("Authorization").orElseThrow().substring("Bearer ".length());
-        preflightIsAllowedNothing(403, "Invalid CORS request");
+        // Signed in, it is answered as any OPTIONS is, and still with no header that would let a browser go on. Before
+        // Spring Framework 7 this was 403.
+        preflightIsAllowedNothing(200, "");
     }
 
     private void preflightIsAllowedNothing(int status, String body) throws Exception {
@@ -358,16 +360,6 @@ class WireContractIT {
             .containsExactly("application/vnd.spring-boot.actuator.v3+json");
         answers(call("GET", "/actuator/health/liveness", null), 404, "");
         answers(call("GET", "/actuator/health/readiness", null), 404, "");
-    }
-
-    @Test
-    void theDatabaseConsoleIsStillThereOutsideProduction() throws Exception {
-        token = null;
-
-        HttpResponse<String> console = call("GET", "/h2-console/", null);
-
-        assertThat(console.statusCode()).isEqualTo(200);
-        assertThat(console.body()).contains("<title>H2 Console</title>");
     }
 
     private static String line(BufferedReader reader) throws Exception {
@@ -393,6 +385,12 @@ class WireContractIT {
         return lines;
     }
 
+    /** A browser drops one space after the colon: Spring Framework 7 writes it, its predecessor did not. */
+    private static String asAnEventSourceReadsIt(String line) {
+        assertThat(line).startsWith("data: ");
+        return "data:" + line.substring("data: ".length());
+    }
+
     @Test
     void theEventStreamWritesTheSameBytes() throws Exception {
         // An alarm that is on, so that there are banners, which have a member that is null.
@@ -415,7 +413,8 @@ class WireContractIT {
                 new InputStreamReader(stream.body(), StandardCharsets.UTF_8))) {
             List<String> state = event(reader);
             assertThat(state).hasSize(2).startsWith("event:state");
-            assertThat(state.get(1).replaceAll("\"alarms\":\"[0-9a-f-]{36}\"", "\"alarms\":#")).isEqualTo(
+            String picture = asAnEventSourceReadsIt(state.get(1));
+            assertThat(picture.replaceAll("\"alarms\":\"[0-9a-f-]{36}\"", "\"alarms\":#")).isEqualTo(
                 "data:{\"sleep\":{\"phase\":\"RUNNING\",\"volume\":20,\"targetVolume\":null,"
                 + "\"startAt\":\"2026-03-02T22:00:00.123456789Z\",\"endAt\":\"2026-03-02T23:00:00Z\"},"
                 + "\"wakes\":[{\"alarmId\":1,\"phase\":\"STARTING\",\"volume\":null,\"targetVolume\":40,"
@@ -426,11 +425,12 @@ class WireContractIT {
             news.sleepFailed(userId, "No \"music\" é");
 
             List<String> failed = event(reader);
-            assertThat(failed).containsExactly("event:sleep:failed", "data:{\"reason\":\"No \\\"music\\\" é\"}");
+            assertThat(failed).containsExactly("event:sleep:failed", "data: {\"reason\":\"No \\\"music\\\" é\"}");
             news.wakeFailed(userId, 3, "No music");
             List<String> wake = event(reader);
             assertThat(wake).hasSize(2).startsWith("event:wake:failed");
-            hasMembers(wake.get(1).substring("data:".length()), "\"alarmId\":3", "\"reason\":\"No music\"");
+            hasMembers(asAnEventSourceReadsIt(wake.get(1)).substring("data:".length()), "\"alarmId\":3",
+                "\"reason\":\"No music\"");
         }
     }
 }

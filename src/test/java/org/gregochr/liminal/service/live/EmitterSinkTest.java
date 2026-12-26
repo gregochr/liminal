@@ -27,7 +27,7 @@ class EmitterSinkTest {
         verify(emitter, times(2)).send(sent.capture());
         assertThat(sent.getAllValues()).extracting(builder -> builder.build().stream()
                 .map(part -> String.valueOf(part.getData())).collect(Collectors.joining()))
-            .containsExactly("event:state\ndata:{}\n\n", ":heartbeat\n\n");
+            .containsExactly("event:state\ndata: {}\n\n", ":heartbeat\n\n");
         verify(emitter).complete();
     }
 }

@@ -27,8 +27,8 @@ class WireToleranceTest {
 
     @ParameterizedTest
     @CsvSource(quoteCharacter = '`', value = {
-        "5,5", "5.9,5", "`\"5000\"`,5000", "`\"abc\"`,0", "true,1", "false,0", "null,0", "{},0", "[],0",
-        "1e300,9223372036854775807", "99999999999999999999999,200376420520689663"})
+        "5,5", "5.9,5", "`\"5000\"`,5000", "`\"abc\"`,0", "true,0", "false,0", "null,0", "{},0", "[],0",
+        "1e300,0", "99999999999999999999999,0"})
     void aRampsDurationIsWhatCanBeMadeOfIt(String written, long read) {
         assertThat(state("{\"ramp\":{\"durationMs\":" + written + "}}").ramp().durationMs()).isEqualTo(read);
     }

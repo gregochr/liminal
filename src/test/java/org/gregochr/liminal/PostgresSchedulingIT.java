@@ -12,7 +12,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import javax.sql.DataSource;
@@ -41,7 +41,7 @@ class PostgresSchedulingIT extends SchedulingBreakageContract {
 
     private static final Logger LOG = LoggerFactory.getLogger(PostgresSchedulingIT.class);
     private static final Set<String> CREATED = new HashSet<>();
-    private static PostgreSQLContainer<?> postgres;
+    private static PostgreSQLContainer postgres;
 
     @BeforeAll
     static void startPostgres() throws IOException {
@@ -53,7 +53,7 @@ class PostgresSchedulingIT extends SchedulingBreakageContract {
             LOG.warn("SKIPPED: {}", needed);
             Assumptions.abort(needed);
         }
-        postgres = new PostgreSQLContainer<>(
+        postgres = new PostgreSQLContainer(
             DockerImageName.parse(composeImage()).asCompatibleSubstituteFor("postgres"));
         postgres.start();
     }

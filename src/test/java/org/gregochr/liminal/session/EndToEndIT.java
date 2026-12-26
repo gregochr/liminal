@@ -1,6 +1,6 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.gregochr.liminal.repository.AlarmRepository;
 import org.gregochr.liminal.service.engine.EngineSession;
 import org.gregochr.liminal.service.engine.SessionPhase;
@@ -31,7 +31,7 @@ class EndToEndIT extends EndToEndBase {
         assertThat(playing(LOUNGE)).isTrue();
         assertThat(playing(BED)).isTrue();
         assertThat(hue.ramps).containsKey(LAMPS);
-        JsonNode state = events.await("state", data -> "RUNNING".equals(data.at("/wakes/0/phase").asText()));
+        JsonNode state = events.await("state", data -> "RUNNING".equals(data.at("/wakes/0/phase").asString()));
         assertThat(state.at("/wakes/0/alarmId").asLong()).isEqualTo(alarm);
         assertThat(state.at("/wakes/0/targetVolume").asInt()).isEqualTo(40);
 
@@ -104,7 +104,7 @@ class EndToEndIT extends EndToEndBase {
         if (disable) {
             client.call("PATCH", alarmPath(alarm, "enabled"), "{\"enabled\":false}", 200);
         } else {
-            assertThat(client.call("POST", alarmPath(alarm, "stop"), null, 200).get("outcome").asText())
+            assertThat(client.call("POST", alarmPath(alarm, "stop"), null, 200).get("outcome").asString())
                 .isEqualTo(STOPPING);
         }
         seconds(60);
@@ -142,7 +142,7 @@ class EndToEndIT extends EndToEndBase {
         long alarm = home.daily();
         ring(alarm);
         sim.run(Duration.ofMinutes(31));
-        events.await("state", data -> "ENDED".equals(data.at("/wakes/0/phase").asText()));
+        events.await("state", data -> "ENDED".equals(data.at("/wakes/0/phase").asString()));
         assertThat(playing(LOUNGE)).isTrue();
 
         assertThat(stop(alarmPath(alarm, "stop"))).isEqualTo(STOPPING);

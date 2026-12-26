@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service.live;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.support.MutableClock;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +24,7 @@ class LiveEventsTest {
     private static final LiveState EMPTY = new LiveState(null, List.of(), List.of(), List.of(), null);
     private static final LiveState SNOOZED = new LiveState(null, List.of(),
         List.of(new LiveState.Snooze(3, java.time.Instant.EPOCH)), List.of(), null);
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     /** A browser that writes down what it is sent, and can be made to stop reading. */
     private static class Recording implements Sink {

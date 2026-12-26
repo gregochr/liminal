@@ -1,7 +1,8 @@
 package org.gregochr.liminal.homecontrol;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.MissingNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.MissingNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,14 +33,14 @@ final class WireReader {
             byte[] bytes = body.readNBytes(LARGEST_BODY + 1);
             // An empty body reads as a missing node too.
             return bytes.length > LARGEST_BODY ? MissingNode.getInstance() : HomeControlHttp.JSON.readTree(bytes);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             return MissingNode.getInstance();
         }
     }
 
     static String text(JsonNode parent, String name) {
         // Only a textual node has a text value: anything else, a missing member included, is null.
-        return parent.path(name).textValue();
+        return parent.path(name).stringValue(null);
     }
 
     static Boolean bool(JsonNode parent, String name) {
@@ -76,8 +77,8 @@ final class WireReader {
         }
         List<String> values = new ArrayList<>();
         for (JsonNode item : array) {
-            if (item.isTextual()) {
-                values.add(item.textValue());
+            if (item.isString()) {
+                values.add(item.stringValue());
             }
         }
         return values;
@@ -94,7 +95,7 @@ final class WireReader {
             return null;
         }
         Map<String, ResourceState> states = new LinkedHashMap<>();
-        resources.fields().forEachRemaining(entry -> states.put(entry.getKey(), resource(entry.getValue())));
+        resources.properties().forEach(entry -> states.put(entry.getKey(), resource(entry.getValue())));
         return states;
     }
 
@@ -119,7 +120,7 @@ final class WireReader {
         JsonNode problem = ramp.path("lastProblem");
         return new RampMember(text(ramp, "commandId"), text(ramp, "rampKey"), text(ramp, "curve"),
             decimal(ramp, "from"), decimal(ramp, "to"), integer(ramp, "mirekFrom"), integer(ramp, "mirekTo"),
-            ramp.path("durationMs").asLong(), instant(ramp, "startAt"), instant(ramp, "endAt"),
+            ramp.path("durationMs").asLong(0L), instant(ramp, "startAt"), instant(ramp, "endAt"),
             Boolean.TRUE.equals(bool(ramp, "thenOff")), text(ramp, "state"), failures == null ? 0 : failures,
             text(problem, "type"), text(problem, "failedStep"));
     }

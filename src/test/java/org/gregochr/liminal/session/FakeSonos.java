@@ -1,8 +1,8 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.gregochr.liminal.homecontrol.Reported;
 
 import java.io.IOException;
@@ -143,7 +143,7 @@ final class FakeSonos extends FakeApi {
         boolean play = rest.startsWith("favourites/");
         List<String> needed = new ArrayList<>(List.of(key));
         if (play && body.has("members")) {
-            body.get("members").forEach(member -> needed.add(member.asText()));
+            body.get("members").forEach(member -> needed.add(member.asString()));
             if (key.equals(room.coordinator)) {
                 needed.addAll(room.members);
             }
@@ -154,7 +154,7 @@ final class FakeSonos extends FakeApi {
             return Answer.problem(503, false, "device-offline", null);
         }
         if ("ramp".equals(rest) && "POST".equals(method) && body.has("startAt") && !body.has("from")
-                && Instant.parse(body.get("startAt").asText()).isBefore(sim.clock.instant())) {
+                && Instant.parse(body.get("startAt").asString()).isBefore(sim.clock.instant())) {
             return Answer.problem(400, false, "invalid-request", null);
         }
         return null;
@@ -223,7 +223,7 @@ final class FakeSonos extends FakeApi {
         List<String> members = new ArrayList<>();
         if (body.has("members")) {
             members.add(key);
-            body.get("members").forEach(member -> members.add(member.asText()));
+            body.get("members").forEach(member -> members.add(member.asString()));
             group(members.toArray(String[]::new));
         } else {
             // Without members it plays into the group as it is; a dead speaker in it hears nothing.

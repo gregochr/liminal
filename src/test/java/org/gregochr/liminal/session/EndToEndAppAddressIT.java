@@ -2,8 +2,7 @@ package org.gregochr.liminal.session;
 
 import org.gregochr.liminal.homecontrol.FakeService;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
-import org.springframework.boot.web.server.PortInUseException;
+import org.springframework.core.env.Environment;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -16,7 +15,8 @@ class EndToEndAppAddressIT extends EndToEndBase {
 
     @Test
     void theAppListensWhereItsCallersCall() {
-        assertThat(app.bean(ServerProperties.class).getAddress()).isEqualTo(InetAddress.getLoopbackAddress());
+        assertThat(app.bean(Environment.class).getProperty("server.address", InetAddress.class))
+            .isEqualTo(InetAddress.getLoopbackAddress());
     }
 
     @Test
@@ -24,7 +24,10 @@ class EndToEndAppAddressIT extends EndToEndBase {
         app.close();
         try (FakeService holder = new FakeService()) {
             // On every address macOS would take this port and leave the holder to answer; Linux never would.
-            assertThatThrownBy(() -> app.start(holder.url().getPort())).hasCauseInstanceOf(PortInUseException.class);
+            // Named, not imported: the web server module is the app's by way of its starter, and no code here is
+            // compiled against it.
+            assertThatThrownBy(() -> app.start(holder.url().getPort())).cause()
+                .extracting(cause -> cause.getClass().getSimpleName()).isEqualTo("PortInUseException");
         }
     }
 }

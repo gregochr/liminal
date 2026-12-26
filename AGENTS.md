@@ -26,7 +26,7 @@ gated by ESLint in CI and are not worth spending findings on.
 Not a monorepo despite appearances — `pom.xml` is at the root:
 
 ```
-pom.xml                     Spring Boot 3.5.x, Java 25
+pom.xml                     Spring Boot 4.2.x, Java 25
 src/main/java/org/gregochr/liminal/
   controller/               REST layer
   service/                  alarms and Quartz, settings, live events, push, the engine's adapter
@@ -134,6 +134,6 @@ against the source before reporting, and say so when you could not.
 - Build on JDK 25 (the pom, CI and the Dockerfile all use it). Lombok before 1.18.38
   does not support JDK 23+ — on an unsupported pair the build fails with ~100
   "cannot find symbol: variable log" errors, which are annotation processing
-  silently not running, not broken source. Spring Boot 3.5.x manages a new enough Lombok.
+  silently not running, not broken source. Spring Boot 4.2.x manages a new enough Lombok.
 - Third-party GitHub Actions are pinned to a full commit SHA with the version in a trailing
   comment; Dependabot keeps them current. Docker base images are pinned by version and digest.

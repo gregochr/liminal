@@ -157,7 +157,7 @@ class FakesTest {
             HttpResponse.BodyHandlers.ofString());
 
         var commands = FakeApi.JSON.readTree(listed.body()).get("commands");
-        assertThat(commands).extracting(command -> command.get("clientId").asText())
+        assertThat(commands).extracting(command -> command.get("clientId").asString())
             .containsExactly("deck", "liminal");
     }
 }

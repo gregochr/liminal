@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service.live;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.model.Alarm;
 import org.gregochr.liminal.model.AlarmType;
 import org.junit.jupiter.api.Test;
@@ -43,7 +43,7 @@ class AlarmMarkTest {
         });
 
         // A field added to what GET /api/alarms returns must be added to the mark, and above.
-        ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+        ObjectMapper json = new ObjectMapper();
         assertThat(json.valueToTree(alarm(1)).properties()).extracting(Map.Entry::getKey)
             .containsExactlyInAnyOrderElementsOf(changes.keySet());
     }

@@ -76,7 +76,7 @@ merges immediately when no check is required; see "Branch protection").
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | Java 25 / Spring Boot 3.5 (Boot 4 is a change of its own, see `pom.xml`) |
+| Backend | Java 25 / Spring Boot 4.2 (Jackson 3) |
 | Scheduling | Quartz, with its jobs in the database |
 | Frontend | React 19 PWA (Vite) |
 | Database | H2 (dev) / PostgreSQL (prod) |

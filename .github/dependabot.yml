@@ -13,13 +13,6 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    ignore:
-      # Spring Boot stays on 3.x until the owner decides to move: Boot 4 (Spring Framework 7,
-      # Jackson 3) is a change of its own with its own review, as pom.xml says. The vendored Sonos
-      # client that used to block it is gone, so nothing in the code is known to stand in the way,
-      # though Boot 4 has not been tried.
-      - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
-        update-types: ["version-update:semver-major"]
 
   # Frontend.
   #

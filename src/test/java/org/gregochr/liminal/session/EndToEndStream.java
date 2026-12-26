@@ -1,7 +1,7 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -41,7 +41,7 @@ final class EndToEndStream implements AutoCloseable {
         }
     }
 
-    JsonNode await(String name, Predicate<JsonNode> wanted) throws InterruptedException, JsonProcessingException {
+    JsonNode await(String name, Predicate<JsonNode> wanted) throws InterruptedException, JacksonException {
         while (true) {
             String[] event = events.poll(EndToEndClient.SECONDS, TimeUnit.SECONDS);
             assertThat(event).as("an event " + name).isNotNull();

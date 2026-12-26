@@ -1,6 +1,6 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.gregochr.liminal.homecontrol.RampMember;
 
 import java.math.BigDecimal;
@@ -32,14 +32,14 @@ final class FakeRamp {
     static FakeRamp of(String commandId, JsonNode body, Instant now) {
         FakeRamp ramp = new FakeRamp();
         ramp.commandId = commandId;
-        ramp.key = body.path("rampKey").asText();
-        ramp.curve = body.path("curve").asText();
+        ramp.key = body.path("rampKey").asString();
+        ramp.curve = body.path("curve").asString();
         ramp.from = body.has("from") ? body.get("from").decimalValue() : null;
         ramp.to = body.get("to").decimalValue();
         ramp.mirekFrom = whole(body, "mirekFrom");
         ramp.mirekTo = whole(body, "mirekTo");
         ramp.durationMs = body.get("durationMs").asLong();
-        ramp.startAt = body.has("startAt") ? Instant.parse(body.get("startAt").asText()) : now;
+        ramp.startAt = body.has("startAt") ? Instant.parse(body.get("startAt").asString()) : now;
         ramp.thenOff = body.path("thenOff").asBoolean();
         return ramp;
     }

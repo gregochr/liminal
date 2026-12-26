@@ -94,7 +94,8 @@ public class Alarm {
     private LocalDate date;
 
     @NotNull(message = NO_WAKE_TIME)
-    @Column(nullable = false)
+    // time(6), as the column was before Hibernate 7, which would otherwise make it time(0) and round to the second.
+    @Column(nullable = false, secondPrecision = 6)
     private LocalTime wakeTime;
 
     // Bounds, not decoration. targetVolume had no ceiling, and this is a speaker beside

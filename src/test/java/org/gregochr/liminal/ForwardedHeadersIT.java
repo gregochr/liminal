@@ -68,7 +68,9 @@ class ForwardedHeadersIT {
     }
 
     @Test
-    void theForwardedHeaderOfRfc7239IsHeardToo() throws Exception {
-        assertThat(get("Forwarded", "proto=https").headers().firstValue("Strict-Transport-Security")).isPresent();
+    void theForwardedHeaderOfRfc7239IsNotHeard() throws Exception {
+        // Before Spring Boot 4.2 it was. The tunnel writes the X-Forwarded headers only, so a Forwarded header is a
+        // caller's own.
+        assertThat(get("Forwarded", "proto=https").headers().firstValue("Strict-Transport-Security")).isEmpty();
     }
 }

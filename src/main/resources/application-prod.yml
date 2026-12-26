@@ -1,7 +1,12 @@
 server:
   # So that a request the tunnel received over https is seen as https. The login throttle does not take the caller's
   # address from these headers, which a caller can write: see ClientAddresses.
-  forward-headers-strategy: framework
+  request:
+    header:
+      forwarded:
+        strategy: framework
+        # As before Spring Boot 4.2, which stopped heeding X-Forwarded-Prefix unless asked.
+        use-prefix: true
 
 spring:
   datasource:

@@ -1,7 +1,7 @@
 package org.gregochr.liminal.service.alarm;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.gregochr.liminal.homecontrol.HomeControlHue;
 import org.gregochr.liminal.homecontrol.HomeControlSonos;
 import org.gregochr.liminal.support.FakeEngineConfig;
@@ -61,8 +61,8 @@ class AlarmListLiveIT {
         String name = "u" + UUID.randomUUID().toString().substring(0, 8);
         token = call("POST", "/api/auth/register",
             "{\"username\":\"" + name + "\",\"displayName\":\"A\",\"password\":\"a-long-password\"}")
-            .get("token").asText();
-        String ticket = call("POST", "/api/events/ticket", null).get("ticket").asText();
+            .get("token").asString();
+        String ticket = call("POST", "/api/events/ticket", null).get("ticket").asString();
         HttpResponse<InputStream> stream = http.send(
             HttpRequest.newBuilder(uri("/api/events?ticket=" + ticket)).build(),
             HttpResponse.BodyHandlers.ofInputStream());
@@ -97,8 +97,8 @@ class AlarmListLiveIT {
                 for (String line = events.readLine(); line != null; line = events.readLine()) {
                     if (line.startsWith("data:")) {
                         JsonNode mark = json.readTree(line.substring(5)).get("alarms");
-                        if (mark != null && !mark.isNull() && !mark.asText().equals(before)) {
-                            return mark.asText();
+                        if (mark != null && !mark.isNull() && !mark.asString().equals(before)) {
+                            return mark.asString();
                         }
                     }
                 }

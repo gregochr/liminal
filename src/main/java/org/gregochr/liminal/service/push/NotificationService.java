@@ -1,6 +1,6 @@
 package org.gregochr.liminal.service.push;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.gregochr.liminal.model.PushSubscription;
 import org.gregochr.liminal.repository.PushSubscriptionRepository;

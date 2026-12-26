@@ -1,6 +1,6 @@
 package org.gregochr.liminal.session;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.gregochr.liminal.service.engine.EngineNews;
 import org.gregochr.liminal.service.push.NotificationService;
 import org.junit.jupiter.api.Test;
@@ -36,7 +36,7 @@ class FailureEndToEndIT extends EndToEndBase {
             "liminal could not play your wake-up music.");
         JsonNode failed = events.await("wake:failed", data -> true);
         assertThat(failed.get("alarmId").asLong()).isEqualTo(alarm);
-        assertThat(failed.get("reason").asText()).isEqualTo("liminal could not play your wake-up music.");
+        assertThat(failed.get("reason").asString()).isEqualTo("liminal could not play your wake-up music.");
     }
 
     @Test
@@ -55,7 +55,7 @@ class FailureEndToEndIT extends EndToEndBase {
     void aBrowserThatNeverReadsHoldsNothingUp() throws Exception {
         long userId = home.signedUpWithRooms();
         long alarm = home.daily();
-        String ticket = client.call("POST", "/api/events/ticket", null, 200).get("ticket").asText();
+        String ticket = client.call("POST", "/api/events/ticket", null, 200).get("ticket").asString();
         try (Socket deaf = new Socket()) {
             deaf.setReceiveBufferSize(1024);
             deaf.connect(new InetSocketAddress("127.0.0.1", app.port()));
@@ -74,7 +74,7 @@ class FailureEndToEndIT extends EndToEndBase {
             ring(alarm);
 
             assertThat(playing(LOUNGE)).isTrue();
-            events.await("state", data -> "RUNNING".equals(data.at("/wakes/0/phase").asText()));
+            events.await("state", data -> "RUNNING".equals(data.at("/wakes/0/phase").asString()));
             assertThat(stop(alarmPath(alarm, "stop"))).isEqualTo(STOPPING);
             assertSilent();
         }
