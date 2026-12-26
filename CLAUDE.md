@@ -522,8 +522,8 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 
 ### Strategy
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
-  **1961 unit tests** (Surefire) and **75 integration tests** (Failsafe, `*IT.java`), all passing (measured
-  2026-12-25), plus **62 frontend tests** (Vitest, measured 2026-12-15).
+  **2106 unit tests** (Surefire) and **75 integration tests** (Failsafe, `*IT.java`), all passing (measured
+  2026-12-26), plus **62 frontend tests** (Vitest, measured 2026-12-15).
 - **Coverage gate** — JaCoCo enforces 95% line and 90% branch coverage, as a **bundle** rule and on **every
   class** (see "Coverage thresholds" below). Only `LiminalApplication` is excluded. **Never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a

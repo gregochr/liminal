@@ -98,7 +98,7 @@ implemented, and do not accept CLAUDE.md as evidence that a defect is not real:
 - **"Integration tests — `@SpringBootTest` against Postgres via Testcontainers"**
   — true only of `PostgresSchedulingIT`, which needs Docker (without it a local build skips it). The other `*IT.java`
   tests run against **H2**.
-  Measured 2026-12-25: 1961 unit tests, 75 integration tests; 2026-12-15: 62 frontend tests.
+  Measured 2026-12-26: 2106 unit tests, 75 integration tests; 2026-12-15: 62 frontend tests.
 - **Coverage.** The JaCoCo gate is 95% lines and 90% branches, as a bundle rule and on every class, with only
   `LiminalApplication` excluded. PIT's threshold is 85 in every part. Never suggest lowering them.
 - **Alarm ownership** is enforced in `AlarmService` (fixed in #49-#83); an earlier
