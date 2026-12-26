@@ -18,11 +18,11 @@ public class ProductionDatabasePassword {
         if (!environment.acceptsProfiles(Profiles.of("prod"))) {
             return;
         }
-        String password = environment.getProperty("spring.datasource.password", "");
-        if (password.isBlank()) {
+        String configured = environment.getProperty("spring.datasource.password", "");
+        if (configured.isBlank()) {
             throw new IllegalStateException("DB_PASSWORD is not set. Refusing to start: set it to a random value.");
         }
-        if (OLD_PUBLIC_DEFAULT.equals(password)) {
+        if (OLD_PUBLIC_DEFAULT.equals(configured)) {
             throw new IllegalStateException("DB_PASSWORD is the old default, which is public in this repository. "
                 + "Refusing to start: set it to a random value.");
         }
