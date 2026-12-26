@@ -87,4 +87,16 @@ class StateAssemblerTest extends StateAssemblerFixture {
 
         assertThat(assembler.build(1).banners()).isEqualTo(said);
     }
+
+    @Test
+    void alarmsThatCannotBeReadDoNotKeepFreshBannersFromBeingSent() {
+        when(alarms.findByUserId(1L)).thenThrow(down());
+        when(alarms.findByUserIdAndEnabledTrue(1L)).thenReturn(List.of(alarm(9)));
+        SettingsView view = new SettingsView(true, List.of(), null, null, 35, "linear", false, List.of());
+        when(settings.get(1)).thenReturn(view);
+        List<LiveState.Banner> said = List.of(new LiveState.Banner(BannerKind.NO_ALERTS, null));
+        when(banners.of(1, view, true)).thenReturn(said);
+
+        assertThat(assembler.build(1).banners()).isEqualTo(said);
+    }
 }

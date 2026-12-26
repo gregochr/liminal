@@ -522,8 +522,8 @@ Three-tab PWA against the API of home-control `docs/STEP-9G.md` section 3.9. Ban
 
 ### Strategy
 - **Unit tests** — service layer tested in isolation with Mockito; no Spring context loaded.
-  **2106 unit tests** (Surefire) and **75 integration tests** (Failsafe, `*IT.java`), all passing (measured
-  2026-12-26), plus **62 frontend tests** (Vitest, measured 2026-12-15).
+  **2110 unit tests** (Surefire) and **77 integration tests** (Failsafe, `*IT.java`), all passing (measured
+  2026-12-26), plus **386 frontend tests** (Vitest, measured 2026-12-26).
 - **Coverage gate** — JaCoCo enforces 95% line and 90% branch coverage, as a **bundle** rule and on **every
   class** (see "Coverage thresholds" below). Only `LiminalApplication` is excluded. **Never lower them.**
 - **Mutation testing** — PIT runs on every PR and weekly, in parts, each with the STRONGER mutators and a
@@ -691,7 +691,7 @@ defended.
 ### Test naming conventions
 - `AlarmServiceTest.java` — unit test, Mockito mocks
 - `AlarmJsonContractTest.java` — request/response contract, real JSON through Jackson
-- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (75 today; H2 but for `PostgresSchedulingIT`).
+- `*IT.java` — integration test, `@SpringBootTest`, run by Failsafe (77 today; H2 but for `PostgresSchedulingIT`).
 
 ---
 
