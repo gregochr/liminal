@@ -20,7 +20,8 @@ link"). The reference is home-control's `CLAUDE.md` ("Engineering standards"), `
 "Testing & CI") and a PR ratchets the gate up; a gate is raised, never lowered.
 
 Target gates: Checkstyle, SpotBugs with FindSecBugs, ArchUnit layering and cycle rules, Maven
-dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage threshold 85%;
+dependency analysis; JaCoCo per class 95% lines / 90% branches; frontend coverage per file 95% statements, functions and lines and
+90% branches;
 PIT on every PR with a threshold; SonarCloud quality gate on new code; CodeQL, OWASP
 Dependency-Check, Dependabot; linting for workflows, Dockerfiles, YAML and shell. `./mvnw clean
 verify` runs locally what CI's backend job runs.
@@ -355,9 +356,10 @@ every class meets the standard yet: see `target/site/jacoco/jacoco.csv` after `.
 
 ### Frontend coverage
 
-`npm run test:coverage` (Vitest, v8 provider, every file under `frontend/src`) runs in CI's frontend
-job and fails below the thresholds in `frontend/vitest.config.js`, which every file must meet on its own: statements 85,
-branches 90, functions 85, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
+`npm run test:coverage` (Vitest, v8 provider; every file under `frontend/src`, `frontend/public`'s scripts and
+`pwa.config.js`) runs in CI's frontend
+job and fails below the thresholds in `frontend/vitest.config.js`, which every file must meet on its own: statements 95,
+branches 90, functions 95, lines 95. They only go up. The HTML report is uploaded as the `frontend-coverage` artifact.
 
 ### PIT scope
 One run a scope, so that no score can hide another's. The session engine is cut into parts because one run outlasts the
