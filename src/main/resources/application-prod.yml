@@ -5,8 +5,6 @@ server:
     header:
       forwarded:
         strategy: framework
-        # As before Spring Boot 4.2, which stopped heeding X-Forwarded-Prefix unless asked.
-        use-prefix: true
 
 spring:
   datasource:

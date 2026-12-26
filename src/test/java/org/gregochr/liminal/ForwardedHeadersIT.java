@@ -63,8 +63,10 @@ class ForwardedHeadersIT {
     }
 
     @Test
-    void aForwardedPrefixIsPutBeforeThePath() throws Exception {
-        assertThat(get("X-Forwarded-Prefix", "/pre").body()).contains("\"path\":\"/pre/nothing-here\"");
+    void aForwardedPrefixIsNotHeard() throws Exception {
+        // Before Spring Boot 4.2 it was put before the path. Nothing in front of the app writes X-Forwarded-Prefix, so
+        // only a caller could.
+        assertThat(get("X-Forwarded-Prefix", "/pre").body()).contains("\"path\":\"/nothing-here\"");
     }
 
     @Test
