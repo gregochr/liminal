@@ -24,8 +24,9 @@ import java.util.concurrent.ExecutionException;
  * Follows one service's {@code GET /v1/events} on a virtual thread of its own, and holds the latest state of every
  * resource. It resumes with {@code Last-Event-ID} and replaces its state on a snapshot. It reconnects after 45 s of
  * nothing, headers included (the service sends a heartbeat every 15 s, and a resumed stream that missed nothing may say
- * nothing before the first one), with a wait that doubles from 1 s to 30 s. A service that is down only means an empty
- * state and {@link #connected()} false; starting never blocks and never fails for it.
+ * nothing before the first one), with a wait that doubles from 1 s to 30 s. A heartbeat is a comment whose first word
+ * is {@code heartbeat}, with or without a space after the colon; anything after the word is ignored. A service that is
+ * down only means an empty state and {@link #connected()} false; starting never blocks and never fails for it.
  *
  * <p>Its state is for showing progress. It is never used to decide what became of a command.
  */
@@ -37,7 +38,7 @@ public final class HomeControlEvents implements AutoCloseable {
     static final Duration HEALTHY_AFTER = Duration.ofSeconds(60);
 
     private static final Logger LOG = LoggerFactory.getLogger(HomeControlEvents.class);
-    private static final String HEARTBEAT = ": heartbeat";
+    private static final String HEARTBEAT = "heartbeat";
     private static final Duration JOIN_TIMEOUT = Duration.ofSeconds(5);
     private static final int LARGEST_EVENT = 1_048_576;
 
@@ -310,11 +311,19 @@ public final class HomeControlEvents implements AutoCloseable {
                 data.append(value(line, "data:")).append('\n');
             } else if (line.startsWith("id:")) {
                 id = value(line, "id:");
-            } else if (resumed && data.isEmpty() && HEARTBEAT.equals(line)) {
+            } else if (resumed && data.isEmpty() && isHeartbeat(line)) {
                 // Anything replayed is queued ahead of the first heartbeat, so nothing was missed.
                 becameCurrent();
             }
             return true;
+        }
+
+        private boolean isHeartbeat(String line) {
+            if (!line.startsWith(":")) {
+                return false;
+            }
+            String comment = value(line, ":");
+            return comment.equals(HEARTBEAT) || comment.startsWith(HEARTBEAT + " ");
         }
 
         private String value(String line, String field) {

@@ -73,7 +73,7 @@ class HomeControlEventsTest extends FollowerFixture {
         follow(service.url());
         FakeService.Stream stream = opened("lounge");
 
-        stream.send(": heartbeat\n\n");
+        stream.send(":heartbeat\n\n");
         stream.event(EPOCH + "-2", event("state", EPOCH, 2, "rooms/lounge", room(20)));
         assertThat(heard.next()).isEqualTo("state rooms/lounge 20");
         assertThat(volume("lounge")).isEqualTo(20);

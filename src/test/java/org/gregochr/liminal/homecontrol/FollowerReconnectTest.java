@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -18,8 +19,9 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 @ExtendWith(OutputCaptureExtension.class)
 class FollowerReconnectTest extends FollowerFixture {
 
-    @Test
-    void everyLineArmsTheSilenceTimerAgainAndTheEndCancelsIt() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {":heartbeat", ":heartbeat 2027-01-10T08:00:15.000Z"})
+    void everyLineArmsTheSilenceTimerAgainAndTheEndCancelsIt(String heartbeat) throws Exception {
         follow(service.url());
         FakeService.Stream stream = service.nextStream();
         // The wait for the headers arms it, then the connection, then the comment the fake service greets with.
@@ -27,7 +29,7 @@ class FollowerReconnectTest extends FollowerFixture {
         assertThat(follower.connected()).as("nothing but a comment has been said").isFalse();
         assertThat(timer.cancelled).hasValue(2);
 
-        stream.send(": heartbeat\n");
+        stream.send(heartbeat + "\n");
         timer.awaitArmed(4);
         assertThat(timer.cancelled).hasValue(3);
         assertThat(follower.connected()).as("a fresh stream needs its snapshot").isFalse();
@@ -141,9 +143,56 @@ class FollowerReconnectTest extends FollowerFixture {
         readUpToHere(second);
         assertThat(follower.connected()).isFalse();
 
-        readUpToHere(second, ": heartbeat\n");
+        readUpToHere(second, ":heartbeat\n");
 
         assertThat(follower.connected()).isTrue();
+    }
+
+    /** What follows the word is never read, so anything will do. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        ": heartbeat",
+        ":heartbeat 2027-01-10T08:00:15.000Z",
+        ": heartbeat 2027-01-10T08:00:15.000Z",
+        ":heartbeat not a time",
+        ":heartbeat ",
+    })
+    void aHeartbeatInAnyOfItsFormsMakesAResumedStreamCurrent(String heartbeat) throws Exception {
+        FakeService.Stream second = resumed();
+
+        readUpToHere(second, heartbeat + "\n");
+
+        assertThat(follower.connected()).isTrue();
+    }
+
+    @Test
+    void theTimeOnACommentOfItsOwnIsIgnoredAndTheHeartbeatBeforeItCounts() throws Exception {
+        FakeService.Stream second = resumed();
+        readUpToHere(second, ":ts 2026-12-28T19:00:00.000Z\n");
+        assertThat(follower.connected()).isFalse();
+
+        readUpToHere(second, ":heartbeat\n:ts 2026-12-28T19:00:15.000Z\n");
+
+        assertThat(follower.connected()).isTrue();
+        assertThat(waits).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        ":heartbeats",
+        ": heartbeats 2027-01-10T08:00:15.000Z",
+        ":heartbeat2027-01-10T08:00:15.000Z",
+        ":  heartbeat",
+        ":no heartbeat",
+        ":something else",
+        "xheartbeat",
+    })
+    void noOtherLineMakesAResumedStreamCurrent(String line) throws Exception {
+        FakeService.Stream second = resumed();
+
+        readUpToHere(second, line + "\n");
+
+        assertThat(follower.connected()).isFalse();
     }
 
     @Test
@@ -183,11 +232,12 @@ class FollowerReconnectTest extends FollowerFixture {
         assertThat(follower.connected()).isTrue();
     }
 
-    @Test
-    void aHeartbeatInTheMiddleOfAnEventDoesNotMakeAResumedStreamCurrent() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {":heartbeat", ":heartbeat 2027-01-10T08:00:15.000Z"})
+    void aHeartbeatInTheMiddleOfAnEventDoesNotMakeAResumedStreamCurrent(String heartbeat) throws Exception {
         FakeService.Stream second = resumed();
 
-        readUpToHere(second, "data: {\n: heartbeat\n");
+        readUpToHere(second, "data: {\n" + heartbeat + "\n");
 
         assertThat(follower.connected()).isFalse();
     }
