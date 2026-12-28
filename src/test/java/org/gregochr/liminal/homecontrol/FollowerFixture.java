@@ -241,7 +241,7 @@ abstract class FollowerFixture {
             send.await();
             exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
-            exchange.getResponseBody().write(": heartbeat\n: marker\n".getBytes(StandardCharsets.UTF_8));
+            exchange.getResponseBody().write(":heartbeat\n: marker\n".getBytes(StandardCharsets.UTF_8));
             exchange.getResponseBody().flush();
             new CountDownLatch(1).await();
         });
