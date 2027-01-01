@@ -106,6 +106,11 @@ final class FakeSonos extends FakeApi {
         return rooms.keySet().stream().map(key -> "rooms/" + key).toList();
     }
 
+    @Override
+    String home() {
+        return "household/home";
+    }
+
     /** A member reports its coordinator's playback and favourite: sonos-service's {@code StateProjector.room}. */
     @Override
     Reported reported(String resource) {

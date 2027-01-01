@@ -43,6 +43,15 @@ class WireToleranceTest {
             null, null, null, null), null, null));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"[\"online\",\"playback\",\"volume\"]", "[]", "null"})
+    void whatAServiceSaysItDoesNotKnowChangesNothingThatIsRead(String unknown) {
+        String reported = "\"online\":true,\"playback\":\"PLAYING\",\"volume\":7";
+
+        assertThat(state("{\"reported\":{" + reported + ",\"unknown\":" + unknown + "}}"))
+            .isEqualTo(state("{\"reported\":{" + reported + "}}"));
+    }
+
     @Test
     void numbersKeepTheirValueAndListsKeepOnlyTheirText() {
         Reported reported = state("{\"reported\":{\"brightness\":50.00,\"volume\":7,"

@@ -28,12 +28,20 @@ class FollowerFailureTest extends FollowerFixture {
         assertThat(heard.lines).isEmpty();
     }
 
-    @Test
-    void anEventTooLargeToHoldEndsTheStream() throws Exception {
+    private static List<String> oversized() {
+        return List.of(
+            "data: " + "x".repeat(700_000) + "\ndata: " + "x".repeat(700_000) + "\n",
+            "data: " + "x".repeat(1_048_576) + "\n");
+    }
+
+    /** Two lines that are too much together, and one line that is too long by itself. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void anEventTooLargeToHoldEndsTheStream(int shape) throws Exception {
         follow(service.url());
         FakeService.Stream stream = opened("lounge");
 
-        stream.send("data: " + "x".repeat(700_000) + "\ndata: " + "x".repeat(700_000) + "\n");
+        stream.send(oversized().get(shape));
 
         assertThat(nextWait()).isEqualTo(Duration.ofSeconds(1));
         release.release();
