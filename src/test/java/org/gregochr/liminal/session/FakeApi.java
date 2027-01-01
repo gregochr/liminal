@@ -106,6 +106,12 @@ abstract class FakeApi implements AutoCloseable {
     /** What is done to each {@code ramp} member as it is written, to the follower and to a read alike; or null. */
     Consumer<ObjectNode> spoil;
 
+    /**
+     * The members every state names in {@code reported.unknown}, to the follower and to a read alike, the service's
+     * own {@code home} resource being stated too; or null, and nothing is said of either.
+     */
+    volatile List<String> unknown;
+
     private FollowedState heard;
     private FollowedState stuck;
 
@@ -130,8 +136,12 @@ abstract class FakeApi implements AutoCloseable {
                     Optional.ofNullable(ramps.get(path)).map(FakeRamp::member).orElse(null)));
             }
         }
+        if (unknown != null) {
+            resources.put(home(), new ResourceState(new Reported(true, false, null, null, null, null, null, null, null,
+                null, null, null), null, null));
+        }
         heard = new FollowedState("epoch-" + epoch, resources);
-        if (spoil != null) {
+        if (spoil != null || unknown != null) {
             Map<String, ResourceState> read = new LinkedHashMap<>();
             resources.forEach((path, state) -> read.put(path, WireStates.resource(written(state))));
             return new FollowedState(heard.epoch(), read);
@@ -140,6 +150,9 @@ abstract class FakeApi implements AutoCloseable {
     }
 
     abstract List<String> resources();
+
+    /** The path of the resource that says how the service itself is. */
+    abstract String home();
 
     abstract Reported reported(String resource);
 
@@ -419,6 +432,9 @@ abstract class FakeApi implements AutoCloseable {
 
     private ObjectNode written(ResourceState state) {
         ObjectNode json = StateJson.of(state);
+        if (unknown != null) {
+            ((ObjectNode) json.get("reported")).set("unknown", JSON.valueToTree(unknown));
+        }
         if (spoil != null && state.ramp() != null) {
             spoil.accept((ObjectNode) json.get("ramp"));
         }

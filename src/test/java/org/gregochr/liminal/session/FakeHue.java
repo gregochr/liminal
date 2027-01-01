@@ -34,6 +34,11 @@ final class FakeHue extends FakeApi {
     }
 
     @Override
+    String home() {
+        return "bridge/home";
+    }
+
+    @Override
     Reported reported(String resource) {
         Group group = groups.get(resource);
         return new Reported(true, false, null, null, null, null, null, null, null, group.on, group.brightness, null);
